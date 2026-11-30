@@ -1201,10 +1201,51 @@ flowchart TD
 ```
 
 - private Pydantic 상태에서 입력·검색 조건·근거·생성 결과·검증 결정·종료 결과를 분리한다. 그래프 내부의 SDK가 source 정책·공개 승인 기준을 소유하지 않는다. `ValidationDecision`은 accepted일 때만 `Answer`를 포함할 수 있고 다른 요청·기준일의 결과는 거부한다.
-- 그래프는 순방향 단일 경로이며 기본 recursion limit 8, 명시적 retry policy·cache·checkpoint·store가 없다. 다중 턴 기억·인터넷 도구 선택·승인 대기/재개·영속 세션은 구현하지 않았다. 현재 사용자 예산/취소/실패 이벤트의 단일 종료 처리는 후속 실행 경계에서 연결한다.
+- 그래프는 순방향 단일 경로이며 기본 recursion limit 8, 명시적 retry policy·cache·checkpoint·store가 없다. 다중 턴 기억·인터넷 도구 선택·승인 대기/재개·영속 세션은 구현하지 않았다. 전체 예산·취소·실패 이벤트의 단일 종료는 아래 execute 경계에서 연결한다.
 - `langsmith.tracing_context(enabled=False)`와 빈 callbacks를 적용해 전역 tracing 환경 설정이 있어도 질문·근거·초안 상태를 외부로 추적 전송하지 않는다. 직접 사용한 tracing 설정 API를 의존성에 명시했으며 관측 서비스·계정은 추가하지 않았다.
 - [test_rag_graph.py](apps/api/tests/test_rag_graph.py)는 실제 LangGraph 실행기로 정상 노드 순서·날짜 추가 확인·미래·빈 결과·미준비·검색 장애·검증 거부·다른 요청/날짜·기본 검증기 부재·전역 tracing 비활성·동시 요청 상태 분리를 확인한다. 테스트의 stub 검증기를 실제 원문/의미 정확성 검증기로 표시하지 않는다.
 - 공식 구조: [Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [Graph API build checklist](https://docs.langchain.com/oss/python/langgraph/use-graph-api). 추가 서비스·멀티에이전트·확장용 계층은 없다.
+
+### 전체 실행 예산·취소·단일 종료
+
+[execution.py](apps/api/src/law_rag_api/execution.py)의 `execute`는 요청마다 `RAGWorkflow`와
+`EventSequence`를 만들고 한 번만 종료한다. HTTP/SSE 전송은 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Input["UUID·QuestionRequest·현재 시각 / search·generate·필수 validate / 선택 cancel Event·동기 nonblocking event callback"] --> Limits["ExecutionLimits / 기본 전체60초·모델 호출 슬롯2 / 최대120초·슬롯0~2"]
+    Limits --> Start["monotonic 전체 deadline / accepted Progress / 그래프 task / 선택 취소 watcher"]
+    Start --> Policy["그래프의 기준일 정책 / 추가 확인·미래는 슬롯 없이 완료 가능"]
+    Policy --> Reserve["모델 가능 단계 진입 전 취소·남은 시간·슬롯 검사 / 단계당 최대1회 보수적 예약"]
+    Reserve -->|한도 초과| Budget["Failed budget_exceeded / 다음 호출 없음"]
+    Reserve --> Search["retrieving Progress / search에 남은 초 전달 / query1회 계약"]
+    Search --> Count["보고한 실제 호출0~1 기록 / 오류·취소로 불명확하면 null / 슬롯과 실제 호출 수 구분"]
+    Count --> Generation["ready일 때만 generating / 다음 슬롯 예약·남은 시간 전달 / 생성1회 계약"]
+    Generation --> Verify["validating Progress / 필수 검증기 / 다음 노드마다 deadline·cancel 재확인"]
+    Verify -->|검증된 Answer| Completed["Completed / 추가 확인·근거 부족 같은 비답변 Answer도 포함"]
+    Verify -->|검증 거부| Invalid["Failed invalid_response / 초안·재생성 없음"]
+    Search -->|typed 제공자 오류| Typed["rate_limited·timeout·upstream_unavailable·invalid_response / 고정 wire code / 알려진 호출 수"]
+    Generation -->|typed 제공자 오류| Typed
+    Start -. 전체 시간 만료 .-> Timeout["진행 중 task 취소·await 정리 / Failed timeout"]
+    Start -. cancel Event .-> User["진행 중 task 취소·await 정리 / Cancelled user_cancelled"]
+    Start -. caller task 취소 .-> Disconnect["진행 중 task 취소·await 정리 / Cancelled client_disconnected / CancelledError 재전파"]
+    Start -. 이벤트 소비자 종료 .-> Consumer["중간 Progress 전달 실패 시 task 중단 / Cancelled client_disconnected"]
+    Budget --> Commit["EventSequence에 terminal 먼저 확정 / callback 전송 / 이후 다른 terminal로 교체하지 않음"]
+    Completed --> Commit
+    Invalid --> Commit
+    Typed --> Commit
+    Timeout --> Commit
+    User --> Commit
+    Disconnect --> Commit
+    Consumer --> Commit
+    Commit --> Cleanup["취소 watcher cancel·await / terminal·실제 호출·예약 슬롯·단계·경과 시간·전달 여부만 보고"]
+```
+
+- 검색과 생성 의존성은 남은 시간 값을 받고 기존 bounded 어댑터를 사용해야 한다. 검색당 query 임베딩 최대1회·생성당1회이며 전체 재시도·재생성은 없다. 개별 단계가 외부 요청 없이 끝나도 예약 슬롯을 반환하지 않는 보수적 상한이다. 실제 호출 수와 예약 슬롯은 별도로 보고하고 요청 도중 취소돼 확정할 수 없으면 실제 호출 수를 0으로 꾸미지 않고 null로 둔다. 토큰·입출력 문자 상한은 각 어댑터의 기존 경계가 유지한다.
+- 시간 상한은 그래프 구성과 취소 대기·모델/DB 대기를 포함한 전체 deadline이다. 활성 작업과 취소 watcher를 종료·await한 뒤 반환한다. 원격 NVIDIA 연산·과금 중단까지 보장한다는 의미는 아니다. 취소가 이미 관측됐으면 다음 호출이나 완료 확정을 시작하지 않는다.
+- accepted/retrieving/generating/validating Progress에는 UUID·순번·고정 단계만 담고 질문·원문·초안·추론·비밀값을 넣지 않는다. 실패는 고정 코드다. 완료 이벤트의 검증된 답변을 포함한 전체 report를 로그에 덤프하지 않는다. 별도 관측 서비스·영속 실행 이력은 없다.
+- terminal은 수신자 callback 전에 로컬 `EventSequence`에 확정한다. terminal 전달 실패 시 `terminal_delivered=false`로 기록하며 이미 확정한 완료를 실패나 취소로 교체하지 않는다. caller task 취소는 단일 취소 이벤트를 기록한 뒤 Python 취소 신호를 다시 전달한다. callback은 I/O 대기 없는 동기 함수여야 하며 SSE 전달 큐/연결 종료 처리는 후속 전송 계층 책임이다.
+- [test_execution.py](apps/api/tests/test_execution.py)는 실제 LangGraph에서 시간 전달·슬롯0/1·정책 유보·활성 검색/생성 시간 초과·오류 분류·429·재생성 없음·사용자 취소·caller 취소·호출 직전 취소·소비자 실패·종료 한 번·순번 연속·관측 데이터 비식별을 검사한다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
@@ -1225,7 +1266,7 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- LangGraph 실행의 예산·취소·실패 이벤트 경계와 실제 인용 검증기 조립. 순방향 실행 흐름·LangChain 검색·생성 어댑터는 구현했다.
+- 실제 인용 검증기와 LangGraph 실행의 조립. 순방향 실행·전체 예산·취소·단일 종료·LangChain 검색·생성 어댑터는 구현했다.
 - 생성 초안과 인용 검증·질문 API의 연결. 선정 Ultra의 단일 구조화 생성 어댑터와 NVIDIA 임베딩·공유 호출 게이트는 구현했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
