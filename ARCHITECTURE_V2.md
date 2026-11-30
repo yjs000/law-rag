@@ -29,6 +29,10 @@ flowchart LR
     StreamAPI --> Run
     SSEClient --> AnswerUI["useQuestion 요청별 controller·늦은 응답 차단 / 검증된 최종 답변·질문 원문만 보관 / 실패·취소 시 이전 결과 유지"]
     AnswerUI --> View
+    View --> CitationButton["인용 선택 / SourceSelection의 근거·as_of 고정"]
+    CitationButton --> SourceUI["SourceDialog / native modal·Tab·Escape / TanStack Query / 원문20초 GET"]
+    SourceUI --> GetSource
+    SourceUI --> View
     Style["index.css / 공통 색·간격·서체·버튼·입력·44px 조작 / 480px 재배치·긴 문자열 줄바꿈"] --> View
     Skip["첫 Tab 본문 이동 링크 / main focus / native focus-visible"] --> View
     APIClient["JSON HTTP 클라이언트 / 웹은 SSE 경로 사용"] --> Post["POST /questions / 입력·서버 UUID"]
@@ -328,16 +332,64 @@ flowchart TD
     Citation -->|통과| View["AnswerView / useId heading / KST 오늘과 같으면 현재 기준·아니면 적용 기준일"]
     Shape -->|나머지 status| View
     App["실제 App / 첫 결과 전 answer null"] --> Empty["질문 후 결과가 표시된다는 빈 상태 / 가짜 답변 없음"]
-    View --> Answered["answered / 주장 우선·plain text / 중복 인용 ID 표시 제거 / 공식 출처 새 탭 rel noopener noreferrer / 적용 한계"]
+    View --> Answered["answered / 주장 우선·plain text / 중복 인용 ID 표시 제거 / 인용 버튼에서 SourceDialog / 공식 링크는 패널의 새 탭 / 적용 한계"]
     View --> Clarify["needs_clarification / 필요한 추가 사실·시점 질문 목록"]
     View --> Abstain["insufficient_evidence / not_found·conflicting_sources·unsupported_date 별도 설명 / 날짜 대체 안 함"]
     View --> Outside["out_of_scope / 지원 범위 밖 설명을 plain text로 표시"]
 ```
 
 - Python과 같은 Unicode code points로 길이·인용 구간을 검사하며 원문·사용자 문구를 trim/자르지 않는다. 출처의 인증 query·임의 호스트·미해결/중복 evidence·기준일 밖 버전을 거부한다. 이 클라이언트 검증은 구조 검사이며 원문 대조·법률 의미 정확성 검증을 대신하지 않는다.
-- 모델 문구는 React 텍스트로만 렌더링한다. HTML/Markdown 실행·새 모델 호출·예시 응답의 운영 전환은 없다. 설치 목적·기준일 질문과 답변 유보를 성공 법률 결론처럼 표시하지 않는다. 링크는 공식 문서만 열고 새 탭임을 알린다.
+- 모델 문구는 React 텍스트로만 렌더링한다. HTML/Markdown 실행·새 모델 호출·예시 응답의 운영 전환은 없다. 설치 목적·기준일 질문과 답변 유보를 성공 법률 결론처럼 표시하지 않는다. 인용 버튼은 원문 패널을 열고, 패널의 링크는 공식 문서만 새 탭으로 열며 이를 알린다.
 - [Zod 공식 문서](https://zod.dev/basics)의 schema/type 추론을 사용해 런타임 검사와 타입을 따로 복제하지 않는다. 스타일은 기존 CSS 변수·서체·focus·44px 링크 규칙을 재사용하며 긴 문장은 줄바꿈한다.
 - [계약 검사](apps/web/tests/answers.test.ts)는 Unicode·출처·인용·날짜·누락/중복·알 수 없는 필드의 거부를 확인한다. [실제 화면 검사](apps/web/tests/screen/answers.spec.ts)는 빈 상태·모든 결과 상태·과거 기준일·모델 텍스트 비실행·공식 링크·모바일·키보드를 확인한다. 이 예시들을 법률 정답 평가셋으로 쓰지 않는다.
+
+### 인용 선택·원문 조회·대화상자
+
+[AnswerView](apps/web/src/components/AnswerView.tsx)의 인용 버튼은 해당 답변의 `Evidence/as_of`를
+[SourceSelection](apps/web/src/api/sources.ts)으로 고정한다. API 주소는 QuestionPage→AnswerView→
+[SourceDialog](apps/web/src/components/SourceDialog.tsx)로 명시적으로 전달하며 컴포넌트에서 전역 설정을 다시 읽지 않는다.
+
+```mermaid
+flowchart TD
+    Click["인용 버튼 / 원래 trigger 요소 저장 / Evidence·as_of를 React selected에 보관"] --> Mount["SourceDialog mount / Query key source·API URL·evidence_id·as_of / native showModal"]
+    Mount --> Original["선택한 답변의 quote·법령·조문·기준일·시행일·공식 링크를 즉시 표시 / model 주장과 구분"]
+    Mount --> HasURL{"API 주소 있음"}
+    HasURL -->|아니요| NoAPI["연결 준비 상태 / 추가 HTTP 없음 / 인용은 유지"]
+    HasURL -->|예| Query["TanStack Query / signal 소비 / 자동 retry·focus/reconnect refetch 없음 / 공개 법률 자료만 cache"]
+    Query --> Get["lookupSource / encode ID·as_of / GET sources / HTTP20초·no-store·취소 / 모델0회"]
+    Get --> Parse["sourceDetailSchema strict / 날짜·UUID·hash 형식·JSON/XML / 위치 단조·원문 길이·unit path prefix·article hierarchy"]
+    Parse --> Match{"답변과 동일 as_of / 근거ID·source·버전·제목·URL·시행기간·quote·조문/span"}
+    Match -->|아니요| Invalid["고정 invalid_response / 받은 다른 quote 비공개 / 선택 인용 유지"]
+    Match -->|예| Success["검증된 SourceDetail / 인용·버전 재확인 상태 / 한국 시간 자료 확인일"]
+    Get -->|404·준비 안 됨·연결·시간 초과| Failure["고정 실패 이유 / 기존 인용·공식 링크 보존 / retryable만 수동 다시 확인"]
+    Query --> Cached["재조회 중/실패 시 cache의 이전 확인일은 이전 정보로 표시 / 인용 본문을 새 값으로 대체하지 않음"]
+    Failure -->|사용자 수동 재확인| Query
+    Invalid --> Failure
+    Original --> Meaning["인용한 일부라고 명시 / 자료 버전 번호는 공식 법령키 / snapshot·raw hash·JSON 경로·순위는 UI에 표시하지 않음"]
+```
+
+```mermaid
+flowchart TD
+    Open["native dialog showModal / 배경 inert / 첫 조작은 닫기 버튼"] --> Tab["Tab·Shift+Tab / 현재 보이는 button·공식 link·summary 다시 조회"]
+    Tab --> Boundary{"첫/마지막 또는 외부 초점"}
+    Boundary -->|예| Wrap["preventDefault / 반대 끝으로 focus / 브라우저 chrome으로 이탈 방지"]
+    Boundary -->|아니요| Native["기본 키보드 조작"]
+    Open --> Small["폭 viewport-2rem·최대48rem / 높이100dvh-2rem / 내부 scroll / 고정 header·닫기44px"]
+    Open --> Keep["부모에 새 답변이 와도 선택한 인용·날짜는 고정 / 읽는 원문을 바꾸지 않음"]
+    Open --> Close["닫기 클릭 또는 native cancel Escape / preventDefault 후 selected null"]
+    Close --> Unmount["Dialog unmount / Query signal abort / native close cleanup"]
+    Unmount --> Server["진행 중 GET은 RequestLifetime 취소 / DB·엔진 정리 / 모델 호출 없음"]
+    Unmount --> Focus{"원래 인용 버튼이 아직 연결되어 있음"}
+    Focus -->|예| Return["다음 animation frame 원래 버튼 focus"]
+    Focus -->|아니요| Heading["새 답변 heading tabindex -1로 focus / 이미 바뀐 페이지의 제거된 버튼에 의존하지 않음"]
+```
+
+- 클라이언트의 hash 검사는 형식 검사다. 실제 보관 raw hash·청크 manifest·원문 위치 대조는 기존 `/sources` 서버 경계가 수행한다. 응답에 다른 인용·날짜·버전·본문이나 검색 순위가 섞이면 표시하지 않는다. 외부 원문은 React 텍스트로만 표시하고 전체 조문이라고 오인시키지 않는다.
+- 원문 조회는 선택한 인용의 추가 정보를 읽는다. 조회 실패나 교체된 ID가 기존 답변의 인용을 삭제하지 않는다. 새 자료/버전으로 조용히 바꾸지 않으며 공식 사이트 링크로 전체 법령을 확인할 수 있다. 확인일·법령키와 시행일로 사용한 자료를 확인하고 DB UUID/내부 형식은 사용자 흐름에 노출하지 않는다.
+- query cache에는 법률 인용 정보만 들어가고 질문/실행 스트림을 넣지 않는다. 모달 종료는 조회 소비자를 취소하고 이후 결과가 모달을 다시 열지 못한다. React 개발 StrictMode는 최초 GET 취소 후 재구독할 수 있으며 실제 검증에서는 GET2회 중 완료200 한 번을 관찰했다. 질문 POST나 모델을 재실행하는 동작은 아니다.
+- [네이티브 dialog](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog)와 기존 [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation)를 재사용한다. 추가 대화상자 라이브러리는 없다. Native modal의 배경 inert에 더해 실제 Chromium 검사에서 발견한 Tab 이탈을 국소 keyboard 처리로 막는다.
+- [출처 계약 검사](apps/web/tests/sources.test.ts)와 [화면 검사](apps/web/tests/screen/sources.spec.ts)는 근거·버전·구간·원문·날짜·위치·추가 순위 거부, 실패 시 원문 유지/수동 복구, 닫기/늦은 응답, Tab/Escape/초점 복귀와280×320 긴 원문 스크롤을 확인한다.
+- 실제 공식 개발 코퍼스의 인용213 code points로 브라우저→실제 GET `/sources`→로컬 PostgreSQL/보관 원문 재검증→패널을 확인했다. 선행 답변만 명시적 합성 검사 예시로 준비했고 실제 법률 답변 생성으로 보고하지 않는다. 원문200·동일 quote/버전/링크·Escape 초점 복귀·page error0, AI disabled 및 NVIDIA 예산 무변경(추가 모델0회)을 확인했다. 임시 서버는 종료했다.
 
 ## 4. FastAPI 경계와 DB 검사
 
@@ -1740,7 +1792,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 인용 선택 시 보관 원문·출처 버전을 확인하는 웹 패널과 복구/접근성 최종 점검. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
+- 오류·한도·복구 안내와 모바일/접근성 최종 점검. 인용 선택의 실제 원문·버전 확인 패널은 연결했다. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.

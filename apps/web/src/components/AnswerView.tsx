@@ -1,5 +1,7 @@
-import { useId } from 'react'
+import { useId, useRef, useState } from 'react'
 import { koreaToday } from '../calendar.ts'
+import { SourceDialog } from './SourceDialog.tsx'
+import type { SourceSelection } from '../api/sources.ts'
 import type { Answer } from '../api/answers.ts'
 
 const insufficient = {
@@ -11,8 +13,23 @@ const insufficient = {
     '요청하신 시점에 적용되는 법률자료를 확인하지 못했습니다. 현재 법률로 바꾸어 답하지 않습니다. 사건이 발생한 날짜를 확인해 주세요.',
 } as const
 
-export function AnswerView({ answer }: { answer: Answer | null }) {
+export function AnswerView({
+  answer,
+  apiBaseUrl,
+}: {
+  answer: Answer | null
+  apiBaseUrl?: string
+}) {
   const heading = useId()
+  const [selected, setSelected] = useState<SourceSelection | null>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  function closeSource() {
+    setSelected(null)
+    requestAnimationFrame(() => {
+      if (trigger.current?.isConnected) trigger.current.focus()
+      else document.getElementById(heading)?.focus()
+    })
+  }
   const title = !answer
     ? '답변'
     : answer.status === 'needs_clarification'
@@ -25,7 +42,9 @@ export function AnswerView({ answer }: { answer: Answer | null }) {
 
   return (
     <section aria-labelledby={heading}>
-      <h2 id={heading}>{title}</h2>
+      <h2 id={heading} tabIndex={-1}>
+        {title}
+      </h2>
       {!answer ? (
         <p>질문을 보낸 뒤 확인 결과가 여기에 표시됩니다.</p>
       ) : (
@@ -51,15 +70,18 @@ export function AnswerView({ answer }: { answer: Answer | null }) {
                         const evidence = answer.evidence[number]
                         return (
                           <li key={id}>
-                            <a
-                              href={evidence.source_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                            <button
+                              type="button"
+                              className="citation-button"
+                              aria-haspopup="dialog"
+                              onClick={(event) => {
+                                trigger.current = event.currentTarget
+                                setSelected({ evidence, asOf: answer.as_of })
+                              }}
                             >
                               출처 {number + 1}: {evidence.title} ·{' '}
                               {evidence.location.article}
-                              <span className="muted"> (새 탭)</span>
-                            </a>
+                            </button>
                           </li>
                         )
                       })}
@@ -96,6 +118,13 @@ export function AnswerView({ answer }: { answer: Answer | null }) {
           )}
         </>
       )}
+      {selected ? (
+        <SourceDialog
+          selection={selected}
+          baseUrl={apiBaseUrl}
+          onClose={closeSource}
+        />
+      ) : null}
     </section>
   )
 }

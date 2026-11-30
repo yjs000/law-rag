@@ -52,7 +52,10 @@ export function QuestionPage() {
           답변한 질문: {result.question}
         </p>
       ) : null}
-      <AnswerView answer={result?.answer ?? null} />
+      <AnswerView
+        answer={result?.answer ?? null}
+        apiBaseUrl={publicEnv.apiBaseUrl}
+      />
     </>
   )
 }
