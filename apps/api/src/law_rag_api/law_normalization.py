@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -37,12 +38,18 @@ class TextUnit:
     # Supplementary publication dates are not assumed to be effective dates.
     effective_from: date | None
     promulgated_on: date | None = None
+    has_unsupported_image: bool = False
 
 
 @dataclass(frozen=True)
 class UnprocessedSection:
     source_path: SourcePath
-    reason: Literal["attachment_not_supported", "non_operative_context", "unknown_section"]
+    reason: Literal[
+        "attachment_not_supported",
+        "non_operative_context",
+        "unknown_section",
+        "inline_image_not_supported",
+    ]
 
 
 @dataclass(frozen=True)
@@ -53,6 +60,10 @@ class NormalizedLaw:
     source_sha256: str
     units: tuple[TextUnit, ...] = field(repr=False)
     unprocessed: tuple[UnprocessedSection, ...]
+
+
+def contains_inline_image(text: str) -> bool:
+    return re.search(r"<\s*img\b|data:image/", text, re.IGNORECASE) is not None
 
 
 def decode_source(document: LawDocument) -> dict[str, Any]:
@@ -211,6 +222,16 @@ def normalize_law(document: LawDocument) -> NormalizedLaw:
             else "unknown_section"
         )
         unprocessed.append(UnprocessedSection(("법령", key), reason))
+    for index, unit in enumerate(units):
+        image_spans = [
+            span for span in unit.spans if contains_inline_image(unit.text[span.start : span.end])
+        ]
+        if image_spans:
+            units[index] = replace(unit, has_unsupported_image=True)
+            unprocessed.extend(
+                UnprocessedSection(span.source_path, "inline_image_not_supported")
+                for span in image_spans
+            )
     return NormalizedLaw(
         document.law_id,
         document.version_key,

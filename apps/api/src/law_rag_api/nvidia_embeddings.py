@@ -12,6 +12,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_nvidia_ai_endpoints import Model, NVIDIAEmbeddings, register_model
 
 from .http_retry import retry_after_time
+from .law_normalization import contains_inline_image
 from .provider_budget import ProviderBudgetError
 from .settings import Settings
 from .vector_store import EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, VectorStoreError, validate_vector
@@ -122,6 +123,8 @@ class BoundedNVIDIAEmbeddings(Embeddings):
         # Validate response indices before SDK sorting discards them. These hooks
         # are intentionally isolated and covered against the pinned SDK version.
         payload = self._sdk._prepare_payload(texts, kind)
+        # Legal source markup is literal text, never an image/tool input.
+        payload["modality"] = "text"
         raw = await self._sdk._async_client.aget_req(payload=payload)
         try:
             result = json.loads(raw)
@@ -173,7 +176,11 @@ class BoundedNVIDIAEmbeddings(Embeddings):
             or not 1 <= len(texts) <= MAX_EMBEDDING_BATCH
             or (kind == "query" and len(texts) != 1)
             or any(
-                not isinstance(text, str) or not text.strip() or len(text) > 4000 for text in texts
+                not isinstance(text, str)
+                or not text.strip()
+                or len(text) > 4000
+                or contains_inline_image(text)
+                for text in texts
             )
         ):
             raise EmbeddingError("invalid_embedding_input")

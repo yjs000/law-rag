@@ -677,7 +677,10 @@ flowchart TD
     Walk --> Text["각 내용 문자열·배열의 정확한 Unicode 유지 / 필드 사이에만 줄바꿈 삽입"]
     Text --> Span["단위 내 start·end / 원문 field path / 법률 계층 기록"]
     Span --> Supplement["부칙단위별 중첩 문자열 배열 / 빈 단위도 보존 / 공포일과 시행일 분리"]
-    Supplement --> Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
+    Supplement --> Image{"원문 필드에 내장 이미지 표기 존재"}
+    Image -->|예| Preserve["단위 text·span·raw 보존 / has_unsupported_image / 정확한 필드 미처리 위치"]
+    Image -->|아니요| Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
+    Preserve --> Exclude
     Exclude --> Result["NormalizedLaw / 원문 SHA256 / TextUnit·TextSpan / 미처리 절 목록"]
     Decode -->|형식·안전성 실패| Fail
     Walk -->|지원하지 않는 계층| Fail
@@ -690,6 +693,7 @@ flowchart TD
 
 - 위치는 전송 JSON의 byte offset이나 XML의 byte offset이 아니다. 원본을 안전하게 디코딩한 필드 트리의 경로와 Unicode code point 구간이며 end는 제외한다. XML entity는 디코딩된 값으로 대조한다. 원본 bytes·형식·SHA256은 별도로 유지한다.
 - 텍스트를 trim·정규식 치환·Unicode 재조합하지 않는다. 긴 조문도 자르지 않는다. 원문 필드 사이에 삽입한 줄바꿈은 인용 가능한 원문 span으로 취급하지 않는다. 동일 문자열이 반복돼도 문자열 검색 대신 정확한 필드 경로로 구분한다.
+- 내장 `<img>`·image data URI가 있는 원문 필드는 미지원 위치로 기록하고 전체 단위를 청크 생성에서 제외한다. 이미지 표의 값을 텍스트로 추정하지 않는다. 원문과 모든 span은 유지하며 다른 청크에도 미처리 위치를 전한다. 이 처리 변경은 `law-units-v2` 규격과 새 ID로 구분해 기존 vector를 덮어쓰지 않는다.
 - 부칙의 공포일을 시행일로 간주하지 않는다. 조문 시행일이 없으면 미확인으로 유지한다. 부칙의 적용 판단과 별표·첨부 해석은 이 함수의 결과만으로 확정하지 않는다.
 - 별표·첨부·개정문·이유와 새 최상위 절은 스냅샷에 그대로 보존하고 `unprocessed`에 위치·이유를 남긴다. 지원하지 않는 자료를 검색 가능한 근거라고 표시하지 않는다. `test_law_normalization.py`는 JSON/XML 역추적, 계층·가지번호, 중복 문장, 한글·emoji·공백, 긴 조문, 부칙·빈 단위, 미처리 표시와 실패 경계를 검증한다.
 
@@ -704,7 +708,10 @@ flowchart TD
     Config -->|실패| Fail["고정 ChunkingError / 부분 결과 반환 없음"]
     Config -->|성공| Normalize["normalize_law / 단위·원문 span·미처리 절"]
     Normalize --> Units["조문 또는 부칙 단위별 처리 / 단위 경계를 넘지 않음"]
-    Units --> Blank{"빈 단위·공백 구간인가"}
+    Units --> Image{"내장 이미지로 미지원인 단위인가"}
+    Image -->|예| Unsupported["전체 단위 검색 제외 / SkippedText 위치·이유 / 원문은 보존"]
+    Image -->|아니요| Blank{"빈 단위·공백 구간인가"}
+    Unsupported --> Result
     Blank -->|예| Skip["SkippedText / 단위 path·구간·이유 보존"]
     Blank -->|아니요| Range["크기 내 원문 필드 끝 우선 / 줄바꿈 / 긴 필드만 고정 길이 분할"]
     Range --> Overlap["최대 크기 이하 / 지정 overlap / 끝까지 누락 없이 진행"]
@@ -827,7 +834,7 @@ flowchart TD
     Deadline --> Lock["인스턴스 lock / SDK 응답 상태 혼선 방지"]
     Lock --> Gate["공유 provider admission / 남은 전체 예산 이내"]
     Gate --> Attempt["시도 수 증가 / 이전 SDK 응답 초기화"]
-    Attempt --> HTTP["요청15초 이내 / SDK payload와 비동기 전송 / input_type query 또는 passage"]
+    Attempt --> HTTP["요청15초 이내 / SDK payload와 비동기 전송 / input_type query 또는 passage / modality text"]
     HTTP --> Parse["JSON data·모델·개수 / index0..N-1·중복/타입 검증 / SDK 정렬"]
     Parse --> Vector["각4096차원·유한 실수·nonzero / 결과와 실제 시도 수 반환"]
     Parse -->|실패| BadResponse["고정 invalid_embedding_response / 재시도 없음"]
