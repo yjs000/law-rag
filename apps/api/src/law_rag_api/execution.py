@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError
 
+from .citations import CitationError
 from .contracts import Contract, QuestionRequest
 from .events import Cancelled, Completed, Event, EventSequence, Failed, Progress
 from .evidence_pack import EvidencePack, EvidencePackError
@@ -78,6 +79,8 @@ def _failure_code(
         return "timeout"
     if isinstance(error, (EvidencePackError, ValidationError)):
         return "invalid_response"
+    if isinstance(error, CitationError):
+        return "timeout" if str(error) == "citation_timeout" else "upstream_unavailable"
     if isinstance(error, (RetrievalError, GenerationError)):
         if "rate_limited" in error.code:
             return "rate_limited"

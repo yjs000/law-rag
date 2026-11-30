@@ -1122,7 +1122,7 @@ flowchart TD
 ```
 
 - 원본 검색 결과와 청크 본문을 변경하지 않는다. 정확히 같은 청크와 이미 포함한 동일 원문 구간을 제거하고 한도에 들어가는 청크 전체를 선택한다. 부분 겹침은 원문 위치와 함께 보존하며 전체 문자 예산 안에 제한한다. 제외 개수는 명시한다.
-- `Evidence.location`은 정규화한 조문 단위의 위치이고 `locations`는 원본 JSON/XML 필드로 돌아가는 경로·부분 위치다. 검색기에서 확인한 원문 hash와 버전을 보존하지만 이 변환만으로 인용문과 영속 원문 일치·주장의 의미적 적합성을 승인하지 않는다. 그 검증은 후속 인용 게이트에서 수행한다.
+- `Evidence.location`은 정규화한 조문 단위의 위치이고 `locations`는 원본 JSON/XML 필드로 돌아가는 경로·부분 위치다. 검색기에서 확인한 원문 hash와 버전을 보존하지만 이 변환만으로 인용문과 영속 원문 일치·주장의 의미적 적합성을 승인하지 않는다. 그 구조 검증은 아래 보관 원문 인용 검사에서 수행하며 의미적 적합성은 후속 평가에서 확인한다.
 - 빈 결과와 자료 미준비는 결과 상태로 구분한다. 검색 장애 `RetrievalError`는 이 함수의 입력 결과로 바꾸지 않으며 호출자가 별도로 처리한다. 변환 오류는 원문 없는 고정 `EvidencePackError`다. 외부 문서의 지시문을 삭제·실행하지 않고 비신뢰 자료로 전달하며 생성 단계의 고정 지시·도구 권한과 분리한다.
 - [test_evidence_pack.py](apps/api/tests/test_evidence_pack.py)는 직렬화 왕복·canonical URL·출처/위치 보존·길이/개수 한도·중복 제외·날짜/위치/다른 source/비밀 포함 URL 거부·상태 구분·외부 지시문 데이터 보존을 확인한다.
 
@@ -1161,7 +1161,7 @@ flowchart TD
 
 - SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
 - SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 40 RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
-- `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 후속 검증 게이트 책임이다.
+- `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 인용 검사 이후의 답변 정책 게이트 책임이다.
 - 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
 - [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
 - 공식 인터페이스: [ChatNVIDIA](https://docs.langchain.com/oss/python/integrations/chat/nvidia_ai_endpoints), [Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference). 제공자 최대32768 tokens보다 작은 앱 상한을 적용한다.
@@ -1170,7 +1170,7 @@ flowchart TD
 
 [rag_graph.py](apps/api/src/law_rag_api/rag_graph.py)의 `RAGWorkflow`는 LangGraph 1.2.24의
 `StateGraph`를 compile한다. 검색·생성·검증은 작은 비동기 함수 의존성으로 주입받으며
-검증기는 필수다. 허용하는 기본 검증기는 없고 아직 실제 인용 게이트·질문 HTTP를 조립하지 않았다.
+검증기는 필수다. 허용하는 기본 검증기는 없고 원문 인용 검증기는 아래에 구현했다. 답변 공개 정책·질문 HTTP 조립은 아직 없다.
 
 ```mermaid
 flowchart TD
@@ -1247,6 +1247,47 @@ flowchart TD
 - terminal은 수신자 callback 전에 로컬 `EventSequence`에 확정한다. terminal 전달 실패 시 `terminal_delivered=false`로 기록하며 이미 확정한 완료를 실패나 취소로 교체하지 않는다. caller task 취소는 단일 취소 이벤트를 기록한 뒤 Python 취소 신호를 다시 전달한다. callback은 I/O 대기 없는 동기 함수여야 하며 SSE 전달 큐/연결 종료 처리는 후속 전송 계층 책임이다.
 - [test_execution.py](apps/api/tests/test_execution.py)는 실제 LangGraph에서 시간 전달·슬롯0/1·정책 유보·활성 검색/생성 시간 초과·오류 분류·429·재생성 없음·사용자 취소·caller 취소·호출 직전 취소·소비자 실패·종료 한 번·순번 연속·관측 데이터 비식별을 검사한다.
 
+### 보관 원문에 대한 인용 구조 검증
+
+[citations.py](apps/api/src/law_rag_api/citations.py)의 `verify_citations`는 인용한 청크를
+보관 JSON/XML에서 재생성해 대조한다. 법률 주장의 타당성·원문이 실제 주장을 함의하는지까지
+자동 승인하지 않으며 `CitationCheck.kind=structural`로 구분한다.
+
+```mermaid
+flowchart TD
+    Input["확정 검색 조건·ready EvidencePack·AnswerDraft / 기본10초·최대30초"] --> Shape["pack 기준일·개수 / answered의 필수 인용·ID 존재·중복 검사"]
+    Shape -->|잘못된 ID·인용 없음| Reject["missing_citation·unknown_evidence·invalid_provenance / 원문 읽기 없음"]
+    Shape -->|비답변 초안| NoClaims["valid 구조 결과 / 인용 없음 / 답변 유보 정책은 후속 게이트"]
+    Shape -->|실제 인용된 ID만| Select["resolve_published_sources / 검색기와 같은 source·날짜·최신 ready manifest 경계"]
+    Select -->|미준비| Unready["CitationError citation_sources_not_ready / 법률 근거 없음으로 바꾸지 않음"]
+    Select -->|인용 snapshot 교체| Changed["source_changed / 인용 공개 거부"]
+    Select --> Read["해당 snapshot raw·형식·최초 수집 시각 / MST·공포일 / 짧은 DB 읽기"]
+    Read --> Release["DB 연결 반환 후 / raw SHA256·version·형식·법령 메타데이터 검사"]
+    Release --> Rebuild["기존 JSON/XML parser + chunk_law / manifest의 max_chars·overlap / ID 집합·정렬 ID hash 일치"]
+    Rebuild --> Canonical["evidence_from_hit / 보관 원문의 quote·조항·정규화/필드 위치·canonical URL·source facts 재생성"]
+    Canonical --> Compare{"모든 근거 필드 일치 / 미래 확인 시각 아님 / 인용 ID가 manifest 구성원"}
+    Compare -->|아니요| Reject
+    Compare -->|예| Refresh["공개 source 선택 다시 읽기 / 전체 publication identity 비교"]
+    Refresh -->|변경| Changed
+    Refresh -->|동일| Valid["valid / 실제 인용한 canonical PackedEvidence만 / 새 동일원문 확인 시각 갱신"]
+    Select -->|DB 실패| Error["고정 CitationError / 상세·비밀값·원문 제외"]
+    Read -->|DB 실패| Error
+    Input -. 시간 초과 .-> Timeout["citation_timeout"]
+    Input -. 취소 .-> Cancel["CancelledError 전파"]
+    Valid --> Close["finally AsyncEngine dispose / DB·모델 간 장기 점유 없음"]
+    Reject --> Close
+    Changed --> Close
+    Unready --> Close
+    Error --> Close
+    Timeout --> Close
+    Cancel --> Close
+```
+
+- [retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 공통 `resolve_published_sources`가 `SourceSelection/PublishedSource`로 검증된 canonical 출처·exact ID·분할설정을 제공한다. 검색 전후와 인용 검증 전후에서 같은 경계를 사용한다. publication identity는 source·버전·snapshot·manifest·날짜 범위·URL·원문 hash·형식·ID 집합·분할설정을 포함하며 같은 원문의 확인 시각 갱신과 구분한다.
+- [evidence_pack.py](apps/api/src/law_rag_api/evidence_pack.py)의 공개 `evidence_from_hit`를 재사용해 원문에서 재생성한 청크를 동일한 표현으로 비교한다. 인용문을 부분적으로 교정·추측하거나 다른 버전으로 대체하지 않는다. 생성기가 제공하지 않은 출처·인용 위치를 임의로 붙이지 않는다. 외부 원문에 포함된 명령은 이 코드 정책을 바꾸지 않는다.
+- 새 동일 원문 수집 확인은 기존 인용 ID를 무효화하지 않으며 최종 검증 결과에 최신 확인 시각을 반영한다. 인용하지 않은 검색 문맥은 반환하지 않는다. 원문 구조 오류·내용/위치 불일치와 DB/자료 미준비·시간 초과는 구분하며, 실행 경계는 CitationError를 고정 upstream/timeout 실패로 처리한다.
+- [test_citations.py](apps/api/tests/test_citations.py)는 실제 PostgreSQL에서 본문·원문 hash·다른 버전·quote/구간/조항/URL/필드 경로 변조·필수/존재하지 않는 ID·snapshot 교체·DB 메타데이터 변경·자료 미준비·외부 지시문·날짜·동일 원문 재확인·검증 도중 상태 변경·시간 초과/취소와 엔진 정리를 검사한다. 의미적 주장 검증과 답변 공개 정책은 후속 게이트/평가에서 수행한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1266,7 +1307,7 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- 실제 인용 검증기와 LangGraph 실행의 조립. 순방향 실행·전체 예산·취소·단일 종료·LangChain 검색·생성 어댑터는 구현했다.
+- 인용 구조 검증 후 답변 공개 정책과 LangGraph 실행의 조립. 보관 원문 인용 검사·순방향 실행·전체 예산·취소·단일 종료·검색·생성 어댑터는 구현했다.
 - 생성 초안과 인용 검증·질문 API의 연결. 선정 Ultra의 단일 구조화 생성 어댑터와 NVIDIA 임베딩·공유 호출 게이트는 구현했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.

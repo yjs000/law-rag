@@ -77,7 +77,7 @@ def _path(value: object) -> tuple[str | int, ...]:
     return tuple(value)
 
 
-def _pack_hit(hit: "SearchHit", conditions: SearchConditions) -> PackedEvidence:
+def evidence_from_hit(hit: "SearchHit", conditions: SearchConditions) -> PackedEvidence:
     doc, source = hit.document, hit.source
     meta = doc.metadata
     start, end = meta["unit_start"], meta["unit_end"]
@@ -192,7 +192,7 @@ def pack_evidence(
         for expected_rank, hit in enumerate(result.hits, 1):
             if hit.rank != expected_rank:
                 raise EvidencePackError("invalid_retrieval_result")
-            item = _pack_hit(hit, conditions)
+            item = evidence_from_hit(hit, conditions)
             old = seen.get(item.evidence.evidence_id)
             if old is not None:
                 if old.model_copy(update={"rank": item.rank}) != item:
