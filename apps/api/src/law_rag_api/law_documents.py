@@ -39,7 +39,7 @@ class LawDocument:
 class LawListEntry:
     law_id: str
     master_id: str
-    title: str
+    title: str | None
     effective_on: date
     promulgated_on: date
 

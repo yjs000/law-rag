@@ -61,10 +61,18 @@ def parse_law_xml(content: bytes, *, collected_at: datetime) -> LawDocument:
 
 
 class LawLoadError(Exception):
-    def __init__(self, stage: str, code: str, fallback_reason: str | None = None) -> None:
+    def __init__(
+        self,
+        stage: str,
+        code: str,
+        fallback_reason: str | None = None,
+        *,
+        retry_not_before: datetime | None = None,
+    ) -> None:
         self.stage = stage
         self.code = code
         self.fallback_reason = fallback_reason
+        self.retry_not_before = retry_not_before
         super().__init__(f"{stage}:{code}")
 
 
@@ -89,7 +97,12 @@ def load_law(
         except LawAPIError as error:
             # Authentication, host-domain checks, delay, and malformed HTTP data are not
             # domain-schema failures. Never bypass them with another format.
-            raise LawLoadError(f"{format.lower()}_transport", error.code, fallback_reason) from None
+            raise LawLoadError(
+                f"{format.lower()}_transport",
+                error.code,
+                fallback_reason,
+                retry_not_before=error.retry_not_before,
+            ) from None
         try:
             parser = parse_law_json if format == "JSON" else parse_law_xml
             document = parser(payload.content, collected_at=collected_at)
