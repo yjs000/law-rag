@@ -138,3 +138,26 @@ main:focus {
     padding: var(--space-medium);
   }
 }
+
+.muted {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+.preserve-lines {
+  white-space: pre-wrap;
+}
+.answer-claims {
+  padding-left: 1.25rem;
+}
+.answer-claims > li {
+  margin-block: var(--space-large);
+}
+.citation-links {
+  list-style: none;
+  padding: 0;
+}
+.citation-links a {
+  display: inline-block;
+  padding-block: var(--space-small);
+  min-height: 44px;
+}

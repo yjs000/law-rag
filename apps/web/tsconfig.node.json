@@ -9,6 +9,7 @@
 
     /* Bundler mode */
     "module": "nodenext",
+    "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "moduleDetection": "force",
@@ -24,6 +25,7 @@
     "vite.config.ts",
     "playwright.config.ts",
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     "src/config/env.ts"
   ]
 }
