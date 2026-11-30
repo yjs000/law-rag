@@ -39,7 +39,8 @@ def xml_value(element: Element, depth: int = 0) -> Any:
     return result
 
 
-def parse_law_xml(content: bytes, *, collected_at: datetime) -> LawDocument:
+def decode_law_xml(content: bytes) -> dict[str, Any]:
+    """Decode the retained XML into the same field tree used by the JSON API."""
     if len(content) > LawAPI.MAX_BYTES:
         raise LawParseError("source_too_large")
     try:
@@ -53,8 +54,12 @@ def parse_law_xml(content: bytes, *, collected_at: datetime) -> LawDocument:
         raise LawParseError("invalid_or_unsafe_xml") from None
     if root.tag != "법령":
         raise LawParseError("missing_law")
+    return {"법령": xml_value(root)}
+
+
+def parse_law_xml(content: bytes, *, collected_at: datetime) -> LawDocument:
     document = parse_law_json(
-        json.dumps({"법령": xml_value(root)}, ensure_ascii=False).encode(),
+        json.dumps(decode_law_xml(content), ensure_ascii=False).encode(),
         collected_at=collected_at,
     )
     return replace(document, raw_source=content, source_format="XML")
