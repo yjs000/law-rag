@@ -308,6 +308,46 @@ flowchart TD
 - EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. HTTP 전송·연결 해제 감지·실행 취소·영속 재개·소유권·멱등성·의미 검증은 아직 구현하지 않았다. 실제 전송 시 이 검증기를 거치고 인용·의미 검증 후에만 completed를 발행해야 한다.
 - 두 union adapter에도 입력값 숨김을 명시한다. raw `ValidationError.errors()`를 로그·응답에 내보내지 않는 경계는 동일하다. 종료 뒤 진행·중복 종료·누락 sequence·다른 요청 혼입·중간 EOF는 [test_events.py](apps/api/tests/test_events.py)로 검증한다.
 
+### 공식 법령 API 전송 (수집·파싱·HTTP 질문 경로 연결 전)
+
+[law_api.py](apps/api/src/law_rag_api/law_api.py)의 LawAPI는 인증값·타임아웃·opener를 주입받는다. 조회 주소는 HTTPS www.law.go.kr/DRF 두 경로로 고정하며, 재시도·DB 쓰기·코퍼스 수집은 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    Start["LawAPI / OC SecretStr·timeout 0초 초과~30초"] --> Mode{"search / get_law"}
+    Mode -->|search| Search["query 1~200자 / page 1 이상 / display 1~100 / bool 수치 거부"]
+    Search --> Version["target eflaw / 현행 nw=3 또는 연혁 nw=1 / sort lasc"]
+    Mode -->|get_law| ID["법령 ID 또는 MST 하나만 / 숫자 1~20자리"]
+    ID --> Historical{"MST인가"}
+    Historical -->|예| Date["시행일 필수 / efYd YYYYMMDD"]
+    Historical -->|아니요| Current["현행 ID / 날짜 동반 시 무시하지 않고 거부"]
+    Version --> Request["JSON 기본 또는 명시적 XML / OC 포함 공식 GET / 리다이렉트 금지"]
+    Date --> Request
+    Current --> Request
+    Request --> HTTP{"HTTP·연결 결과"}
+    HTTP -->|401·403| Auth["authentication_failed"]
+    HTTP -->|404| Missing["invalid_identifier"]
+    HTTP -->|지연| Timeout["timeout"]
+    HTTP -->|리다이렉트·기타 HTTP·연결 실패| Fail["unavailable"]
+    HTTP -->|성공| Read["8MiB + 1byte까지 읽기 / 응답 자원 닫기"]
+    Read --> Size{"8MiB 초과·빈 본문 여부"}
+    Size -->|초과| Large["response_too_large / 잘린 문서 반환 안 함"]
+    Size -->|빈 본문| Invalid["invalid_response"]
+    Size -->|정상 JSON| JSON["JSON object 검사 / result·msg 오류 봉투 검사"]
+    JSON -->|인증·신청 오류| Auth
+    JSON -->|도메인 오류| Domain["domain_validation_failed / 자동 fallback 아직 없음"]
+    JSON -->|잘못된 형식·알 수 없는 오류| Invalid
+    JSON -->|통과| Raw["LawPayload / 본문 bytes는 repr 제외"]
+    Size -->|정상 XML| Raw
+```
+
+- 연결·읽기 소켓 timeout 기본 15초와 응답 8MiB 상한을 둔다. 전체 수집 작업의 누적 시간·횟수·취소 경계는 후속 수집 이슈에서 다룬다. 자동 재시도가 없어 한 호출에서 중복 요청을 실행하지 않는다.
+- HTTPError 응답과 성공 응답을 닫고, 외부 예외의 URL·인증값·본문을 예외 메시지나 일반 로그에 남기지 않는다. 경로 선택·식별자 검증·인증 주입은 코드가 담당한다.
+- 반환값은 전송된 원문이며 법률 근거로 승인된 문서가 아니다. JSON 내부 법령 구조와 XML의 안전한 파싱·빈 결과·업무 오류 판별은 후속 파서 이슈가 담당한다.
+- 현행 ID 조회는 항상 현행이다. 연혁은 목록의 MST·실제 시행일 조합으로 본문을 지정한다. 현재와 과거 사건의 모든 관련 법령·자치법규가 완전하게 수집되었다고 보장하지 않는다.
+- 공식 계약 근거: [현행·연혁 목록 nw](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdListGuide), [ID·MST·시행일 본문](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdInfoGuide). lsHistory 전용 페이지는 HTML 안내이므로 JSON 수집 경로로 사용하지 않는다.
+- [test_law_api.py](apps/api/tests/test_law_api.py)는 식별자·시점·인증·지연·크기·실패·자원 정리를 검증한다. 실제 OC로 현행 목록과 단건 JSON 응답을 확인했으며 원문은 테스트 로그·저장소에 복사하지 않았다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
