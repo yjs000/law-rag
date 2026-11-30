@@ -1,15 +1,13 @@
+import { fetchApiJson } from './http.ts'
+
 export async function checkHealth(
   baseUrl: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${baseUrl}/health`, {
-    signal: AbortSignal.any([
-      AbortSignal.timeout(5_000),
-      ...(signal ? [signal] : []),
-    ]),
+  const { data: result } = await fetchApiJson(`${baseUrl}/health`, {
+    signal,
+    timeoutMs: 5_000,
   })
-  if (!response.ok) throw new Error('서버에 연결하지 못했습니다.')
-  const result: unknown = await response.json()
   if (
     typeof result !== 'object' ||
     result === null ||
@@ -24,16 +22,11 @@ export async function checkDatabase(
   baseUrl: string,
   signal?: AbortSignal,
 ): Promise<boolean> {
-  const response = await fetch(`${baseUrl}/ready`, {
-    signal: AbortSignal.any([
-      AbortSignal.timeout(8_000),
-      ...(signal ? [signal] : []),
-    ]),
+  const { response, data: result } = await fetchApiJson(`${baseUrl}/ready`, {
+    signal,
+    timeoutMs: 8_000,
+    acceptedStatuses: [503],
   })
-  if (!response.ok && response.status !== 503) {
-    throw new Error('데이터베이스 연결을 확인하지 못했습니다.')
-  }
-  const result: unknown = await response.json()
   if (
     typeof result !== 'object' ||
     result === null ||

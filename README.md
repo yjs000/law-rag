@@ -85,6 +85,10 @@ npm run format:check
 ```
 
 웹은 lint·strict typecheck·설정/HTTP 테스트·프로덕션 빌드, API는 Ruff·mypy·pytest를 실행한다.
+기본 화면 검증은 `npx playwright install chromium --only-shell`로 브라우저를 준비한 후
+`npm run test:screen --workspace @law-rag/web`으로 실행한다. 테스트가4173번 로컬 Vite를 시작·정리하며
+API 응답 예시는 테스트에만 사용한다. 같은 프로젝트의 개발 서버가 실행 중이면 먼저 종료한다.
+화면 검사에서 trace·스크린샷·영상은 기본 저장하지 않는다.
 `package-lock.json`과 `apps/api/uv.lock`으로 설치 버전을 고정한다. 생성물·키는 커밋하지 않는다.
 
 ## 공식 참고
