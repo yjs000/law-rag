@@ -4,12 +4,21 @@ Never log model dumps, request bodies, quotes, or raw ValidationError.errors().
 hide_input_in_errors protects exception text, not structured error payloads.
 """
 
+import re
 from datetime import date
 from typing import Annotated, Literal, Self
 from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    model_validator,
+)
 
 
 def nonblank(value: str) -> str:
@@ -22,6 +31,21 @@ Text = Annotated[str, Field(min_length=1, max_length=4000), AfterValidator(nonbl
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,128}$")]
 
 
+def calendar_date(value: object) -> date:
+    # A timestamp/datetime must not silently become a different legal reference day.
+    if type(value) is date:
+        return value
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    raise ValueError("date must be an explicit YYYY-MM-DD calendar date")
+
+
+CalendarDate = Annotated[date, BeforeValidator(calendar_date)]
+
+
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
@@ -29,8 +53,8 @@ class Contract(BaseModel):
 class QuestionRequest(Contract):
     # Reject overlong input rather than silently truncating the user's question.
     question: Text = Field(repr=False)
-    as_of: date | None = None
-    event_date: date | None = None
+    as_of: CalendarDate | None = None
+    event_date: CalendarDate | None = None
     purpose: Literal["self_consumption", "generation_business"] | None = None
     region: Text | None = Field(default=None, repr=False)
 
@@ -53,8 +77,8 @@ class Evidence(Contract):
     version: Identifier
     title: Text
     source_url: str = Field(max_length=2000, repr=False)
-    effective_from: date
-    effective_until: date | None = None
+    effective_from: CalendarDate
+    effective_until: CalendarDate | None = None
     location: CitationLocation
     quote: Text = Field(repr=False)
 
@@ -89,7 +113,7 @@ class Claim(Contract):
 
 class AnswerContext(Contract):
     request_id: UUID
-    as_of: date
+    as_of: CalendarDate
 
 
 class Answered(AnswerContext):
