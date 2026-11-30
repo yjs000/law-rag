@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -33,6 +34,9 @@ def vector(axis=0):
 @pytest.fixture
 def seeded(engine):
     raw = (Path(__file__).parent / "fixtures/official_law_excerpt.json").read_bytes()
+    payload = json.loads(raw)
+    payload["법령"]["별표"] = {"별표단위": {"별표내용": "구조 검사: 미지원 첨부"}}
+    raw = json.dumps(payload, ensure_ascii=False).encode()
     doc = parse_law_json(raw, collected_at=datetime(2026, 11, 30, tzinfo=UTC))
     master_id = str(uuid4().int)[:15]
     with engine.begin() as connection:
