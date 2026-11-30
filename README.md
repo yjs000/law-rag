@@ -52,14 +52,14 @@ DB 검사에는 연결 제한 시간을 적용하며 테이블 생성·변경·�
 
 ## 환경변수
 
-| 위치 | 설정                                                                  | 규칙                                                                   |
-| ---- | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 웹   | `VITE_API_BASE_URL`                                                   | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드     |
-| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`                  | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용        |
-| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`                            | 기본값 development·disabled·redacted. 현재 모델 호출 기능 자체가 없음  |
-| API  | `WEB_ORIGIN`                                                          | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지 |
-| API  | `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`, `LAW_API_OC` | 서버 전용. DB 검사에만 DATABASE_URL 필요. 웹의 `VITE_*`로 복사 금지    |
-| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`                   | 기본값 Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 연동은 후속 작업   |
+| 위치 | 설정                                                 | 규칙                                                                                            |
+| ---- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 웹   | `VITE_API_BASE_URL`                                  | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드                              |
+| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용                                 |
+| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`           | 기본값 development·disabled·redacted. 수동 임베딩에는 live 모드 필요                            |
+| API  | `WEB_ORIGIN`                                         | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지                          |
+| API  | `DATABASE_URL`, `NVIDIA_API_KEY`, `LAW_API_OC`       | 서버 전용. 수집에는 법령 인증값, 임베딩에는 NVIDIA 키 사용. 웹의 `VITE_*`로 복사 금지           |
+| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`  | Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 임베딩은 선택 모델·4096차원 고정, 생성은 후속 작업 |
 
 `.env.local`과 `.vercel/`은 Git에서 제외한다. API는 앱 경로의 `.env.local`을 읽고 프로세스 환경변수가 우선한다.
 Preview는 `VERCEL_ENV=preview`일 때 실모델 모드와 DB·모델·법령 인증값을 거부한다. Supabase 공개 설정만 있어도 DB에 접근하지 않는다.
@@ -135,3 +135,26 @@ uv run --directory apps/api python -m law_rag_api.ingest --retry-run <실행-UUI
 이전 실패는 보존되고 새 실행으로 연결된다. 같은 UUID의 중복 재시도는 기존 자식 결과를 반환하며, 다음 시도는 실패한 자식 UUID로 요청한다.
 재시도는 최대 3회이며 현재 명령의 예산을 적용한다. `Retry-After`를 지키고 대기 시간이 30초를 넘거나 시간 예산이 부족하면 새 실행 없이 거부한다.
 Ctrl+C는 가능한 범위에서 이력을 종료한다. 프로세스가 갑자기 끝난 실행은 기록한 진행 기한 이후에만 회수한다. 기존 기한 미확인 실행은 자동으로 만료 판정하지 않는다.
+
+## 수동 임베딩과 검색 대상 전환
+
+수집 이력의 성공 항목에서 대상 `snapshot_id`를 확인한다. API 시작·배포는 이 명령을 실행하지 않는다.
+
+```sql
+SELECT snapshot_id FROM legal.ingestion_items
+WHERE run_id = '<수집-실행-UUID>' AND status = 'succeeded';
+```
+
+```bash
+AI_MODE=live uv run --directory apps/api python -m law_rag_api.index_snapshot --snapshot <스냅샷-UUID>
+```
+
+NVIDIA는 내부 개발·평가용이다. 키는 API 환경 파일에 두며 명령 인자로 전달하지 않는다. 원격 DB 또는 Production 대상은 별도 `--allow-remote` 확인이 필요하다. 명령이 AI 모드를 자동으로 켜지 않는다.
+
+기본 배치는8개·모델 호출40회·전체300초다. 같은 DB에서 NVIDIA 호출 슬롯을1.5초 간격으로 공유하며429 cooldown을 지킨다. 원형4096차원·query/passage·truncate=NONE을 사용한다. 입력·키·vector·외부 오류 원문은 출력하지 않는다.
+
+내장 이미지가 있는 단위는 원문·위치를 보존하고 검색 청크에서 제외한다. 청크 규격 `law-units-v2`와 미처리 위치·제외 건수로 구분하며 이미지 표의 내용을 추측하지 않는다.
+
+이미 저장된 청크는 새 프로세스에서도 재사용한다. 아직 DB에 저장하지 못한 vector·실패 시도 수는 메모리 보고서에만 있으므로 새 명령의 영속 실행 이력으로 간주하지 않는다. 같은 ID에 다른 자료를 덮어쓰거나 기존 원문·vector를 삭제하지 않는다.
+
+모든 청크·출처·최신 성공 수집 확인이 일치해야만 manifest와 `ready`를 한 트랜잭션으로 반영한다. 검색 경계는 비공개 `retrieval.published_chunks` view다. 부분 적재는 여기에 나타나지 않고 갱신 실패 시 이전 완료 snapshot을 유지한다. 이는 자료 적재 준비 상태이며 질문의 기준일·관할·법률적 적용 가능성은 후속 검색 정책에서 검증한다.

@@ -148,3 +148,18 @@ def test_master_id_cannot_add_api_credentials_to_public_links():
         chunk_law(
             make_document(), version_id=VERSION, snapshot_id=SNAPSHOT, master_id="1&OC=secret"
         )
+
+
+def test_whole_unit_with_unsupported_image_is_excluded_without_losing_provenance():
+    doc = make_document("긴 문장" * 500 + '<img src="https://example.invalid/table.png">')
+    result = chunks(doc, max_chars=80, overlap=10)
+    unit = normalize_law(doc).units[0]
+    assert result.skipped[0].reason == "inline_image_not_supported"
+    assert result.skipped[0].unit_path == unit.source_path
+    assert result.skipped[0].end == len(unit.text)
+    assert all(d.metadata["unit_path"] != list(unit.source_path) for d in result.documents)
+    assert all(
+        any(item["reason"] == "inline_image_not_supported" for item in d.metadata["unprocessed"])
+        for d in result.documents
+    )
+    assert all(d.metadata["chunk_schema"] == "law-units-v2" for d in result.documents)

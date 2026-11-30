@@ -98,6 +98,7 @@ def test_actual_sdk_payload_modes_dimensions_no_truncation_and_session_cleanup()
     assert calls[0]["input"] == ["  첫 문장 ", "둘째 문장"]
     assert all(call["dimensions"] == 4096 and call["truncate"] == "NONE" for call in calls)
     assert all(call["model"] == EMBEDDING_MODEL for call in calls)
+    assert all(call["modality"] == "text" for call in calls)
     assert gate.calls == 2
     assert all(session.closed for session in sessions)
     assert model._sdk._async_client.last_inputs == {}
@@ -247,7 +248,18 @@ def test_constructor_does_not_call_model_discovery_or_send_credentials(monkeypat
     assert model._sdk.usage_telemetry_enabled is False
 
 
-@pytest.mark.parametrize("texts", [[], [""], ["  "], ["가" * 4001], ["원문"] * 9])
+@pytest.mark.parametrize(
+    "texts",
+    [
+        [],
+        [""],
+        ["  "],
+        ["가" * 4001],
+        ["원문"] * 9,
+        ['<img src="https://example.invalid/image.png">'],
+        ["data:image/png;base64,example"],
+    ],
+)
 def test_bad_input_is_not_cut_or_sent(texts):
     model, _, calls, _ = client([])
     with pytest.raises(EmbeddingError, match="invalid_embedding_input"):

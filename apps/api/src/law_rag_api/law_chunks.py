@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 from .law_documents import LawDocument
 from .law_normalization import SourcePath, TextUnit, UnprocessedSection, normalize_law
 
-CHUNK_SCHEMA = "law-units-v1"
+CHUNK_SCHEMA = "law-units-v2"
 
 
 class ChunkingError(ValueError):
@@ -101,6 +101,16 @@ def chunk_law(
     for unit in normalized.units:
         if len(documents) + len(skipped) >= max_chunks:
             raise ChunkingError("chunk_budget_exceeded")
+        if unit.has_unsupported_image:
+            skipped.append(
+                SkippedText(
+                    unit.source_path,
+                    0,
+                    len(unit.text),
+                    reason="inline_image_not_supported",
+                )
+            )
+            continue
         if not unit.text.strip():
             skipped.append(SkippedText(unit.source_path, 0, len(unit.text)))
             continue

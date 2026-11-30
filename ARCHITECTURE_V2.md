@@ -1,7 +1,7 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `da09cef`.
+확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `e3f27bf`.
 
 실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
@@ -677,7 +677,10 @@ flowchart TD
     Walk --> Text["각 내용 문자열·배열의 정확한 Unicode 유지 / 필드 사이에만 줄바꿈 삽입"]
     Text --> Span["단위 내 start·end / 원문 field path / 법률 계층 기록"]
     Span --> Supplement["부칙단위별 중첩 문자열 배열 / 빈 단위도 보존 / 공포일과 시행일 분리"]
-    Supplement --> Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
+    Supplement --> Image{"원문 필드에 내장 이미지 표기 존재"}
+    Image -->|예| Preserve["단위 text·span·raw 보존 / has_unsupported_image / 정확한 필드 미처리 위치"]
+    Image -->|아니요| Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
+    Preserve --> Exclude
     Exclude --> Result["NormalizedLaw / 원문 SHA256 / TextUnit·TextSpan / 미처리 절 목록"]
     Decode -->|형식·안전성 실패| Fail
     Walk -->|지원하지 않는 계층| Fail
@@ -690,6 +693,7 @@ flowchart TD
 
 - 위치는 전송 JSON의 byte offset이나 XML의 byte offset이 아니다. 원본을 안전하게 디코딩한 필드 트리의 경로와 Unicode code point 구간이며 end는 제외한다. XML entity는 디코딩된 값으로 대조한다. 원본 bytes·형식·SHA256은 별도로 유지한다.
 - 텍스트를 trim·정규식 치환·Unicode 재조합하지 않는다. 긴 조문도 자르지 않는다. 원문 필드 사이에 삽입한 줄바꿈은 인용 가능한 원문 span으로 취급하지 않는다. 동일 문자열이 반복돼도 문자열 검색 대신 정확한 필드 경로로 구분한다.
+- 내장 `<img>`·image data URI가 있는 원문 필드는 미지원 위치로 기록하고 전체 단위를 청크 생성에서 제외한다. 이미지 표의 값을 텍스트로 추정하지 않는다. 원문과 모든 span은 유지하며 다른 청크에도 미처리 위치를 전한다. 이 처리 변경은 `law-units-v2` 규격과 새 ID로 구분해 기존 vector를 덮어쓰지 않는다.
 - 부칙의 공포일을 시행일로 간주하지 않는다. 조문 시행일이 없으면 미확인으로 유지한다. 부칙의 적용 판단과 별표·첨부 해석은 이 함수의 결과만으로 확정하지 않는다.
 - 별표·첨부·개정문·이유와 새 최상위 절은 스냅샷에 그대로 보존하고 `unprocessed`에 위치·이유를 남긴다. 지원하지 않는 자료를 검색 가능한 근거라고 표시하지 않는다. `test_law_normalization.py`는 JSON/XML 역추적, 계층·가지번호, 중복 문장, 한글·emoji·공백, 긴 조문, 부칙·빈 단위, 미처리 표시와 실패 경계를 검증한다.
 
@@ -704,7 +708,10 @@ flowchart TD
     Config -->|실패| Fail["고정 ChunkingError / 부분 결과 반환 없음"]
     Config -->|성공| Normalize["normalize_law / 단위·원문 span·미처리 절"]
     Normalize --> Units["조문 또는 부칙 단위별 처리 / 단위 경계를 넘지 않음"]
-    Units --> Blank{"빈 단위·공백 구간인가"}
+    Units --> Image{"내장 이미지로 미지원인 단위인가"}
+    Image -->|예| Unsupported["전체 단위 검색 제외 / SkippedText 위치·이유 / 원문은 보존"]
+    Image -->|아니요| Blank{"빈 단위·공백 구간인가"}
+    Unsupported --> Result
     Blank -->|예| Skip["SkippedText / 단위 path·구간·이유 보존"]
     Blank -->|아니요| Range["크기 내 원문 필드 끝 우선 / 줄바꿈 / 긴 필드만 고정 길이 분할"]
     Range --> Overlap["최대 크기 이하 / 지정 overlap / 끝까지 누락 없이 진행"]
@@ -827,7 +834,7 @@ flowchart TD
     Deadline --> Lock["인스턴스 lock / SDK 응답 상태 혼선 방지"]
     Lock --> Gate["공유 provider admission / 남은 전체 예산 이내"]
     Gate --> Attempt["시도 수 증가 / 이전 SDK 응답 초기화"]
-    Attempt --> HTTP["요청15초 이내 / SDK payload와 비동기 전송 / input_type query 또는 passage"]
+    Attempt --> HTTP["요청15초 이내 / SDK payload와 비동기 전송 / input_type query 또는 passage / modality text"]
     HTTP --> Parse["JSON data·모델·개수 / index0..N-1·중복/타입 검증 / SDK 정렬"]
     Parse --> Vector["각4096차원·유한 실수·nonzero / 결과와 실제 시도 수 반환"]
     Parse -->|실패| BadResponse["고정 invalid_embedding_response / 재시도 없음"]
@@ -931,6 +938,76 @@ flowchart TD
 - 동시 insert가 경쟁해도 한 ID에 한 행만 남고 다른 vector가 덮어쓰지 못한다. 모델 호출 전 조회와 insert 사이의 동시 중복 추론까지 이 단계에서 제거하지는 않는다. 계정 게이트는 공유하고 실행 소유권·완전성·공개 전환은 RAG-52에서 묶는다.
 - 실제 PostgreSQL에서 새 실행의 추가 모델 호출0회, 부분 저장 뒤 빠진 청크만 재처리, 새 snapshot의 별도 ID, 기존 원문·vector 보존, 동시 충돌·DELETE 거부를 검증한다. 검색 공개 상태는 변경하지 않는다.
 
+### 수동 인덱싱 명령과 준비 상태 전환
+
+[index_snapshot.py](apps/api/src/law_rag_api/index_snapshot.py)는 보관한 snapshot UUID를
+선택하는 운영자 명령이다. 서버 시작·Git 배포·HTTP 라우트에서는 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    CLI["python -m law_rag_api.index_snapshot --snapshot UUID"] --> Args["argparse / UUID 필수 / allow-remote 선택"]
+    Args --> Settings["Settings 로드 / 기존 Preview 격리 유지"]
+    Settings --> DB{"DATABASE_URL 존재"}
+    DB -->|없음| ConfigFail["database_required / exit2"]
+    DB -->|있음| Remote{"원격 또는 Production인데 allow-remote 없음"}
+    Remote -->|예| Refuse["고정 remote_indexing_requires_allow_remote / 연결 전 exit2"]
+    Remote -->|아니요| Engine["공유 sync DB factory / TLS / NullPool"]
+    Engine --> Load["snapshot_documents / 보관 raw와 canonical version 조인 / JSON 또는 안전한 XML 파싱"]
+    Load --> Compare["법령 ID·버전키·제목·공포일·시행일 대조 / 동일 설정으로 Document 재생성"]
+    Compare --> Async["asyncio.run / provider budget·PGVectorStore async context 열기"]
+    Async --> Model["BoundedNVIDIAEmbeddings / live·키·선정 모델 검증 / AI 모드 자동 변경 없음"]
+    Model --> Embed["embed_and_store / 저장 청크 재사용 / 제한 배치 / 별도 HTTP·DB 트랜잭션"]
+    Embed --> Complete{"보고서 stored 수가 전체와 같은가"}
+    Complete -->|아니요| Partial["incomplete·건수·고정 오류 / exit1 / 검색 대상 변경 없음"]
+    Complete -->|예| Publish["async context 모두 종료 후 publish_snapshot / 저장소를 다시 검증"]
+    Publish --> Ready["ready·UUID·건수·이번 모델 호출·실제 확인 시각 / exit0"]
+    Load -->|자료·metadata 실패| Error["고정 PublicationError 등 / exit1"]
+    Model -->|설정·키 오류| Error
+    Embed -->|실패| Error
+    Publish -->|검증·DB 실패| Error
+    Settings -->|설정 형식 오류| Invalid["고정 invalid_index_configuration / exit2"]
+    CLI -->|Ctrl+C| Cancel["indexing_cancelled / exit130"]
+    CLI -->|예상 밖 오류| Unexpected["고정 indexing_failed / exit1 / 원문 예외 숨김"]
+    Ready --> Dispose["finally sync engine.dispose / async context도 실패·취소 시 종료"]
+    Partial --> Dispose
+    Error --> Dispose
+    Cancel --> Dispose
+    Unexpected --> Dispose
+```
+
+[publication.py](apps/api/src/law_rag_api/publication.py)는 모델을 호출하지 않는다.
+완성된 chunk ID 목록을 [0007 migration](apps/api/migrations/versions/0007_snapshot_publication.py)의
+`retrieval.published_snapshots` manifest에 고정한다.
+
+```mermaid
+flowchart TD
+    Snapshot["snapshot_documents / 원문으로 expected Documents 재생성 / DB 연결 종료 후 파싱"] --> Manifest["중복 없는 ID 목록 / 정렬 ID의 SHA256 / 스키마·분할설정"]
+    Manifest --> TX["단일 DB 트랜잭션 / statement timeout10초 / 해당 LawVersion FOR UPDATE"]
+    TX --> Checks["같은 버전의 성공 수집 이력 / ID·MST·공포일·시행일 일치 / snapshot별 최신 finished_at"]
+    Checks --> Proof{"검증 이력·최신 snapshot이 명확한가"}
+    Proof -->|이력 없음| NoProof["snapshot_not_verified / rollback"]
+    Proof -->|다른 snapshot과 확인 시각 동률| Ambiguous["ambiguous_source_snapshot / 임의 UUID 선택 없음 / rollback"]
+    Proof -->|더 최근의 다른 snapshot| Stale["stale_source_snapshot / 오래된 worker 전환 거부 / rollback"]
+    Proof -->|예| Read["선정 spec·snapshot·정확한 expected ID들만 조회 / vector norm 양수"]
+    Read --> Validate{"전체 개수·내용·모든 metadata·version·snapshot이 일치"}
+    Validate -->|아니요| Incomplete["incomplete_index_snapshot 또는 indexed_snapshot_conflict / rollback"]
+    Validate -->|예| Pin["published_snapshots upsert / exact ID 배열·manifest hash·분할설정·최신 확인 시각"]
+    Pin --> State["같은 트랜잭션에서 LawVersion.search_state ready"]
+    State --> Commit["commit / 이전 또는 새 완전한 snapshot 중 하나만 조회됨"]
+    Pin -->|DB 실패| Rollback["snapshot_publication_failed / 이전 pointer·ready 유지"]
+    State -->|DB 실패| Rollback
+    Commit --> View["비공개 published_chunks view / security_invoker"]
+    View --> Gate{"ready·manifest의 실제 행 수·version·snapshot·spec 일치"}
+    Gate -->|아니요| Hidden["검색 경계에서 행 없음 / 부분 manifest도 전부 제외"]
+    Gate -->|예| Selected["고정한 exact ID만 노출 / 같은 snapshot의 다른 분할설정 행은 제외"]
+```
+
+- 성공 수집의 `finished_at`을 원문 최초 `collected_at`과 분리한다. 동일 raw가 재확인돼 기존 snapshot을 재사용해도 최신 검증 시각을 갱신한다. `current_checked_at`은 현행 목록으로 검증한 성공 이력만 모으며 연혁 조회를 현재 법률 확인으로 바꾸지 않는다.
+- 새 raw·버전·분할설정의 일부 청크가 저장됐다는 이유로 이전 snapshot의 `ready`에 섞지 않는다. 기존 pointer는 완전 검증·commit 때에만 교체한다. 다른 법령 버전의 완료 snapshot은 별도 행으로 보존하며 원문·vector를 삭제하지 않는다.
+- manifest와 ready 전환에 DB 행 잠금·트랜잭션만 사용한다. 모델 호출 중 DB를 점유하거나 분산 잠금·별도 서비스·스케줄러·실행 큐를 추가하지 않는다. 실패 시도 수·저장 전 vector까지 영속 복구하는 실행 이력 기능은 없다.
+- `published_chunks`는 SQL view이며 manifest의 전체 행 수가 맞지 않으면 해당 snapshot을 통째로 제외한다. 비공개 raw 저장소의 `VectorStore.search`를 사용자 질의 검색 경계로 재사용하지 않는다. 기준일·관할·미지원 자료 판단과 LangChain 질의 검색기는 RAG-53/54에서 구성한다. `ready`는 법률적 적용 가능성·현재성이나 답변 정확성의 승인이 아니다.
+- [test_publication.py](apps/api/tests/test_publication.py)는 부분 적재 제외·갱신 실패 시 보존·exact ID membership·과거 버전·재확인 시각·동률/과거 worker 거부·트랜잭션 중 동시 읽기·롤백·불완전 manifest fail-closed·RLS를 검증한다. [test_index_snapshot_cli.py](apps/api/tests/test_index_snapshot_cli.py)는 원격 확인·모드·부분 실패·취소·고정 오류·엔진 종료를 확인한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -952,7 +1029,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
-- 영속 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore·NVIDIA 임베딩·메모리 checkpoint 배치 실행은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- 기준일·지원 범위를 적용한 LangChain 질의 검색기. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·완료 snapshot의 원자적 검색 전환은 구현했다. 질문 API에는 아직 연결하지 않았다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 

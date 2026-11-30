@@ -166,3 +166,18 @@ def test_unsupported_nested_hierarchy_is_rejected():
     payload["법령"]["조문"]["조문단위"][0]["호"] = {"호내용": "부모 항 없는 호"}
     with pytest.raises(LawParseError, match="unsupported_provision_hierarchy"):
         normalize_law(document(payload))
+
+
+def test_inline_image_preserves_raw_text_and_exact_unsupported_location():
+    payload = example()
+    payload["법령"]["조문"]["조문단위"][0]["조문내용"] += (
+        ' <IMG src="https://example.invalid/table.png">'
+    )
+    doc = document(payload)
+    result = normalize_law(doc)
+    assert result.units[0].has_unsupported_image
+    assert "<IMG" in result.units[0].text
+    flagged = [item for item in result.unprocessed if item.reason == "inline_image_not_supported"]
+    assert len(flagged) == 1
+    assert "<IMG" in source_text(doc, flagged[0].source_path)
+    assert_reversible(doc, result)
