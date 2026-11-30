@@ -139,3 +139,19 @@ def test_cooldown_requires_timezone_before_connecting():
             await database.dispose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("rpm,spacing", [(40, 1.5), (20, 3), (1, 60)])
+def test_configured_account_limit_changes_shared_spacing(budget_url, rpm, spacing):
+    async def scenario():
+        async with open_provider_budget(budget_url, rpm=rpm) as budget:
+            assert await budget._try_acquire() == 0
+            assert spacing - 0.5 < await budget._try_acquire() <= spacing
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("rpm", [True, 0, 41, 2.5])
+def test_invalid_provider_limit_is_rejected_without_connecting(rpm):
+    with pytest.raises(ProviderBudgetError, match="invalid_provider_rpm"):
+        ProviderBudget(None, rpm=rpm)

@@ -186,6 +186,7 @@ def test_sdk_cannot_discard_wrong_model_or_extra_choices(context, change):
     "status,code",
     [
         (401, "generation_authentication_failed"),
+        (402, "generation_authentication_failed"),
         (403, "generation_authentication_failed"),
         (422, "generation_request_rejected"),
         (503, "generation_unavailable"),

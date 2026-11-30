@@ -53,7 +53,7 @@ async def stream_question_events(
         except (ValidationError, ValueError, AttributeError, asyncio.QueueFull):
             raise StreamProtocolError from None
 
-    def fail(code: FailureCode) -> None:
+    def fail(code: FailureCode, retry_after: int | None = None) -> None:
         if not closed and not sequence.terminated:
             accept(
                 Failed(
@@ -61,6 +61,7 @@ async def stream_question_events(
                     sequence=sequence.last_sequence + 1,
                     event="failed",
                     code=code,
+                    retry_after_seconds=retry_after,
                 )
             )
 
@@ -84,7 +85,8 @@ async def stream_question_events(
                 if error.code == "rate_limited"
                 else "corpus_not_ready"
                 if error.code == "corpus_not_ready"
-                else "upstream_unavailable"
+                else "upstream_unavailable",
+                retry_after=error.retry_after,
             )
         except QuestionServiceError as error:
             fail("ai_disabled" if str(error) == "ai_disabled" else "upstream_unavailable")

@@ -246,3 +246,39 @@ def test_broken_event_consumer_does_not_create_two_terminal_states(context):
 def test_invalid_limits_fail_before_any_execution(limits):
     with pytest.raises(ValueError, match="invalid_execution_limits"):
         ExecutionLimits(**limits)
+
+
+@pytest.mark.parametrize("stage", ["search", "generate"])
+def test_provider_429_preserves_retry_delay_without_repeating_calls(context, stage):
+    from datetime import timedelta
+
+    until = datetime.now(UTC) + timedelta(seconds=60)
+    error = (
+        RetrievalError("query_provider_rate_limited", model_calls=1, retry_not_before=until)
+        if stage == "search"
+        else GenerationError("generation_rate_limited", attempts=1, retry_not_before=until)
+    )
+    report, events, calls, _, _ = run(
+        context, **{"search_action" if stage == "search" else "generation_action": error}
+    )
+    terminal = assert_single_terminal(events)
+    assert terminal.code == "rate_limited" and terminal.retryable
+    assert 55 <= terminal.retry_after_seconds <= 60
+    assert calls == (["search"] if stage == "search" else ["search", "generate"])
+    assert "claims" not in terminal.model_dump_json()
+
+
+@pytest.mark.parametrize("stage", ["search", "generate"])
+def test_provider_access_denial_requires_operator_action_without_retry(context, stage):
+    error = (
+        RetrievalError("query_provider_access_denied", model_calls=1)
+        if stage == "search"
+        else GenerationError("generation_authentication_failed", attempts=1)
+    )
+    report, events, calls, _, _ = run(
+        context, **{"search_action" if stage == "search" else "generation_action": error}
+    )
+    terminal = assert_single_terminal(events)
+    assert terminal.code == "provider_access_denied" and terminal.retryable is False
+    assert terminal.retry_after_seconds is None
+    assert calls == (["search"] if stage == "search" else ["search", "generate"])

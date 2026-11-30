@@ -5,17 +5,19 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from pydantic import Field, model_validator
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .contracts import Contract
-from .events import FailureCode
+from .events import FailureCode, can_retry
 from .request_lifetime import RequestLifetime
 
 type PublicErrorCode = Literal["not_found", "http_error"] | FailureCode
 
 _MESSAGES: dict[PublicErrorCode, str] = {
+    "provider_access_denied": "답변 기능의 이용 설정을 확인해야 합니다.",
     "invalid_request": "입력 내용을 확인해 주세요.",
     "not_found": "요청한 자료를 찾을 수 없습니다.",
     "http_error": "요청을 처리할 수 없습니다.",
@@ -34,6 +36,15 @@ class ErrorResponse(Contract):
     request_id: UUID
     code: PublicErrorCode
     message: str
+    retryable: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def retry_policy(self) -> "ErrorResponse":
+        expected = can_retry(self.code)
+        if "retryable" in self.model_fields_set and self.retryable != expected:
+            raise ValueError("retry policy must match failure code")
+        object.__setattr__(self, "retryable", expected)
+        return self
 
 
 class PublicHTTPError(HTTPException):

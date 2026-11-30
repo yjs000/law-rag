@@ -249,7 +249,7 @@ class BoundedNVIDIAGeneration:
             )
         code = (
             "generation_authentication_failed"
-            if status in {401, 403}
+            if status in {401, 402, 403}
             else "generation_request_rejected"
             if status in {400, 404, 413, 422}
             else "generation_unavailable"

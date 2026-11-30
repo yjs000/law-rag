@@ -41,8 +41,8 @@ async def run_question(
     if database_url is None:
         raise QuestionServiceError("question_service_not_configured")
     async with (
-        question_slot(database_url, request_id),
-        open_provider_budget(database_url) as admission,
+        question_slot(database_url, request_id, rpm=settings.nvidia_rpm),
+        open_provider_budget(database_url, rpm=settings.nvidia_rpm) as admission,
     ):
         embedder = BoundedNVIDIAEmbeddings(settings, admission, max_attempts=1)
         generator = BoundedNVIDIAGeneration(settings, admission)

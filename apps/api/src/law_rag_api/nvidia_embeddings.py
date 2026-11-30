@@ -157,7 +157,7 @@ class BoundedNVIDIAEmbeddings(Embeddings):
                 attempts=attempts,
                 retry_not_before=until or now + timedelta(seconds=60),
             )
-        if status in {401, 403}:
+        if status in {401, 402, 403}:
             return EmbeddingError("embedding_authentication_failed", attempts=attempts)
         if status in {400, 404, 413, 422}:
             return EmbeddingError("embedding_request_rejected", attempts=attempts)

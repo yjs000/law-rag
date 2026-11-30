@@ -61,3 +61,15 @@ def test_preview_rejects_live_ai_and_private_credentials(field: str, value: str)
 
 def test_preview_can_start_without_resources() -> None:
     assert Settings(_env_file=None, vercel_env="preview").ai_mode == "disabled"
+
+
+@pytest.mark.parametrize("rpm", [0, -1, 41, 400, 2.5])
+def test_unverified_nvidia_limits_are_rejected(rpm):
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, nvidia_rpm=rpm)
+
+
+def test_confirmed_account_limit_can_be_lowered_by_environment(monkeypatch):
+    assert Settings(_env_file=None).nvidia_rpm == 40
+    monkeypatch.setenv("NVIDIA_RPM", "20")
+    assert Settings(_env_file=None).nvidia_rpm == 20

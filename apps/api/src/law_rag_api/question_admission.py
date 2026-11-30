@@ -26,7 +26,9 @@ class QuestionAdmissionError(Exception):
         super().__init__(code)
 
 
-async def acquire_question(engine: AsyncEngine, request_id: UUID) -> None:
+async def acquire_question(engine: AsyncEngine, request_id: UUID, *, rpm: int = 40) -> None:
+    if type(rpm) is not int or not 1 <= rpm <= 40:
+        raise QuestionAdmissionError("invalid_provider_rpm")
     try:
         async with asyncio.timeout(5), engine.begin() as connection:
             await connection.exec_driver_sql("SET LOCAL statement_timeout = '4s'")
@@ -78,7 +80,7 @@ async def acquire_question(engine: AsyncEngine, request_id: UUID) -> None:
                 SET next_allowed_at=clock_timestamp()+make_interval(secs=>:spacing)
                 WHERE singleton
             """),
-                {"spacing": QUESTION_START_INTERVAL_SECONDS},
+                {"spacing": max(QUESTION_START_INTERVAL_SECONDS, 120 / rpm)},
             )
     except SQLAlchemyError as error:
         code = "corpus_not_ready" if schema_is_missing(error) else "admission_unavailable"
@@ -103,14 +105,16 @@ async def release_question(engine: AsyncEngine, request_id: UUID) -> None:
 
 
 @asynccontextmanager
-async def question_slot(database_url: SecretStr, request_id: UUID) -> AsyncIterator[None]:
+async def question_slot(
+    database_url: SecretStr, request_id: UUID, *, rpm: int = 40
+) -> AsyncIterator[None]:
     try:
         engine = create_async_database_engine(database_url)
     except (SQLAlchemyError, ValueError):
         raise QuestionAdmissionError("admission_unavailable") from None
     acquired = False
     try:
-        await acquire_question(engine, request_id)
+        await acquire_question(engine, request_id, rpm=rpm)
         acquired = True
         # This outer deadline includes adapter setup; the inner workflow is <=120s.
         async with asyncio.timeout(125):
