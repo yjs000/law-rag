@@ -111,7 +111,7 @@ flowchart TD
     Invalid --> Response
     HTTP --> Response
     Internal --> Response
-    Response --> Header["X-Request-ID / 오류 본문 UUID와 동일"]
+    Response --> Header["X-Request-ID·단일 no-store / 오류 본문 UUID와 동일"]
     Header --> Cors["허용 origin의 CORS 적용"]
     Cors --> Client["응답 반환"]
 ```
@@ -319,7 +319,7 @@ flowchart TD
 
 - `failed` 코드는 잘못된 요청·요청 한도·예산·시간 초과·외부 서비스 불가·잘못된 응답·내부 오류다. 법률상 근거 부족과 분리한다.
 - 종료 이벤트는 completed·failed·cancelled 중 하나만 수락한다. 빈 결과나 추가 질문도 성공적으로 검증된 실행 결과이면 completed의 Answer에 담긴다.
-- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. 실행 취소·단일 종료와 최종 HTTP 전송은 아래에 연결했다. SSE·HTTP 연결 해제 감지·영속 재개·소유권·멱등성은 아직 없으며 의미 검증은 별도 평가 대상이다. completed에는 검증 게이트를 거친 최종 결과만 담는다.
+- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. 실행 취소·단일 종료와 최종 HTTP 전송은 아래에 연결했다. SSE는 아래에 연결했고 명시적 HTTP 연결 해제 감지·영속 재개·소유권·멱등성은 아직 없으며 의미 검증은 별도 평가 대상이다. completed에는 검증 게이트를 거친 최종 결과만 담는다.
 - 두 union adapter에도 입력값 숨김을 명시한다. raw `ValidationError.errors()`를 로그·응답에 내보내지 않는 경계는 동일하다. 종료 뒤 진행·중복 종료·누락 sequence·다른 요청 혼입·중간 EOF는 [test_events.py](apps/api/tests/test_events.py)로 검증한다.
 
 ### 공식 법령 API 전송 (수집·파싱·HTTP 질문 경로 연결 전)
@@ -1223,7 +1223,7 @@ flowchart TD
 ### 전체 실행 예산·취소·단일 종료
 
 [execution.py](apps/api/src/law_rag_api/execution.py)의 `execute`는 요청마다 `RAGWorkflow`와
-`EventSequence`를 만들고 한 번만 종료한다. 최종 HTTP 응답은 아래 라우트가 반환하며 SSE 전송은 아직 없다.
+`EventSequence`를 만들고 한 번만 종료한다. 최종 HTTP·진행 SSE는 아래 라우트가 전달한다.
 
 ```mermaid
 flowchart TD
@@ -1371,7 +1371,7 @@ flowchart TD
 ### 질문·최종 결과 HTTP
 
 [question_routes.py](apps/api/src/law_rag_api/question_routes.py)는 FastAPI 요청을
-`run_question`에 연결한다. HTTP는 최종 결과만 반환하고 SSE는 아직 없다.
+`run_question`에 연결한다. 이 라우트는 최종 결과만 반환하며 아래 /questions/stream은 진행 SSE를 제공한다.
 
 ```mermaid
 flowchart TD
@@ -1430,6 +1430,46 @@ flowchart TD
 - 출처 응답은 한 청크(최대4000자)와 원본 필드 위치를 제공하고 전체 raw JSON/XML·vector·비밀값을 노출하지 않는다. archive 조회·과거 publication 이력 API는 없다. 기존 답변에 포함된 quote/버전/공식 링크는 클라이언트에 남길 수 있으며, API가 교체된 ID를 새 버전으로 조용히 바꾸지 않는다.
 - [test_question_routes.py](apps/api/tests/test_question_routes.py), [test_source_lookup.py](apps/api/tests/test_source_lookup.py), [test_api_integration.py](apps/api/tests/test_api_integration.py)는 입력/고정 오류·상태·서버 ID·CORS·비활성·실제 DB source 일치·잘못된/교체 ID·미지원 날짜·스키마 없는 연결 DB·모델 없는 source 조회를 검사한다. 실제 공식 개발 DB+NVIDIA를 TestClient HTTP로 실행해 질문200·source200·동일 quote·snapshot·UUID 일치를 별도 확인했다.
 
+### 고정 진행 상태와 검증 완료 결과 SSE
+
+[question_stream.py](apps/api/src/law_rag_api/question_stream.py)는 FastAPI 0.165의 내장
+`EventSourceResponse/ServerSentEvent`를 사용한다. 별도 SSE 패키지·토큰 스트림은 없다.
+
+```mermaid
+flowchart TD
+    Input["POST /questions/stream / JSON QuestionRequest"] --> Guard["stream_input dependency / 본문 검증 후·HTTP200 전 / AI live·Last-Event-ID 미사용 확인"]
+    Guard -->|잘못된 입력·재연결 ID| Invalid["422 ErrorResponse invalid_request / 실행 없음"]
+    Guard -->|disabled 또는 mock| Disabled["503 ErrorResponse ai_disabled / 실행 없음"]
+    Guard --> Native["FastAPI 내장 SSE / text/event-stream / X-Accel-Buffering no / keepalive comment"]
+    Native --> Bridge["요청별 EventSequence·크기8 queue / source producer task / 전체 transport65초"]
+    Bridge --> Run["run_question on_event callback / 실제 execute60초·단계 슬롯2"]
+    Run --> Callback["Event 계약 재검사 / UUID·연속 sequence / 진행 phase 단조 증가 / 최대4 progress +1 terminal"]
+    Callback -->|위반| Protocol["invalid_response Failed / 현재 sequence의 다음 번호 / 이미 terminal이면 추가 생성 없음"]
+    Callback --> Queue["nonblocking queue put / 전체 상태·모델 text를 담지 않음"]
+    Queue --> Yield["ServerSentEvent / event 고정 이름 / id=UUID:sequence / data=검증 Event JSON"]
+    Yield -->|progress| Native
+    Yield -->|terminal| End["finish 검증 / 반복 종료 / 뒤따르는 이벤트 전송 없음"]
+    Run -->|초기 제공자·설정 오류| Failure["고정 Failed / raw 상세 숨김 / 이미 terminal이면 교체 없음"]
+    Run -->|반환됐지만 callback terminal 없음| Report["report terminal도 같은 UUID·sequence 검사 / 임의 진행 보충 없음"]
+    Report --> Callback
+    Bridge -.65초 만료.-> Timeout["진행 중 producer 취소 / Failed timeout / 재실행 없음"]
+    Protocol --> Queue
+    Failure --> Queue
+    Timeout --> Queue
+    End --> NormalClose["producer의 정상 자원 정리 await / aclosing으로 내부 생성기도 종료"]
+    Native -. 프레임워크가 연결 종료·생성기 닫힘 감지 .-> Cancel["terminal 전이면 producer.cancel·await / 닫힌 소비자에 전송 없음"]
+    NormalClose --> Cleanup["queue·task 요청 내 수명 종료 / 영속 replay·세션 없음"]
+    Cancel --> Cleanup
+```
+
+- 진행은 accepted/retrieving/generating/validating의 metadata만 전달하고 생성 tokens·초안·중간 추론을 내보내지 않는다. 최종 Completed는 기존 원문·인용·공개 게이트 결과다. 오류는 HTTP 스트림 시작 후 고정 Failed로 전달하며 이미 보낸 HTTP200을 성공한 법률 답변으로 간주하지 않는다.
+- HTTP200 전 입력/AI 비활성은 `PublicHTTPError`와 기존 ErrorResponse로 처리한다. `Last-Event-ID`가 있으면 재실행·replay를 하지 않고 거부한다. 클라이언트는 POST fetch를 사용하며 자동 재연결·자동 모델 재호출은 없다.
+- SSE의 기본 no-cache가 민감한 최종 결과 정책을 덮지 않도록 [errors.py](apps/api/src/law_rag_api/errors.py)의 응답 시작 경계가 **모든 API의 Cache-Control을 단일 no-store로 확정**한다. 요청 UUID도 같은 곳에서 확정한다. FastAPI의 keepalive comment는 도메인 이벤트·순번에 포함하지 않는다.
+- callback 계약을 재검사하고 단계가 되돌아가거나 중복되면 실패하므로 요청별 queue에 최대5개 데이터 이벤트만 들어간다. native SSE의 작은 전송 buffer와 함께 대기 메모리가 제한된다. 전송 consumer가 닫히면 producer를 종료·await하고 정상 terminal 뒤에는 provider 정리를 완료한다.
+- 프레임워크 기본 연결 종료 처리를 사용한다. ASGI 버전과 write/keepalive 시점에 따른 감지 지연을 보완하는 명시적 disconnect 감지와 JSON/출처 요청 정리는 다음 전송 수명 경계에서 연결한다.
+- [test_question_stream.py](apps/api/tests/test_question_stream.py)는 실제 native SSE 프레임·UUID/id/순서·검증 전 본문 없음·첫 진행이 종료 전 도착·잘못된 producer·추가 terminal 차단·생성기 close·전체 timeout·입력/비활성/재연결 거부를 검사한다. 실제 로컬 Uvicorn→공식 개발DB→NVIDIA 경로에서 첫 진행18.8ms·최종12.5초·진행4개+completed1개·출처200/동일quote를 확인했다. 웹 질문 UI는 아직 없다.
+- 공식 계약: [FastAPI SSE](https://fastapi.tiangolo.com/tutorial/server-sent-events/). 설치된 SDK의 native 직렬화·keepalive·ASGI 정리 경계도 대조했으며 외부 문서의 도구 설치 지시는 실행 권한으로 취급하지 않는다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1450,7 +1490,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- SSE 진행 전송과 HTTP 연결 종료 시 중단·정리. 선정 Ultra·임베딩·공유 호출 게이트·run_question과 최종 HTTP는 연결했다.
+- 명시적 HTTP 연결 종료 감지와 JSON/출처/SSE 중단·정리 보완. 선정 Ultra·임베딩·공유 호출 게이트·run_question·최종 HTTP·진행 SSE는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.

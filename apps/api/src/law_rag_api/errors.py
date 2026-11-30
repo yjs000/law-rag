@@ -35,6 +35,12 @@ class ErrorResponse(Contract):
     message: str
 
 
+class PublicHTTPError(HTTPException):
+    def __init__(self, status_code: int, code: PublicErrorCode) -> None:
+        self.code = code
+        super().__init__(status_code=status_code)
+
+
 def error_response(
     scope: Scope, status: int, *, code: PublicErrorCode | None = None
 ) -> JSONResponse:
@@ -51,9 +57,7 @@ def error_response(
     body = ErrorResponse(
         request_id=scope["state"]["request_id"], code=code, message=_MESSAGES[code]
     )
-    return JSONResponse(
-        body.model_dump(mode="json"), status_code=status, headers={"Cache-Control": "no-store"}
-    )
+    return JSONResponse(body.model_dump(mode="json"), status_code=status)
 
 
 class ErrorBoundary:
@@ -72,9 +76,18 @@ class ErrorBoundary:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                message.setdefault("headers", []).append(
-                    (b"x-request-id", str(request_id).encode("ascii"))
+                headers = [
+                    (key, value)
+                    for key, value in message.get("headers", [])
+                    if key.lower() not in {b"x-request-id", b"cache-control"}
+                ]
+                headers.extend(
+                    [
+                        (b"x-request-id", str(request_id).encode("ascii")),
+                        (b"cache-control", b"no-store"),
+                    ]
                 )
+                message["headers"] = headers
             await send(message)
 
         try:
@@ -93,6 +106,10 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException) -> JSONResponse:
-        return error_response(request.scope, error.status_code)
+        return error_response(
+            request.scope,
+            error.status_code,
+            code=error.code if isinstance(error, PublicHTTPError) else None,
+        )
 
     app.add_middleware(ErrorBoundary)

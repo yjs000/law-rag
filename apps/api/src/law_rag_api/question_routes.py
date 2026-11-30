@@ -14,24 +14,23 @@ from .nvidia_embeddings import EmbeddingError
 from .nvidia_generation import GenerationError
 from .provider_budget import ProviderBudgetError
 from .question_service import QuestionServiceError, run_question
+from .question_stream import stream_router
 from .settings import Settings
 from .source_lookup import SourceDetail, SourceLookupError, lookup_source
 
 
 def failure_status(code: FailureCode) -> int:
-    return (
-        422
-        if code in {"invalid_request", "budget_exceeded"}
-        else 429
-        if code == "rate_limited"
-        else 504
-        if code == "timeout"
-        else 503
-        if code in {"upstream_unavailable", "corpus_not_ready", "ai_disabled"}
-        else 502
-        if code == "invalid_response"
-        else 500
-    )
+    return {
+        "invalid_request": 422,
+        "budget_exceeded": 422,
+        "rate_limited": 429,
+        "timeout": 504,
+        "upstream_unavailable": 503,
+        "corpus_not_ready": 503,
+        "ai_disabled": 503,
+        "invalid_response": 502,
+        "internal_error": 500,
+    }[code]
 
 
 def question_router(settings: Settings) -> APIRouter:
@@ -51,7 +50,6 @@ def question_router(settings: Settings) -> APIRouter:
         },
     )
     async def question(request: Request, body: QuestionRequest, response: Response) -> Terminal:
-        response.headers["Cache-Control"] = "no-store"
         try:
             report = await run_question(request.state.request_id, body, settings)
             terminal = report.terminal
@@ -87,9 +85,8 @@ def question_router(settings: Settings) -> APIRouter:
         },
     )
     async def source(
-        request: Request, evidence_id: str, as_of: CalendarDate, response: Response
+        request: Request, evidence_id: str, as_of: CalendarDate
     ) -> SourceDetail | JSONResponse:
-        response.headers["Cache-Control"] = "no-store"
         if settings.database_url is None:
             return error_response(request.scope, 503, code="corpus_not_ready")
         try:
@@ -117,4 +114,5 @@ def question_router(settings: Settings) -> APIRouter:
             )
             return error_response(request.scope, failure_status(code), code=code)
 
+    router.include_router(stream_router(settings))
     return router
