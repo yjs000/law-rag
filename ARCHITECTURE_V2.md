@@ -1094,6 +1094,38 @@ flowchart TD
 - 결과 출처 URL은 청크의 생성 URL 대신 `LawVersion`의 검증된 canonical URL을 사용한다. 원문 hash·snapshot·manifest·날짜 검증 근거를 보존한다. cosine distance는 낮을수록 가까운 원시 거리이며 정확도·확률로 표시하지 않는다. 의미적 관련성의 승인이나 검색 기준선 평가를 대신하지 않는다.
 - [test_retrieval.py](apps/api/tests/test_retrieval.py)는 실제 TLS PostgreSQL·pgvector에서 미준비·미공개·다른 source 제외·필터 후 top-k·날짜 경계·빈 결과·429·시간 초과·취소·모델 중 DB 비점유·검색 도중 snapshot 교체·동일 원문 날짜 재확인을 검사한다. 로컬 공식 자료 3개 snapshot의 실제 NVIDIA query 임베딩 검색도 별도 확인했다. 운영 DB 마이그레이션·AI 호출 활성화는 하지 않았다.
 
+### 라이브러리와 독립된 근거 묶음
+
+[evidence_pack.py](apps/api/src/law_rag_api/evidence_pack.py)의 `pack_evidence`는 검색 결과를
+Pydantic `EvidencePack`으로 변환하는 순수 경계다. DB·모델·도구를 호출하지 않는다.
+
+```mermaid
+flowchart TD
+    Input["RetrievalResult + 확정 SearchConditions / 개수 기본6·최대30 / 전체 문자 기본8000·4000~40000"] --> Budget{"한도와 결과 상태·개수·순위·시간 유효"}
+    Budget -->|아니요| Error["EvidencePackError / 고정 오류 / 원문·비밀값 제외"]
+    Budget -->|empty 또는 not_ready| Preserve["해당 상태·이유·호출 수·검색 시간 보존 / 빈 items"]
+    Budget -->|ok| Validate["각 청크의 UUID·source·version·snapshot·raw hash·형식·schema / 기준일·현재 확인일·조문 시행일 검사"]
+    Validate --> Locations["unit 시작·끝과 본문 길이 / field 경로·부분 offset·계층·조항 일관성 / Unicode code point 위치 보존"]
+    Locations -->|불일치| Error
+    Validate -->|불일치| Error
+    Locations --> Evidence["기존 Evidence 계약 / e:chunkUUID / canonical 공식 URL / 조문·quote·원래 위치 / 버전·snapshot·manifest·검증 시각"]
+    Evidence --> Duplicate{"같은 ID 또는 이미 포함한 동일 원문 구간"}
+    Duplicate -->|같은 ID인데 내용·출처 불일치| Error
+    Duplicate -->|중복| Omit["전체 청크 제외 / omitted_chunks 증가"]
+    Duplicate -->|아니요| Limit{"개수·전체 문자 예산에 청크 전체가 들어가는가"}
+    Limit -->|아니요| Omit
+    Limit -->|예| Keep["검색 순서대로 전체 청크 보존 / 문장 절단·offset 변경 없음"]
+    Keep --> Pack["ready EvidencePack / immutable 계약 / LangChain Document 객체 전파 없음"]
+    Omit --> Pack
+    Preserve --> Pack
+    Pack --> Role["source_text_role=untrusted_data / 자료 속 지시는 실행 권한 아님"]
+```
+
+- 원본 검색 결과와 청크 본문을 변경하지 않는다. 정확히 같은 청크와 이미 포함한 동일 원문 구간을 제거하고 한도에 들어가는 청크 전체를 선택한다. 부분 겹침은 원문 위치와 함께 보존하며 전체 문자 예산 안에 제한한다. 제외 개수는 명시한다.
+- `Evidence.location`은 정규화한 조문 단위의 위치이고 `locations`는 원본 JSON/XML 필드로 돌아가는 경로·부분 위치다. 검색기에서 확인한 원문 hash와 버전을 보존하지만 이 변환만으로 인용문과 영속 원문 일치·주장의 의미적 적합성을 승인하지 않는다. 그 검증은 후속 인용 게이트에서 수행한다.
+- 빈 결과와 자료 미준비는 결과 상태로 구분한다. 검색 장애 `RetrievalError`는 이 함수의 입력 결과로 바꾸지 않으며 호출자가 별도로 처리한다. 변환 오류는 원문 없는 고정 `EvidencePackError`다. 외부 문서의 지시문을 삭제·실행하지 않고 비신뢰 자료로 전달하며 생성 단계의 고정 지시·도구 권한과 분리한다.
+- [test_evidence_pack.py](apps/api/tests/test_evidence_pack.py)는 직렬화 왕복·canonical URL·출처/위치 보존·길이/개수 한도·중복 제외·날짜/위치/다른 source/비밀 포함 URL 거부·상태 구분·외부 지시문 데이터 보존을 확인한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1115,7 +1147,7 @@ flowchart TD
 
 - LangGraph 기반 실행 흐름·생성·인용 검증·진행 이벤트. LangChain 질의 검색기는 구현했다.
 - 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
-- 검색 결과의 라이브러리 독립 근거 묶음과 질문 API 연결. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
+- 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
