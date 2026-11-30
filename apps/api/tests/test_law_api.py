@@ -100,6 +100,19 @@ def test_redirect_does_not_forward_authentication() -> None:
     assert NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.com") is None
 
 
+def test_search_and_body_share_serial_request_spacing(opener) -> None:
+    now, waits = [0.0], []
+
+    def pause(seconds):
+        waits.append(seconds)
+        now[0] += seconds
+
+    client = LawAPI(SecretStr("private-value"), opener=opener, clock=lambda: now[0], pause=pause)
+    client.search("태양광")
+    client.get_law(law_id="1")
+    assert waits == [1]
+
+
 @pytest.mark.parametrize("options", [{"display": 101}, {"page": 0}, {"page": True}])
 def test_bad_page_limits_are_rejected_before_network(opener, options) -> None:
     with pytest.raises(LawAPIError, match="invalid_request"):

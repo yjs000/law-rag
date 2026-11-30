@@ -26,6 +26,7 @@ def engine():
         pytest.fail("Schema tests require the isolated local law_rag_test database")
     database = create_database_engine(SecretStr(value))
     with database.begin() as connection:
+        command.downgrade(migration_config(connection), "base")
         command.upgrade(migration_config(connection), "head")
     yield database
     database.dispose()

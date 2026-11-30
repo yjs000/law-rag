@@ -35,6 +35,21 @@ class LawDocument:
     source_format: Literal["JSON", "XML"] = "JSON"
 
 
+@dataclass(frozen=True)
+class LawListEntry:
+    law_id: str
+    master_id: str
+    title: str
+    effective_on: date
+    promulgated_on: date
+
+
+@dataclass(frozen=True)
+class LoadedLaw:
+    document: LawDocument
+    fallback_reason: str | None
+
+
 def law_date(value: object) -> date:
     if not isinstance(value, str) or re.fullmatch(r"[0-9]{8}", value) is None:
         raise LawParseError("invalid_date")

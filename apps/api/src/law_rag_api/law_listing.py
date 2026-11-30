@@ -9,16 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .law_api import LawAPI, LawAPIError
-from .law_documents import LawParseError, law_date, object_rows, required_text
-
-
-@dataclass(frozen=True)
-class LawListEntry:
-    law_id: str
-    master_id: str
-    title: str
-    effective_on: date
-    promulgated_on: date
+from .law_documents import LawListEntry, LawParseError, law_date, object_rows, required_text
 
 
 @dataclass(frozen=True)
