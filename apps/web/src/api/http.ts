@@ -34,6 +34,8 @@ export class ApiError extends Error {
   readonly retryable: boolean
   readonly requestId: string | undefined
   readonly retryAfterSeconds: number | undefined
+  readonly retryNotBeforeMs: number | undefined
+  readonly receivedAtMs: number
 
   constructor(
     code: ApiErrorCode,
@@ -48,7 +50,11 @@ export class ApiError extends Error {
     this.code = code
     this.retryable = options.retryable ?? false
     this.requestId = options.requestId
-    this.retryAfterSeconds = options.retryAfterSeconds
+    this.receivedAtMs = Date.now()
+    this.retryAfterSeconds = positiveSeconds(options.retryAfterSeconds)
+    this.retryNotBeforeMs = this.retryAfterSeconds
+      ? this.receivedAtMs + this.retryAfterSeconds * 1000
+      : undefined
   }
 }
 

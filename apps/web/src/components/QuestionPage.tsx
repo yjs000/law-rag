@@ -1,6 +1,8 @@
 import { publicEnv } from '../config/public-env'
 import { useQuestion } from '../hooks/useQuestion'
 import type { RunState } from '../hooks/useQuestion'
+import { useRetryDelay } from '../hooks/useRetryDelay'
+import { FailureNotice } from './FailureNotice'
 import { AnswerView } from './AnswerView'
 import { QuestionForm } from './QuestionForm'
 
@@ -12,16 +14,23 @@ const progress = {
   validating: '근거와 적용 날짜를 확인하고 있습니다.',
 } as const
 
-function RunStatus({ run, cancel }: { run: RunState; cancel: () => void }) {
+function RunStatus({
+  run,
+  cancel,
+  waitSeconds,
+}: {
+  run: RunState
+  cancel: () => void
+  waitSeconds: number
+}) {
   if (run.status === 'idle') return null
   if (run.status === 'failed')
     return (
-      <p role="alert" className="field-error">
-        {run.error.message}
-        {run.error.retryAfterSeconds
-          ? ` ${run.error.retryAfterSeconds}초 후 다시 시도해 주세요.`
-          : ''}
-      </p>
+      <FailureNotice
+        error={run.error}
+        waitSeconds={waitSeconds}
+        note="입력한 질문은 그대로 남아 있습니다."
+      />
     )
   return (
     <div className="run-state">
@@ -43,10 +52,14 @@ function RunStatus({ run, cancel }: { run: RunState; cancel: () => void }) {
 
 export function QuestionPage() {
   const { run, result, submit, cancel } = useQuestion(publicEnv.apiBaseUrl)
+  const waitSeconds = useRetryDelay(run.status === 'failed' ? run.error : null)
   return (
     <>
-      <QuestionForm onSubmit={publicEnv.apiBaseUrl ? submit : undefined} />
-      <RunStatus run={run} cancel={cancel} />
+      <QuestionForm
+        onSubmit={publicEnv.apiBaseUrl ? submit : undefined}
+        cooldownSeconds={waitSeconds}
+      />
+      <RunStatus run={run} cancel={cancel} waitSeconds={waitSeconds} />
       {result ? (
         <p className="answered-question preserve-lines">
           답변한 질문: {result.question}

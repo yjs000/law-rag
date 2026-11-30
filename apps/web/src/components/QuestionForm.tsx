@@ -7,7 +7,8 @@ import type {
   QuestionFields,
   QuestionRequest,
 } from '../api/questions.ts'
-import { koreaToday } from '../calendar.ts'
+import { useRetryDelay } from '../hooks/useRetryDelay.ts'
+import { FailureNotice } from './FailureNotice.tsx'
 
 const empty: QuestionFields = {
   question: '',
@@ -19,7 +20,9 @@ const empty: QuestionFields = {
 
 export function QuestionForm({
   onSubmit,
+  cooldownSeconds = 0,
 }: {
+  cooldownSeconds?: number
   onSubmit?: (request: QuestionRequest) => Promise<void>
 }) {
   const id = useId()
@@ -29,18 +32,24 @@ export function QuestionForm({
   const [details, setDetails] = useState(false)
   const [failure, setFailure] = useState<ApiError | null>(null)
   const submitting = useRef(false)
+  const localWait = useRetryDelay(failure)
+  const waitSeconds = Math.max(localWait, cooldownSeconds)
   const checked: { errors: QuestionErrors } = attempted
     ? validateQuestion(fields)
     : { errors: {} }
 
   function change(field: keyof QuestionFields, value: string) {
     setFields((previous) => ({ ...previous, [field]: value }))
-    setFailure(null)
+    setFailure((previous) =>
+      previous?.retryNotBeforeMs && previous.retryNotBeforeMs > Date.now()
+        ? previous
+        : null,
+    )
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current || !onSubmit) return
+    if (submitting.current || !onSubmit || waitSeconds > 0) return
     setAttempted(true)
     const result = validateQuestion(fields)
     if (!result.request) {
@@ -106,7 +115,7 @@ export function QuestionForm({
           </p>
         ) : null}
         <p className="muted">
-          날짜를 따로 적지 않으면 오늘({koreaToday()}, 한국 시간)을 기준으로
+          날짜를 따로 적지 않으면 질문을 보내는 날(한국 시간)을 기준으로
           확인합니다. 과거 사건은 발생 시점을 추가로 확인합니다.
         </p>
         <details
@@ -193,15 +202,18 @@ export function QuestionForm({
           </p>
         ) : null}
         {failure ? (
-          <p className="field-error" role="alert">
-            {failure.message}
-            {failure.retryAfterSeconds
-              ? ` ${failure.retryAfterSeconds}초 후 다시 시도해 주세요.`
-              : ''}
-          </p>
+          <FailureNotice
+            error={failure}
+            waitSeconds={localWait}
+            note="입력한 내용은 그대로 남아 있습니다."
+          />
         ) : null}
-        <button type="submit" disabled={busy || !onSubmit}>
-          {busy ? '확인 중…' : '질문 보내기'}
+        <button type="submit" disabled={busy || !onSubmit || waitSeconds > 0}>
+          {busy
+            ? '확인 중…'
+            : waitSeconds > 0
+              ? '잠시 후 다시 시도'
+              : '질문 보내기'}
         </button>
       </form>
     </section>

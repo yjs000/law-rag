@@ -1,5 +1,4 @@
 import { useId, useRef, useState } from 'react'
-import { koreaToday } from '../calendar.ts'
 import { SourceDialog } from './SourceDialog.tsx'
 import type { SourceSelection } from '../api/sources.ts'
 import type { Answer } from '../api/answers.ts'
@@ -50,8 +49,7 @@ export function AnswerView({
       ) : (
         <>
           <p className="muted">
-            {answer.as_of === koreaToday() ? '현재 기준' : '적용 기준일'}:{' '}
-            <time dateTime={answer.as_of}>{answer.as_of}</time>
+            답변 기준일: <time dateTime={answer.as_of}>{answer.as_of}</time>
           </p>
           {answer.status === 'answered' ? (
             <>
