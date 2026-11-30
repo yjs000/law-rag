@@ -1,7 +1,7 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-12-01 KST. 코드 기준: 현재 작업 트리. 최근 READY Production 커밋: `bce1a8c`(API·웹). 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
+확인일: 2026-12-01 KST. 코드 기준: 현재 작업 트리. 최근 확인한 READY Production 커밋: API `bce1a8c`, 웹 `2535f57`. 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
 
 실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart LR
     User["일반 사용자"] --> Web["React App / Vercel 정적 웹"]
-    Web --> Query["TanStack Query / 수동 연결 확인"]
+    Web --> Query["개발 모드만 ConnectionPanel / TanStack Query 수동 연결 확인"]
     Query --> Health["GET /health / API 생존 확인"]
     Health --> Ready["성공 후 GET /ready / DB 준비 상태"]
     Ready --> Factory["create_app에서 구성한 DB 검사 함수"]
@@ -22,11 +22,16 @@ flowchart LR
     ReadyResponse --> Query
     Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
     View --> User
-    QuestionUI["QuestionForm / React 입력·길이·날짜 검증 / 현재 App은 제출 callback 미연결"] --> View
-    AnswerUI["AnswerView / 현재 App은 answer null / 계약 예시는 tests만"] --> View
+    Web --> Page["QuestionPage / useQuestion / 입력·진행·최종 답변 상태 분리"]
+    Page --> QuestionUI["QuestionForm / 검증·입력 보존·중복 제출 방지"]
+    QuestionUI --> SSEClient["streamQuestion / POST1회·자동 재연결 없음 / 70초·2MiB / 이벤트 계약·ID·순서 검사"]
+    SSEClient --> StreamAPI["POST /questions/stream / native SSE"]
+    StreamAPI --> Run
+    SSEClient --> AnswerUI["useQuestion 요청별 controller·늦은 응답 차단 / 검증된 최종 답변·질문 원문만 보관 / 실패·취소 시 이전 결과 유지"]
+    AnswerUI --> View
     Style["index.css / 공통 색·간격·서체·버튼·입력·44px 조작 / 480px 재배치·긴 문자열 줄바꿈"] --> View
     Skip["첫 Tab 본문 이동 링크 / main focus / native focus-visible"] --> View
-    APIClient["HTTP 클라이언트 / 웹 질문 UI는 아직 미연결"] --> Post["POST /questions / 입력·서버 UUID"]
+    APIClient["JSON HTTP 클라이언트 / 웹은 SSE 경로 사용"] --> Post["POST /questions / 입력·서버 UUID"]
     Post --> Mode{"AI_MODE live"}
     Mode -->|아니요| Disabled["503 ai_disabled / 외부 연결 없음"]
     Disabled --> APIClient
@@ -53,7 +58,7 @@ flowchart LR
 | DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
 
 브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
-질문·출처 엔드포인트는 구현했다. 웹의 질문 UI·인증은 아직 없다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
+질문·출처 엔드포인트는 구현했다. 웹의 질문·SSE 진행·취소·최종 결과 표시는 연결했다. 인증·지속 대화 기억은 없다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
 
 ## 2. 설정 로드와 초기화
 
@@ -170,7 +175,7 @@ sequenceDiagram
 ### 웹 HTTP 전송 경계
 
 [http.ts](apps/web/src/api/http.ts)의 `fetchApiJson`은 현재 health·ready 조회가 공유한다.
-질문 입력·실행 스트림은 아직 이 클라이언트에 연결하지 않았으며 React 상태로 관리할 후속 화면 작업이다.
+질문 입력·실행 스트림은 아래 streamQuestion과 React 상태가 소유한다. HTTP 실패의 apiFailure 변환을 공유하고 비용이 드는 POST를 Query 자동 재시도에 넣지 않는다.
 
 ```mermaid
 flowchart TD
@@ -216,14 +221,14 @@ stateDiagram-v2
 - 화면 우선순위는 주소 미설정 → 실행 중 → 오류 → 성공 결과 → 초기 안내다. 기존 데이터가 있어도 새 요청 중에는 진행 상태가 먼저 보인다.
 - DB 사용 불가 응답은 query 오류가 아니라 성공 결과 `false`다. 화면은 API만 연결되었다고 표시한다.
 - 진행 중과 주소 미설정 상태에서 버튼을 비활성화하며, 종료 뒤 수동 재확인이 가능하다.
-- 상태 문구는 live region으로 알리고 버튼의 키보드 초점을 표시한다. 현재 화면에는 질문 입력·대화·사용자 취소 버튼이 없다.
+- 상태 문구는 live region으로 알리고 버튼의 키보드 초점을 표시한다. 이 연결 진단 패널은 질문 입력·대화·요청 취소 상태를 소유하지 않는다. 질문과 취소는 QuestionPage가 담당한다.
 
 ### 질문 입력·검증·제출 경계
 
 [QuestionForm.tsx](apps/web/src/components/QuestionForm.tsx)가 React로 원문·선택·오류·제출 상태를
 관리하고 [questions.ts](apps/web/src/api/questions.ts)가 서버와 같은 요청 schema를 검사한다.
-현재 App은 제출 callback을 전달하지 않아 버튼이 비활성이고, 실제 API 연결은 후속 작업이다.
-검증용 callback은 [테스트 페이지](apps/web/tests/screen/fixtures/question.html)에만 있다.
+현재 App의 QuestionPage가 실제 submit callback을 전달한다. API 주소가 없는 환경만 버튼이 비활성이다.
+별도의 검증용 callback은 [테스트 페이지](apps/web/tests/screen/fixtures/question.html)에만 있다.
 
 ```mermaid
 flowchart TD
@@ -238,7 +243,7 @@ flowchart TD
     Callback -->|완료| Success["입력·선택 유지 / callback의 결과 상태는 부모 책임"]
     Fail --> Finally["finally ref false·busy false / 버튼 재활성"]
     Success --> Finally
-    App["현재 App onSubmit 없음"] --> Disabled["작성 가능 / 제출 버튼 비활성 / 준비 중 설명 / 네트워크0회"]
+    App["QuestionPage / API 주소 유무"] --> Disabled["주소 없으면 callback 없음 / 작성 가능·제출 비활성 / 네트워크0회"]
 ```
 
 - 날짜를 text로 받아 잘못된 날짜도 조용히 비우지 않는다. trim은 공백 여부 판단에만 사용하고 질문·유효한 지역 문구를 바꾸지 않는다. 선택값 미입력은 null이며 시점 충돌을 현재 날짜로 자동 덮어쓰지 않는다.
@@ -246,11 +251,72 @@ flowchart TD
 - 동시 제출은 React 재렌더 전에 ref로 차단한다. 처리 중 입력은 readonly/select disabled이며 원문을 유지한다. 성공·실패 때 지우거나 영속 저장·로그로 내보내지 않는다. 실제 요청 취소는 후속 API 연결이 담당한다.
 - [입력 검사](apps/web/tests/questions.test.ts)와 [실제 브라우저 검사](apps/web/tests/screen/questions.spec.ts)는 4000/4001 Unicode·공백 보존·미입력 사실·잘못된 날짜·중복 submit·실패/성공 입력 유지·초점을 확인한다. 테스트 callback은 명시적 완료 버튼으로만 종료되며 실제 모델이나 API를 호출하지 않는다.
 
+### 웹 SSE·React 실행 상태
+
+[question-stream.ts](apps/web/src/api/question-stream.ts)는 `fetch`로 POST 한 번만 실행한다.
+[events.ts](apps/web/src/api/events.ts)가 metadata 진행과 최종 결과를 검사하고,
+[useQuestion.ts](apps/web/src/hooks/useQuestion.ts)가 요청 수명과 마지막 검증 결과를 소유한다.
+[QuestionPage.tsx](apps/web/src/components/QuestionPage.tsx)는 폼·진행·취소·이전/새 답변을 배치한다.
+
+```mermaid
+flowchart TD
+    Submit["streamQuestion / QuestionRequest safeParse / timeout1~70000ms / 호출자 취소 사전 확인"] --> Fetch["owned AbortController + caller +70초 / POST questions/stream JSON / credentials omit·no-store·redirect error"]
+    Fetch -->|비성공 HTTP| ErrorBody["JSON unknown 또는 고정 플랫폼 실패 / apiFailure / 다른 POST·모델로 재시도 없음"]
+    Fetch -->|성공| Headers{"text/event-stream / body / 서버 X-Request-ID UUID 유효"}
+    Headers -->|아니요| Invalid["고정 invalid_response / 원문 비공개"]
+    Headers -->|예| Read["reader.read / 누적 byte 최대2MiB / fatal UTF8 streaming decode"]
+    Read --> Parser["eventsource-parser / buffer2MiB / CR·LF·CRLF·BOM·multi-data / comments·retry hint는 추가 호출 권한 아님"]
+    Parser --> Contract{"strict Event / request UUID·wire event·id 동일 / sequence1부터 연속·최대5"}
+    Contract -->|불일치·진행 역행·알 수 없는 필드| Invalid
+    Contract -->|progress| Phase["accepted→retrieving→generating→validating 단조 증가 / phase만 React callback / 법률 본문 없음"]
+    Phase --> Read
+    Contract -->|첫 유효 terminal| Terminal["completed의 Answer 계약·요청ID 일치 / Failed code·retry 정책 / Cancelled reason"]
+    Terminal --> Done["첫 terminal 확정 / 이후 domain callback 무시 / 추가 read 없음"]
+    Read -->|terminal 없는 EOF| Invalid
+    Fetch -->|네트워크·시간 초과| Failure["upstream_unavailable 또는 timeout / caller 취소면 원래 abort 전파"]
+    ErrorBody --> Close["finally owned transport abort / reader cancel·releaseLock / 자동 재연결 없음"]
+    Invalid --> Close
+    Failure --> Close
+    Done --> Close
+```
+
+```mermaid
+flowchart TD
+    Form["폼의 유효 요청 / 입력은 Form React 상태"] --> Gate{"active controller 없음 / API 주소 있음"}
+    Gate -->|진행 중| Ignore["추가 실행 없음"]
+    Gate -->|주소 없음| Disabled["ai_disabled 실패 / API 없음"]
+    Gate -->|허용| Start["고유 controller ref 설정 / run running·connecting / 이전 result 유지"]
+    Start --> Client["streamQuestion / 동일 controller signal"]
+    Client -->|progress| Check{"현재 active와 같은 객체 / aborted 아님"}
+    Check -->|예| Progress["run phase 갱신 / 쉬운 한국어 진행 / 요청 취소 버튼"]
+    Check -->|아니요| Late["이전 요청·취소 뒤 이벤트 무시"]
+    Client -->|terminal| Current{"현재 controller 일치·취소되지 않음"}
+    Current -->|아니요| Late
+    Current -->|completed| Result["question 원문 + 검증된 Answer를 함께 교체 / run completed"]
+    Current -->|failed 또는 예외| Failed["run failed / 고정 ApiError·대기 안내 / 기존 result·입력 유지"]
+    Current -->|cancelled| Cancelled["run cancelled / 입력·이전 result 유지"]
+    Progress --> UserCancel["취소 클릭 / active ref 먼저 null / controller abort / cancelled"]
+    Start --> Unmount["unmount effect cleanup / active null 후 abort / 이후 setState 없음"]
+    Result --> Finally["finally 본인 controller일 때만 active null / 폼 finally busy 해제"]
+    Failed --> Finally
+    Cancelled --> Finally
+    UserCancel --> Finally
+    Unmount --> Finally
+    Result --> View["답변한 질문 명시 + AnswerView / 현재 입력과 다른 이전 답변 혼동 방지"]
+```
+
+- 첫 유효 terminal 뒤에는 상태를 다시 공개하지 않는다. 각 read의 byte/UTF8 검사를 먼저 적용하고 parser의 이후 domain 이벤트는 무시한다. 정상 SSE 종료를 기다리며 새 요청을 재실행하지 않으며, terminal 없는 EOF·절단 JSON·ID/순서 오류는 답변으로 승격하지 않는다.
+- 진행·입력·마지막 질문/답변은 React가 소유한다. TanStack Query에 스트림이나 초안을 넣지 않는다. 취소는 ref를 먼저 무효화하고 transport를 닫으며, 이전 요청의 finally도 새 controller를 지우지 못한다. 브라우저 중단은 서버 RequestLifetime의 취소·자원 정리 경계로 이어지지만 NVIDIA 원격 연산/과금 중단까지 보장하는 프로토콜은 아니다.
+- Production의 AI disabled와 Preview 비밀값 격리를 유지한다. API 주소 없는 Preview는 작성한 내용을 보존하며 전송 버튼이 비활성이다. 연결/DB 진단 패널은 개발 모드에만 표시한다. 키·모델명·DB 내부 용어는 실제 질문/답변 흐름에 노출하지 않는다.
+- [파서 공식 소스](https://github.com/rexxars/eventsource-parser)는 작은 형식 파서로만 사용한다. 자동 재연결 기능을 가진 EventSource·추가 retry SDK·다른 모델/유료 fallback은 쓰지 않는다. [SSE 형식](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events)의 comments·UTF8·data/id를 처리한다.
+- [프로토콜 검사](apps/web/tests/question-stream.test.ts)는 분할 UTF8·CRLF·multi-data·heartbeat·요청/순서/ID/단계 오류·초안/추가 필드 거부·EOF·429·timeout·취소·2MiB 상한을 확인한다. [실제 화면 검사](apps/web/tests/screen/stream.spec.ts)는 한 POST·진행/완료·실패 시 이전 결과/입력 유지·취소 후 늦은 결과 격리를 합성 응답으로 검증한다.
+- 실제 Chromium에서 공개 예시 질문 한 건을 로컬 API·로컬 개발 PostgreSQL·선정 NVIDIA 모델에 연결했다. POST1회, SSE200, 약13.9초, 표시 인용3개, 입력 보존, page error0·모바일 가로 넘침0을 확인했다. 합성 데이터가 아닌 이 연동 검증도 고정 법률 평가셋의 의미 정확도 점수를 대신하지 않는다. 임시 API/웹 서버는 확인 후 종료했다.
+
 ### 최종 답변 계약과 화면
 
 [answers.ts](apps/web/src/api/answers.ts)의 Zod schema가 응답을 검증하고 TypeScript 타입을 추론한다.
 [AnswerView.tsx](apps/web/src/components/AnswerView.tsx)는 이 타입의 최종 답변 또는 null을 표시한다.
-현재 App은 null을 전달하며 실제 질문/SSE 연결은 후속 작업이다. [검사용 HTML](apps/web/tests/screen/fixtures/answer.html)은 Vite 개발 서버의 테스트 진입점으로만 열고 production build에 포함하지 않는다.
+현재 QuestionPage가 검증 완료 답변을 전달하며 첫 결과 전에는 null이다. [검사용 HTML](apps/web/tests/screen/fixtures/answer.html)은 Vite 개발 서버의 테스트 진입점으로만 열고 production build에 포함하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -261,7 +327,7 @@ flowchart TD
     Citation -->|불일치| Reject
     Citation -->|통과| View["AnswerView / useId heading / KST 오늘과 같으면 현재 기준·아니면 적용 기준일"]
     Shape -->|나머지 status| View
-    App["현재 실제 App / answer null"] --> Empty["질문 후 결과가 표시된다는 빈 상태 / 가짜 답변 없음"]
+    App["실제 App / 첫 결과 전 answer null"] --> Empty["질문 후 결과가 표시된다는 빈 상태 / 가짜 답변 없음"]
     View --> Answered["answered / 주장 우선·plain text / 중복 인용 ID 표시 제거 / 공식 출처 새 탭 rel noopener noreferrer / 적용 한계"]
     View --> Clarify["needs_clarification / 필요한 추가 사실·시점 질문 목록"]
     View --> Abstain["insufficient_evidence / not_found·conflicting_sources·unsupported_date 별도 설명 / 날짜 대체 안 함"]
@@ -1612,7 +1678,7 @@ flowchart TD
 - SSE의 기본 no-cache가 민감한 최종 결과 정책을 덮지 않도록 [errors.py](apps/api/src/law_rag_api/errors.py)의 응답 시작 경계가 **모든 API의 Cache-Control을 단일 no-store로 확정**한다. 요청 UUID도 같은 곳에서 확정한다. FastAPI의 keepalive comment는 도메인 이벤트·순번에 포함하지 않는다.
 - callback 계약을 재검사하고 단계가 되돌아가거나 중복되면 실패하므로 요청별 queue에 최대5개 데이터 이벤트만 들어간다. native SSE의 작은 전송 buffer와 함께 대기 메모리가 제한된다. 전송 consumer가 닫히면 producer를 종료·await하고 정상 terminal 뒤에는 provider 정리를 완료한다.
 - 프레임워크 기본 연결 종료 처리를 사용한다. ASGI 버전과 write/keepalive 시점에 따른 감지 지연은 아래 단일 receive relay 수명 경계로 보완하고 JSON/출처 요청도 함께 정리한다.
-- [test_question_stream.py](apps/api/tests/test_question_stream.py)는 실제 native SSE 프레임·UUID/id/순서·검증 전 본문 없음·첫 진행이 종료 전 도착·잘못된 producer·추가 terminal 차단·생성기 close·전체 timeout·입력/비활성/재연결 거부를 검사한다. 실제 로컬 Uvicorn→공식 개발DB→NVIDIA 경로에서 첫 진행18.8ms·최종12.5초·진행4개+completed1개·출처200/동일quote를 확인했다. 웹 질문 UI는 아직 없다.
+- [test_question_stream.py](apps/api/tests/test_question_stream.py)는 실제 native SSE 프레임·UUID/id/순서·검증 전 본문 없음·첫 진행이 종료 전 도착·잘못된 producer·추가 terminal 차단·생성기 close·전체 timeout·입력/비활성/재연결 거부를 검사한다. 실제 로컬 Uvicorn→공식 개발DB→NVIDIA 경로에서 첫 진행18.8ms·최종12.5초·진행4개+completed1개·출처200/동일quote를 확인했다. 위의 웹 연결은 실제 브라우저까지 별도로 검증했다.
 - 공식 계약: [FastAPI SSE](https://fastapi.tiangolo.com/tutorial/server-sent-events/). 설치된 SDK의 native 직렬화·keepalive·ASGI 정리 경계도 대조했으며 외부 문서의 도구 설치 지시는 실행 권한으로 취급하지 않는다.
 
 ### HTTP 연결 수명과 작업·세션·DB 정리
@@ -1674,7 +1740,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 웹 실제 질문 API/SSE 연결. 질문 폼·검증·원문 보존·중복 제출 방지와 답변 상태별 화면·계약 검증은 구현해 예시로 검사했다. 현재 App은 제출 callback 미연결/답변 null이며 서버 실행·취소·요청 보호는 연결했다.
+- 인용 선택 시 보관 원문·출처 버전을 확인하는 웹 패널과 복구/접근성 최종 점검. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.

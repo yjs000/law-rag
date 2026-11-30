@@ -75,7 +75,7 @@ function positiveSeconds(value: unknown): number | undefined {
     : undefined
 }
 
-function failure(response: Response, data: unknown): ApiError {
+export function apiFailure(response: Response, data: unknown): ApiError {
   const header = response.headers.get('Retry-After')
   const retryAfter =
     header && /^[0-9]+$/.test(header)
@@ -145,13 +145,13 @@ export async function fetchApiJson(
     data = await response.json()
   } catch {
     if (options.signal?.aborted) options.signal.throwIfAborted()
-    if (!response.ok) throw failure(response, undefined)
+    if (!response.ok) throw apiFailure(response, undefined)
     throw new ApiError(signal.aborted ? 'timeout' : 'invalid_response', {
       retryable: true,
     })
   }
   if (!response.ok && !options.acceptedStatuses?.includes(response.status)) {
-    throw failure(response, data)
+    throw apiFailure(response, data)
   }
   return { response, data }
 }

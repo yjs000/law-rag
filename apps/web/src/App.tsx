@@ -1,5 +1,4 @@
-import { QuestionForm } from './components/QuestionForm'
-import { AnswerView } from './components/AnswerView'
+import { QuestionPage } from './components/QuestionPage'
 import { ConnectionPanel } from './components/ConnectionPanel'
 
 export default function App() {
@@ -11,11 +10,9 @@ export default function App() {
       <main id="main-content" tabIndex={-1}>
         <p className="eyebrow">내부 개발·평가용</p>
         <h1>태양광 법률 안내</h1>
-        <p>공식 근거를 확인할 수 있는 법률정보 서비스를 준비하고 있습니다.</p>
-        <p>아직 질문과 답변 기능은 제공하지 않습니다.</p>
-        <QuestionForm />
-        <AnswerView answer={null} />
-        <ConnectionPanel />
+        <p>태양광 설치·자가사용·전기 판매에 관해 궁금한 점을 적어 주세요.</p>
+        <QuestionPage />
+        {import.meta.env.DEV ? <ConnectionPanel /> : null}
       </main>
     </>
   )
