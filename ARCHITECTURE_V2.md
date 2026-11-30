@@ -1051,7 +1051,7 @@ flowchart TD
 ### 완성된 snapshot의 기준일 검색
 
 [retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 `retrieve_published`는 읽기 전용
-LangChain `PGVectorStore` 검색기다. 질문 HTTP에는 노출하지 않았다. 아래 그래프는 검색 의존성에서 EvidencePack을 전달받으며 실제 인용 검증기와의 조립은 후속 작업이다.
+LangChain `PGVectorStore` 검색기다. 질문 HTTP에는 노출하지 않았다. 아래 그래프는 검색 의존성에서 EvidencePack을 전달받으며 run_question이 실제 어댑터를 조립한다.
 
 ```mermaid
 flowchart TD
@@ -1130,7 +1130,7 @@ flowchart TD
 
 [nvidia_generation.py](apps/api/src/law_rag_api/nvidia_generation.py)의 `BoundedNVIDIAGeneration`은
 선정 `ChatNVIDIA` SDK 1.5.0과 Pydantic `AnswerDraft`를 사용한다. 결과는 검증 전 초안이며
-아래 그래프가 주입받은 생성 의존성을 호출하며 실제 인용 게이트·질문 HTTP와의 조립은 아직 없다.
+아래 그래프가 주입받은 생성 의존성을 호출하며 run_question이 실제 인용 검사·정책과 조립하며 질문 HTTP 노출은 아직 없다.
 
 ```mermaid
 flowchart TD
@@ -1170,7 +1170,7 @@ flowchart TD
 
 [rag_graph.py](apps/api/src/law_rag_api/rag_graph.py)의 `RAGWorkflow`는 LangGraph 1.2.24의
 `StateGraph`를 compile한다. 검색·생성·검증은 작은 비동기 함수 의존성으로 주입받으며
-검증기는 필수다. 허용하는 기본 검증기는 없고 원문 인용 검증기는 아래에 구현했다. 답변 공개 정책·질문 HTTP 조립은 아직 없다.
+검증기는 필수다. 허용하는 기본 검증기는 없고 원문 인용 검증기는 아래에 구현했다. 아래 run_question에서 답변 공개 정책과 조립하며 질문 HTTP는 아직 없다.
 
 ```mermaid
 flowchart TD
@@ -1286,7 +1286,69 @@ flowchart TD
 - [retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 공통 `resolve_published_sources`가 `SourceSelection/PublishedSource`로 검증된 canonical 출처·exact ID·분할설정을 제공한다. 검색 전후와 인용 검증 전후에서 같은 경계를 사용한다. publication identity는 source·버전·snapshot·manifest·날짜 범위·URL·원문 hash·형식·ID 집합·분할설정을 포함하며 같은 원문의 확인 시각 갱신과 구분한다.
 - [evidence_pack.py](apps/api/src/law_rag_api/evidence_pack.py)의 공개 `evidence_from_hit`를 재사용해 원문에서 재생성한 청크를 동일한 표현으로 비교한다. 인용문을 부분적으로 교정·추측하거나 다른 버전으로 대체하지 않는다. 생성기가 제공하지 않은 출처·인용 위치를 임의로 붙이지 않는다. 외부 원문에 포함된 명령은 이 코드 정책을 바꾸지 않는다.
 - 새 동일 원문 수집 확인은 기존 인용 ID를 무효화하지 않으며 최종 검증 결과에 최신 확인 시각을 반영한다. 인용하지 않은 검색 문맥은 반환하지 않는다. 원문 구조 오류·내용/위치 불일치와 DB/자료 미준비·시간 초과는 구분하며, 실행 경계는 CitationError를 고정 upstream/timeout 실패로 처리한다.
-- [test_citations.py](apps/api/tests/test_citations.py)는 실제 PostgreSQL에서 본문·원문 hash·다른 버전·quote/구간/조항/URL/필드 경로 변조·필수/존재하지 않는 ID·snapshot 교체·DB 메타데이터 변경·자료 미준비·외부 지시문·날짜·동일 원문 재확인·검증 도중 상태 변경·시간 초과/취소와 엔진 정리를 검사한다. 의미적 주장 검증과 답변 공개 정책은 후속 게이트/평가에서 수행한다.
+- [test_citations.py](apps/api/tests/test_citations.py)는 실제 PostgreSQL에서 본문·원문 hash·다른 버전·quote/구간/조항/URL/필드 경로 변조·필수/존재하지 않는 ID·snapshot 교체·DB 메타데이터 변경·자료 미준비·외부 지시문·날짜·동일 원문 재확인·검증 도중 상태 변경·시간 초과/취소와 엔진 정리를 검사한다. 답변 공개 정책은 아래 게이트가 담당하며 의미적 주장 평가는 별도 평가에서 수행한다.
+
+### 답변 공개 정책과 실제 어댑터 조립
+
+[answer_gate.py](apps/api/src/law_rag_api/answer_gate.py)의 `decide_answer`는 생성 초안과
+보관 원문 구조 검사 결과를 최종 `Answer`로 변환한다. 근거 거리·모델 자신감은 승인 기준이 아니다.
+
+```mermaid
+flowchart TD
+    Input["확정 검색 조건·pack·초안·CitationCheck"] --> State{"자료 상태와 기준일"}
+    State -->|not_ready·다른 기준일| Error["GraphError / 시스템 실패"]
+    State -->|empty| Empty["InsufficientEvidence / not_found 또는 unsupported_date"]
+    State -->|ready| Draft["AnswerDraft 재검사 / 섞인 상태 필드·형식 거부"]
+    Draft -->|미래| Future["InsufficientEvidence unsupported_date"]
+    Draft -->|과거인데 current_date 선택| Date["NeedsClarification / 사건 날짜 확인"]
+    Draft --> Cite{"인용 구조 결과 valid"}
+    Cite -->|아니요| Reject["ValidationDecision invalid_citation / Answer 없음"]
+    Cite -->|예| Scope{"초기 미수집 자료 유형 명시 / 조례·자치법규·판례·대법원·행정규칙"}
+    Scope -->|예| Out["고정 OutOfScope 안내 / 모델의 자유형 법률 결론을 설명으로 공개하지 않음"]
+    Scope -->|아니요| Status{"초안 상태"}
+    Status -->|추가 사실| Ask["NeedsClarification / 필요한 질문 / 사실 추정 없음"]
+    Status -->|근거 부족·충돌| Insufficient["InsufficientEvidence / 초안의 고정 reason"]
+    Status -->|범위 밖| Out
+    Status -->|answered| IDs["실제 인용 canonical 근거만 / ID 집합 완전 일치·중복 없음·지원 source / 같은 source 다른 버전 검사"]
+    IDs -->|불일치| Reject
+    IDs -->|동일 source 버전 충돌| Conflict["InsufficientEvidence conflicting_sources"]
+    IDs -->|통과| Answer["Answered / 주장·canonical 근거 / UUID·기준일 고정 / 기존 날짜·인용 계약 재검사"]
+    Answer -->|계약 실패| Reject
+    Empty --> Accept["accepted ValidationDecision / 비답변 결과도 명시적 Answer"]
+    Future --> Accept
+    Date --> Accept
+    Out --> Accept
+    Ask --> Accept
+    Insufficient --> Accept
+    Conflict --> Accept
+    Answer --> Accept
+```
+
+- 초기 코퍼스에 없는 자료 유형을 명시한 질문은 전국 법령의 유효한 인용 하나만으로 답변 승인하지 않는다. 이 작은 보수적 표기 검사는 완전한 질문 의미 분류기가 아니다. 모델은 질문·유보·범위 밖을 선택할 수 있지만 출처·기준일·인용 검증 결과를 바꾸지 못한다. 새로운 자료 유형 지원은 수집/검증 범위를 실제로 확장한 뒤 정책을 바꿔야 한다.
+- 시스템 장애·자료 미준비는 법률 근거 부족으로 바꾸지 않는다. 인용 구조 실패는 초안을 공개하지 않는 고정 실패로 처리한다. 같은 source의 다른 버전이 근거에 섞였거나 모델이 근거 충돌을 보고하면 결론을 유보한다. 실제 주장의 원문 함의·법률 적용 타당성 평가는 별도이며 이 게이트가 구조 통과를 의미 정확성 보장으로 바꾸지 않는다.
+
+[question_service.py](apps/api/src/law_rag_api/question_service.py)의 `run_question`이 실제 검색·생성·인용 검사·정책을
+아래처럼 조립한다. 질문 HTTP는 아직 없으며 내부 호출의 `Settings(ai_mode=live)`를 명시해야 한다.
+
+```mermaid
+flowchart TD
+    Input["run_question / UUID·QuestionRequest·Settings / 선택 현재 시각·실행 한도·취소·이벤트 callback"] --> Enabled{"AI_MODE live / DATABASE_URL 설정"}
+    Enabled -->|아니요| Disabled["QuestionServiceError ai_disabled 또는 not_configured / 외부 어댑터·DB 생성 전 거부"]
+    Enabled -->|예| Budget["open_provider_budget / 공유40RPM 엔진 context"]
+    Budget --> Models["BoundedNVIDIAEmbeddings max_attempts1 / BoundedNVIDIAGeneration / 고정 모델·설정 확인"]
+    Models --> Execute["execute / 전체 deadline·슬롯2 / LangGraph / 확정 날짜 또는 현재 UTC→KST 기준일"]
+    Execute --> Search["search closure / retrieve_published 남은 시간과20초 중 작은 값 / pack_evidence"]
+    Search --> Generate["generate closure / Ultra 남은 시간과45초 중 작은 값"]
+    Generate --> Verify["validate closure / verify_citations / 보관 원문·출처·위치 검사"]
+    Verify --> Gate["decide_answer / 코드 정책 / 검증된 최종 결과 또는 거부"]
+    Gate --> Events["execute의 Progress metadata만 / Completed·Failed·Cancelled terminal 한 번 / 초안 stream 없음"]
+    Events --> Close["provider budget engine finally dispose / ExecutionReport / caller 취소는 전파"]
+    Models -->|초기 설정 실패| CloseError["예외 전파 / context의 엔진 정리 / 공개 실패 변환은 전송 계층 책임"]
+```
+
+- 외부 HTTP·DB 호출·모델 객체는 이 조립 경계에서 관리하고 법률 정책 함수는 SDK에 의존하지 않는다. `AI_MODE=disabled/mock`에서는 실제 어댑터를 만들지 않는다. Preview 비밀값 격리와 운영 AI 비활성 설정은 유지하며 startup·배포에서 인덱싱이나 migration을 실행하지 않는다.
+- [test_answer_gate.py](apps/api/tests/test_answer_gate.py)는 정상·추가 사실·근거 부족/충돌·범위 밖·미수집 자료·인용 실패·잘못 섞인 초안·미래/시점 미확인·미준비를 검사한다. [test_question_service.py](apps/api/tests/test_question_service.py)는 실제 PostgreSQL 검색→LangGraph→보관 원문 검사→최종 이벤트를 모형 모델과 조립해 검증하며, 없는 ID가 본문으로 나오지 않는지·미준비 때 모델 호출이 없는지·disabled 환경이 DB/모델을 생성하지 않는지 확인한다.
+- 개발용 실제 공식 자료와 NVIDIA로도 전체 `run_question`을 실행해 2회 모델 호출·4개 진행 단계·인용1개·단일 completed terminal을 확인했다. 그 한 번의 성공을 의미 정확도 점수나 모든 질문의 법률적 정답 보장으로 표시하지 않는다.
 
 초안·생성 측정값·검증 결정과 오류 타입의 정본은 SDK와 독립된
 [answering.py](apps/api/src/law_rag_api/answering.py)다. 생성·그래프 어댑터가 이 타입을
@@ -1311,8 +1373,8 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- 인용 구조 검증 후 답변 공개 정책과 LangGraph 실행의 조립. 보관 원문 인용 검사·순방향 실행·전체 예산·취소·단일 종료·검색·생성 어댑터는 구현했다.
-- 생성 초안과 인용 검증·질문 API의 연결. 선정 Ultra의 단일 구조화 생성 어댑터와 NVIDIA 임베딩·공유 호출 게이트는 구현했다.
+- 고정 평가셋의 검색/인용/의미적 품질 기준선과 실제 질문 HTTP 연결. 보관 원문 인용·공개 정책·LangGraph·실행 경계·실제 검색/생성 조립은 구현했다.
+- 검증된 최종 결과의 질문 API/SSE 전송. 선정 Ultra 단일 구조화 생성·NVIDIA 임베딩·공유 호출 게이트는 내부 run_question으로 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.

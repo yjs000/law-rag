@@ -1,0 +1,149 @@
+from dataclasses import replace
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from test_nvidia_generation import context as context
+from test_nvidia_generation import draft
+
+from law_rag_api.answer_gate import decide_answer
+from law_rag_api.citations import CitationCheck
+from law_rag_api.nvidia_generation import AnswerDraft
+from law_rag_api.rag_graph import GraphError
+from law_rag_api.search_policy import plan_search
+
+
+def decide(context, *, generated=None, checked=None, conditions=None, pack=None):
+    question, original = context
+    selected = conditions or plan_search(question, now=original.items[0].source_checked_at)
+    return decide_answer(
+        uuid4(),
+        selected,
+        pack or original,
+        generated or AnswerDraft.model_validate(draft()),
+        checked or CitationCheck(code="valid", evidence=original.items),
+    )
+
+
+def test_answer_contains_only_verified_canonical_evidence(context):
+    result = decide(context)
+    assert result.code == "accepted" and result.answer.status == "answered"
+    assert result.answer.evidence == (context[1].items[0].evidence,)
+    assert result.answer.as_of == context[1].as_of
+
+
+@pytest.mark.parametrize("reason", ["not_found", "conflicting_sources", "unsupported_date"])
+def test_insufficient_and_conflicting_evidence_are_distinct_nonanswers(context, reason):
+    generated = AnswerDraft.model_validate(
+        draft(status="insufficient_evidence", claims=[], reason=reason)
+    )
+    result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
+    assert result.answer.status == "insufficient_evidence" and result.answer.reason == reason
+
+
+def test_missing_facts_remain_questions_instead_of_assumed_values(context):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification", claims=[], questions=["설치 목적과 용량을 알려 주세요."]
+        )
+    )
+    result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
+    assert result.answer.status == "needs_clarification"
+    assert result.answer.questions == generated.questions
+    assert not hasattr(result.answer, "claims")
+
+
+def test_out_of_scope_does_not_publish_model_generated_legal_explanation(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="out_of_scope", claims=[], explanation="허가가 반드시 면제됩니다.")
+    )
+    result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
+    assert result.answer.status == "out_of_scope"
+    assert "반드시 면제" not in result.answer.explanation
+
+
+@pytest.mark.parametrize(
+    "query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례", "태양광 행정규칙의 내용"]
+)
+def test_unindexed_material_types_are_not_approved_by_valid_national_citation(context, query):
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(context, conditions=replace(selected, query=query))
+    assert result.answer.status == "out_of_scope"
+
+
+@pytest.mark.parametrize(
+    "code", ["missing_citation", "unknown_evidence", "invalid_provenance", "source_changed"]
+)
+def test_invalid_structural_citations_cannot_become_legal_answers(context, code):
+    result = decide(context, checked=CitationCheck(code=code))
+    assert result.code == "invalid_citation" and result.answer is None
+
+
+def test_wrong_or_missing_verified_ids_and_invalid_draft_are_rejected(context):
+    assert decide(context, checked=CitationCheck(code="valid")).answer is None
+    assert (
+        decide(
+            context,
+            generated=AnswerDraft.model_validate(
+                draft(claims=[{"text": "틀린 참조", "evidence_ids": ["invented"]}])
+            ),
+        ).answer
+        is None
+    )
+    invalid = AnswerDraft.model_validate(draft()).model_copy(
+        update={"questions": ("잘못 섞인 필드",)}
+    )
+    assert decide(context, generated=invalid).answer is None
+
+
+def test_different_versions_of_same_source_abstain_as_conflict(context):
+    pack = context[1]
+    other = pack.items[0].model_copy(
+        update={
+            "version_id": uuid4(),
+            "evidence": pack.items[0].evidence.model_copy(
+                update={"evidence_id": "e:other", "version": "other"}
+            ),
+        }
+    )
+    generated = AnswerDraft.model_validate(
+        draft(claims=[{"text": "검사", "evidence_ids": ["e:test", "e:other"]}])
+    )
+    result = decide(
+        context,
+        pack=pack.model_copy(update={"items": (*pack.items, other)}),
+        generated=generated,
+        checked=CitationCheck(code="valid", evidence=(*pack.items, other)),
+    )
+    assert (
+        result.answer.status == "insufficient_evidence"
+        and result.answer.reason == "conflicting_sources"
+    )
+
+
+def test_unprepared_is_system_failure_and_empty_is_insufficient_evidence(context):
+    with pytest.raises(GraphError, match="corpus_not_ready"):
+        decide(context, pack=context[1].model_copy(update={"status": "not_ready", "items": ()}))
+    result = decide(
+        context,
+        pack=context[1].model_copy(
+            update={"status": "empty", "items": (), "reason": "no_matching_chunks"}
+        ),
+    )
+    assert result.answer.status == "insufficient_evidence" and result.answer.reason == "not_found"
+
+
+def test_future_and_ambiguous_historical_conditions_do_not_publish_claims(context):
+    pack = context[1]
+    selected = plan_search(context[0], now=pack.items[0].source_checked_at)
+    future = replace(selected, as_of=pack.as_of + timedelta(days=1))
+    result = decide(
+        context, conditions=future, pack=pack.model_copy(update={"as_of": future.as_of})
+    )
+    assert (
+        result.answer.status == "insufficient_evidence"
+        and result.answer.reason == "unsupported_date"
+    )
+    past = replace(selected, as_of=pack.as_of - timedelta(days=1), mode="historical")
+    result = decide(context, conditions=past, pack=pack.model_copy(update={"as_of": past.as_of}))
+    assert result.answer.status == "needs_clarification"
