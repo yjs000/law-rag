@@ -1126,6 +1126,46 @@ flowchart TD
 - 빈 결과와 자료 미준비는 결과 상태로 구분한다. 검색 장애 `RetrievalError`는 이 함수의 입력 결과로 바꾸지 않으며 호출자가 별도로 처리한다. 변환 오류는 원문 없는 고정 `EvidencePackError`다. 외부 문서의 지시문을 삭제·실행하지 않고 비신뢰 자료로 전달하며 생성 단계의 고정 지시·도구 권한과 분리한다.
 - [test_evidence_pack.py](apps/api/tests/test_evidence_pack.py)는 직렬화 왕복·canonical URL·출처/위치 보존·길이/개수 한도·중복 제외·날짜/위치/다른 source/비밀 포함 URL 거부·상태 구분·외부 지시문 데이터 보존을 확인한다.
 
+### NVIDIA Ultra 구조화 생성 초안
+
+[nvidia_generation.py](apps/api/src/law_rag_api/nvidia_generation.py)의 `BoundedNVIDIAGeneration`은
+선정 `ChatNVIDIA` SDK 1.5.0과 Pydantic `AnswerDraft`를 사용한다. 결과는 검증 전 초안이며
+질문 HTTP·LangGraph·인용 게이트와 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Config["live·키·고정 NVIDIA URL·선정 Ultra 모델 확인 / 미설정이면 generation_not_configured"] --> Limits["GenerationLimits / 요청30초·전체45초·출력2048 tokens·reasoning none / 상한 전체120초·4096 tokens"]
+    Limits --> Input["QuestionRequest + ready EvidencePack / 근거 문자 최대8000 / 직렬화 입력 최대24000자"]
+    Input -->|미준비·초과| NoCall["고정 입력 오류 / 모델 호출 없음"]
+    Input --> Prompt["고정 system 지시 + user JSON / 확정 사실·기준일·근거만 / 외부 문서 비신뢰 자료 / 도구 없음"]
+    Prompt --> Lock["전체 시간 안에 adapter lock 대기 / 공유 provider gate acquire / DB 트랜잭션 종료 후 실행"]
+    Lock -->|예산·DB 대기 실패| Admission["generation_timeout 또는 generation_admission_failed / 시도 수0"]
+    Lock --> Request["정확히1회 / stream=false / response_format JSON schema strict / 고정 모델·temperature0.1·명시 추론 설정"]
+    Request -->|429| Cooldown["Retry-After 또는60초 / 공통 provider gate defer / 추가 요청 없음"]
+    Request -->|401·403·거부·5xx·통신 실패| Provider["고정 제공자 오류 / 원문·키·서버 상세 제외"]
+    Request -->|전체·요청 시간 초과| Timeout["generation_timeout / 실제 시도 수 보존"]
+    Request --> Raw["SDK 정보 소실 전 model ID·choice1개·index0·assistant role 검사"]
+    Raw --> SDK["ChatNVIDIA 응답 후처리 / 글로벌 trace callback 호출 없음"]
+    SDK --> Check["stop 종료·문자열·출력 최대16000자·tool calls 없음 / AnswerDraft Pydantic 검사 / 모든 주장 ID가 입력 근거에 포함"]
+    Raw -->|잘못된 응답| Invalid["invalid_generation_output / 복구 요청·자동 형식 fallback 없음"]
+    Check -->|잘못된 JSON·잘림·다른 ID·상태 불일치| Invalid
+    Check --> Draft["GenerationResult / unpublished AnswerDraft / 시도 수·경과 시간·가용 token usage / 중간 추론 제외"]
+    Request -. 취소 .-> Cancel["CancelledError 전파 / 원격 연산 취소를 보장하지 않음"]
+    Cooldown --> Close["SDK 세션 finally close / last_inputs·last_response 제거 / lock 해제"]
+    Provider --> Close
+    Timeout --> Close
+    Invalid --> Close
+    Draft --> Close
+    Cancel --> Close
+```
+
+- SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
+- SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 40 RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
+- `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 후속 검증 게이트 책임이다.
+- 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
+- [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
+- 공식 인터페이스: [ChatNVIDIA](https://docs.langchain.com/oss/python/integrations/chat/nvidia_ai_endpoints), [Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference). 제공자 최대32768 tokens보다 작은 앱 상한을 적용한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1146,7 +1186,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - LangGraph 기반 실행 흐름·생성·인용 검증·진행 이벤트. LangChain 질의 검색기는 구현했다.
-- 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
+- 생성 초안과 인용 검증·질문 API의 연결. 선정 Ultra의 단일 구조화 생성 어댑터와 NVIDIA 임베딩·공유 호출 게이트는 구현했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
