@@ -154,7 +154,10 @@ def chunk_law(
                 "unit_start": start,
                 "unit_end": end,
                 "locations": _locations(unit, start, end),
-                "unprocessed": [asdict(section) for section in normalized.unprocessed],
+                "unprocessed": [
+                    {"source_path": list(section.source_path), "reason": section.reason}
+                    for section in normalized.unprocessed
+                ],
             }
             documents.append(
                 Document(

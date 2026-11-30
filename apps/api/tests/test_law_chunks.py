@@ -117,6 +117,7 @@ def test_unprocessed_attachments_are_carried_into_each_document():
         for d in result.documents
     )
     assert "미지원" not in "".join(d.page_content for d in result.documents)
+    assert all(json.loads(json.dumps(d.metadata)) == d.metadata for d in result.documents)
 
 
 def test_chunk_budget_failure_does_not_return_partial_documents():

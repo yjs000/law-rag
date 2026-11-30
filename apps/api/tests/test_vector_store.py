@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -33,6 +34,9 @@ def vector(axis=0):
 @pytest.fixture
 def seeded(engine):
     raw = (Path(__file__).parent / "fixtures/official_law_excerpt.json").read_bytes()
+    payload = json.loads(raw)
+    payload["법령"]["별표"] = {"별표단위": {"별표내용": "구조 검사: 미지원 첨부"}}
+    raw = json.dumps(payload, ensure_ascii=False).encode()
     doc = parse_law_json(raw, collected_at=datetime(2026, 11, 30, tzinfo=UTC))
     master_id = str(uuid4().int)[:15]
     with engine.begin() as connection:
@@ -165,6 +169,40 @@ def test_database_rejects_mismatched_snapshot_version_without_publication(seeded
         )
 
 
+def test_embedding_job_retries_real_partial_write_without_reembedding(seeded):
+    from law_rag_api.embedding_jobs import embed_and_store
+    from law_rag_api.nvidia_embeddings import EmbeddingBatch
+
+    documents, url = seeded
+
+    class Model:
+        calls = 0
+
+        async def run_batch(self, texts, **kwargs):
+            self.calls += 1
+            return EmbeddingBatch([vector(i) for i in range(len(texts))], 1)
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+
+            class InterruptedWriter:
+                async def put(self, docs, vectors):
+                    await store.put(docs[:1], vectors[:1])
+                    raise VectorStoreError("vector_write_failed")
+
+                async def get(self, ids):
+                    return await store.get(ids)
+
+            model = Model()
+            first = await embed_and_store(documents, model, InterruptedWriter())
+            assert [item.status for item in first.items] == ["stored", "embedded", "embedded"]
+            retry = await embed_and_store(documents, model, store, previous=first, max_calls=0)
+            assert retry.stored == 3 and retry.model_calls == 0 and model.calls == 1
+            assert len(await store.get([doc.id for doc in documents])) == 3
+
+    asyncio.run(scenario())
+
+
 def test_private_table_and_vector_dimension_constraints(connection):
     connection.execute(text("SET LOCAL ROLE anon"))
     with pytest.raises(ProgrammingError), connection.begin_nested():
@@ -186,14 +224,14 @@ def test_context_closes_engine_after_normal_use_and_cancellation(seeded, monkeyp
 
     _, url = seeded
     created = []
-    original = module.create_async_engine
+    original = module.create_async_database_engine
 
     def track(*args, **kwargs):
         engine = original(*args, **kwargs)
         created.append(engine)
         return engine
 
-    monkeypatch.setattr(module, "create_async_engine", track)
+    monkeypatch.setattr(module, "create_async_database_engine", track)
     disposed = []
 
     async def scenario():

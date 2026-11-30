@@ -110,7 +110,7 @@ uv run --directory apps/api alembic upgrade head --sql
 DB URL·비밀번호는 명령 인자나 저장소에 쓰지 않고 API 환경 파일·프로세스 환경으로 전달한다.
 
 PostgreSQL 통합 검사는 별도 `TEST_DATABASE_URL` 환경변수가 있을 때 실행한다. 이 값은 TLS 연결 가능한 localhost의 `law_rag_test` DB여야 하며 운영 URL은 거부한다.
-이 테스트 DB의 `legal`·`retrieval.chunks`는 모듈별로 초기화하므로 개발 코퍼스와 분리한다. PostgreSQL에 pgvector 확장 설치 파일이 필요하다. 미설정 시 해당 테스트는 skip되고 나머지 API 검사는 실행된다. 법령 원문·버전·스냅샷은 private `legal` 스키마, 벡터 청크는 private `retrieval` 스키마에 저장하며 브라우저 공개 키로 읽을 수 없다.
+이 테스트 DB에서 앱 migration이 관리하는 테이블은 모듈별로 초기화하므로 개발 코퍼스와 분리한다. PostgreSQL에 pgvector 확장 설치 파일이 필요하다. 미설정 시 해당 테스트는 skip되고 나머지 API 검사는 실행된다. 법령 원문·버전·스냅샷은 private `legal` 스키마, 벡터 청크와 계정 호출 제한은 private `retrieval` 스키마에 저장하며 브라우저 공개 키로 읽을 수 없다.
 
 검색 테이블은 명시적인 Alembic migration이 관리하며 앱 시작이나 PGVectorStore 연결 시 생성·변경하지 않는다. `legal` 모델 자동 생성 범위에 벡터 테이블을 섞지 않는다. 초기 벡터 규격은 Nemotron Embed 8B 원형 4096차원이며 ANN 인덱스 없이 정확 검색한다. 원문 저장과 벡터 저장의 완료 상태는 별개이며 벡터 일부가 저장됐다는 이유로 법령을 검색 공개하지 않는다.
 

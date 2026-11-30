@@ -14,10 +14,8 @@ from langchain_postgres import PGEngine, PGVectorStore
 from pydantic import SecretStr
 from sqlalchemy import Connection, event
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
-from .database import postgresql_url
+from .database import create_async_database_engine
 from .law_chunks import CHUNK_SCHEMA
 
 EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-8b"
@@ -126,12 +124,7 @@ class VectorStore:
 async def open_vector_store(database_url: SecretStr) -> AsyncIterator[VectorStore]:
     """Connect to an existing migrated table; never create/alter it at runtime."""
     try:
-        engine = create_async_engine(
-            postgresql_url(database_url),
-            connect_args={"connect_timeout": 5, "prepare_threshold": None},
-            poolclass=NullPool,
-            hide_parameters=True,
-        )
+        engine = create_async_database_engine(database_url)
     except (SQLAlchemyError, ValueError):
         raise VectorStoreError("vector_store_unavailable") from None
 

@@ -6,13 +6,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from email.utils import parsedate_to_datetime
 from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, OpenerDirector, Request, build_opener
 
 from pydantic import SecretStr
+
+from .http_retry import retry_after_time as retry_after_time
 
 LawErrorCode = Literal[
     "authentication_failed",
@@ -32,22 +33,6 @@ class LawAPIError(Exception):
         self.code = code
         self.retry_not_before = retry_not_before
         super().__init__(code)
-
-
-def retry_after_time(value: str | None, now: datetime) -> datetime | None:
-    if value is None:
-        return None
-    value = value.strip()
-    if re.fullmatch(r"[0-9]+", value):
-        try:
-            return now + timedelta(seconds=int(value))
-        except (ValueError, OverflowError):
-            return datetime.max.replace(tzinfo=UTC)
-    try:
-        result = parsedate_to_datetime(value)
-        return max(now, result.astimezone(UTC)) if result.tzinfo else None
-    except (TypeError, ValueError, OverflowError):
-        return None
 
 
 class NoRedirect(HTTPRedirectHandler):
