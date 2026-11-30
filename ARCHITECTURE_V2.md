@@ -54,9 +54,9 @@ flowchart TD
     Settings --> Load["앱 경로 .env.local / 프로세스 환경 우선"]
     Load --> Validate["타입과 WEB_ORIGIN 검증"]
     Validate --> Preview{"VERCEL_ENV가 preview인가"}
-    Preview -->|예| Secrets{"live 모드 또는 DB·모델 비밀값 존재"}
+    Preview -->|예| Secrets{"live 모드 또는 DB·모델·법령 인증값 존재"}
     Secrets -->|예| APIFail["ValidationError / 앱 시작 거부"]
-    Secrets -->|아니요| Configure["명시적 CORS와 라우트 구성"]
+    Secrets -->|아니요| Configure["오류 경계·명시적 CORS와 라우트 구성"]
     Preview -->|아니요| Configure
     Validate -->|실패| APIFail
     Configure --> APIReady["API 준비 / 이 단계에서는 DB·모델 접속 없음"]
@@ -75,10 +75,36 @@ flowchart TD
 - `.env.local`은 `settings.py` 위치에서 계산한 API 프로젝트 경로로 읽는다. 빈 값은 무시하고 알 수 없는 키는 무시한다.
 - 기본값은 `ENVIRONMENT=development`, `AI_MODE=disabled`, `ERROR_LOG_MODE=redacted`, `WEB_ORIGIN=http://localhost:5173`이다.
 - `WEB_ORIGIN`은 쉼표로 여러 origin을 받는다. 와일드카드·경로·인증정보·query·fragment를 거부한다.
-- `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`는 SecretStr로 취급하고 설정 검증 오류에 입력값을 숨긴다.
-- Preview에서는 `AI_MODE=live`, `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY` 중 하나라도 있으면 시작을 거부한다. `ENVIRONMENT` 값과 별개로 적용한다.
+- `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`, `LAW_API_OC`는 SecretStr로 취급하고 설정 검증 오류에 입력값을 숨긴다.
+- Preview에서는 `AI_MODE=live`, `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`, `LAW_API_OC` 중 하나라도 있으면 시작을 거부한다. `ENVIRONMENT` 값과 별개로 적용한다.
 - `get_settings`는 프로세스 내에서 캐시된다. `create_app(settings, database_probe)`에 설정과 검사 함수를 주입할 수 있다.
 - AI 모드·모델 이름·오류 로그 모드는 현재 설정 필드다. 이 필드만으로 모델 호출이나 범용 로그 비식별화 기능이 실행되지는 않는다.
+
+### HTTP 오류와 요청 식별
+
+[errors.py](apps/api/src/law_rag_api/errors.py)의 순수 ASGI 오류 경계와 FastAPI handler가 API 오류 응답을 구성한다. CORS는 이 경계 바깥에서 응답에 적용된다.
+
+```mermaid
+flowchart TD
+    Request["HTTP 요청"] --> ID["서버 UUID 생성 / scope.state에 저장 / 클라이언트 ID를 신뢰하지 않음"]
+    ID --> App["라우트·Pydantic 검증 실행"]
+    App -->|정상| Response["기존 응답"]
+    App -->|RequestValidationError| Invalid["422 invalid_request / 고정 안내"]
+    App -->|HTTPException| HTTP["기존 status / 404 not_found·5xx internal_error·기타 http_error"]
+    App -->|그 외 Exception| Started{"응답 시작 여부"}
+    Started -->|아니요| Internal["500 internal_error / 고정 안내"]
+    Started -->|예| Stop["새 응답 전송 불가 / 원래 예외 내용을 숨긴 일반 오류로 스트림 중단"]
+    Invalid --> Response
+    HTTP --> Response
+    Internal --> Response
+    Response --> Header["X-Request-ID / 오류 본문 UUID와 동일"]
+    Header --> Cors["허용 origin의 CORS 적용"]
+    Cors --> Client["응답 반환"]
+```
+
+- 오류 본문은 request_id·code·고정된 한국어 안내만 포함한다. 요청 본문·검증 오류 목록·외부 서비스 오류·예외 문자열을 응답이나 애플리케이션 로그에 기록하지 않는다. 처리된 오류는 원래 예외를 서버 로거로 다시 전달하지 않는다.
+- 취소 등 BaseException은 일반 내부 오류로 삼키지 않는다. 응답 시작 뒤에는 이미 보낸 데이터를 되돌릴 수 없으며, SSE 단위 오류·취소·자원 정리는 후속 전송 이슈에서 구현한다.
+- `/ready`의 DB 불가 503은 기존 ReadinessResponse 계약을 유지한다. 모든 비정상 상태를 동일 오류로 바꾸지 않는다. 현재 CORS 허용 메서드는 GET이며, 질문 POST는 아직 없다.
 
 ## 3. 연결 확인의 호출 순서와 응답 검사
 
@@ -213,7 +239,7 @@ flowchart TD
 | Vercel API 모듈 | `src.law_rag_api.main:app`; 실제 파일 위치로 탐색. 패키지 내부는 상대 import         |
 | 브라우저 설정   | Vite 빌드 시 확정. 변경하면 다시 빌드해야 함                                         |
 | 서버 설정       | API 환경에서 읽음. 키·DB URL을 브라우저에 전달하지 않음                              |
-| Preview         | 별도 환경. 운영 DB·모델 비밀값과 live AI 모드를 거부. DB 미설정 시 `/ready`는 503    |
+| Preview         | 별도 환경. 운영 DB·모델·법령 인증값과 live AI 모드를 거부. DB 미설정 시 `/ready`는 503    |
 | 로컬 실행       | `npm run dev:web`, `npm run dev:api`. 로컬 API access log 비활성                     |
 | 저장소 경계     | `.env.local`, `.vercel/`, 가상환경·빌드 산출물·`delete/` 제외. 예시 환경 파일만 추적 |
 

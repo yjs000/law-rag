@@ -52,17 +52,17 @@ DB 검사에는 연결 제한 시간을 적용하며 테이블 생성·변경·�
 
 ## 환경변수
 
-| 위치 | 설정                                                    | 규칙                                                                   |
-| ---- | ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 웹   | `VITE_API_BASE_URL`                                     | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드     |
-| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`    | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용        |
-| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`              | 기본값 development·disabled·redacted. 현재 모델 호출 기능 자체가 없음  |
-| API  | `WEB_ORIGIN`                                            | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지 |
-| API  | `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY` | 서버 전용. DB 검사에만 DATABASE_URL 필요. 웹의 `VITE_*`로 복사 금지    |
-| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`     | 기본값 Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 연동은 후속 작업   |
+| 위치 | 설정                                                                  | 규칙                                                                   |
+| ---- | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 웹   | `VITE_API_BASE_URL`                                                   | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드     |
+| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`                  | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용        |
+| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`                            | 기본값 development·disabled·redacted. 현재 모델 호출 기능 자체가 없음  |
+| API  | `WEB_ORIGIN`                                                          | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지 |
+| API  | `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`, `LAW_API_OC` | 서버 전용. DB 검사에만 DATABASE_URL 필요. 웹의 `VITE_*`로 복사 금지    |
+| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`                   | 기본값 Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 연동은 후속 작업   |
 
 `.env.local`과 `.vercel/`은 Git에서 제외한다. API는 앱 경로의 `.env.local`을 읽고 프로세스 환경변수가 우선한다.
-Preview는 `VERCEL_ENV=preview`일 때 실모델 모드와 DB·모델 비밀값을 거부한다. Supabase 공개 설정만 있어도 DB에 접근하지 않는다.
+Preview는 `VERCEL_ENV=preview`일 때 실모델 모드와 DB·모델·법령 인증값을 거부한다. Supabase 공개 설정만 있어도 DB에 접근하지 않는다.
 모든 설정값·오류 원문을 출력하지 않는다. 로컬 API 실행 명령은 요청 URL이 남는 access log도 끈다.
 
 Development 환경을 다시 내려받을 때는 기존 로컬 설정을 먼저 확인한다. 다음 명령은 파일을 덮어쓰며,

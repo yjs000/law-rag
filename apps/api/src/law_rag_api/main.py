@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .database import check_database
+from .errors import install_error_handlers
 from .settings import Settings, get_settings
 
 
@@ -23,6 +24,7 @@ def create_app(
 ) -> FastAPI:
     config = settings if settings is not None else get_settings()
     application = FastAPI(title="law-rag-api", version="0.1.0")
+    install_error_handlers(application)
     probe = (
         database_probe
         if database_probe is not None
