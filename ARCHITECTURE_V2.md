@@ -1288,6 +1288,10 @@ flowchart TD
 - 새 동일 원문 수집 확인은 기존 인용 ID를 무효화하지 않으며 최종 검증 결과에 최신 확인 시각을 반영한다. 인용하지 않은 검색 문맥은 반환하지 않는다. 원문 구조 오류·내용/위치 불일치와 DB/자료 미준비·시간 초과는 구분하며, 실행 경계는 CitationError를 고정 upstream/timeout 실패로 처리한다.
 - [test_citations.py](apps/api/tests/test_citations.py)는 실제 PostgreSQL에서 본문·원문 hash·다른 버전·quote/구간/조항/URL/필드 경로 변조·필수/존재하지 않는 ID·snapshot 교체·DB 메타데이터 변경·자료 미준비·외부 지시문·날짜·동일 원문 재확인·검증 도중 상태 변경·시간 초과/취소와 엔진 정리를 검사한다. 의미적 주장 검증과 답변 공개 정책은 후속 게이트/평가에서 수행한다.
 
+초안·생성 측정값·검증 결정과 오류 타입의 정본은 SDK와 독립된
+[answering.py](apps/api/src/law_rag_api/answering.py)다. 생성·그래프 어댑터가 이 타입을
+사용하며 법률 정책이 모델/그래프/DB SDK의 클래스를 소유하거나 import할 필요가 없다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |

@@ -4,15 +4,16 @@ import asyncio
 import json
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Self
+from typing import Literal
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ValidationError
 
-from .contracts import Claim, Contract, QuestionRequest, Text
+from .answering import AnswerDraft, GenerationResult
+from .contracts import QuestionRequest
 from .evidence_pack import EvidencePack
 from .http_retry import retry_after_time
 from .nvidia_embeddings import BASE_URL, Admission
@@ -20,27 +21,6 @@ from .provider_budget import ProviderBudgetError
 from .settings import Settings
 
 GENERATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
-
-
-class AnswerDraft(Contract):
-    """Generated content is unverified until citation and answer gates accept it."""
-
-    status: Literal["answered", "needs_clarification", "insufficient_evidence", "out_of_scope"]
-    claims: tuple[Claim, ...] = Field(max_length=30, repr=False)
-    questions: tuple[Text, ...] = Field(max_length=5, repr=False)
-    reason: Literal["not_found", "conflicting_sources", "unsupported_date"] | None
-    explanation: Text | None = Field(repr=False)
-
-    @model_validator(mode="after")
-    def consistent_status(self) -> Self:
-        if (
-            (self.status == "answered") != bool(self.claims)
-            or (self.status == "needs_clarification") != bool(self.questions)
-            or (self.status == "insufficient_evidence") != (self.reason is not None)
-            or (self.status == "out_of_scope") != (self.explanation is not None)
-        ):
-            raise ValueError("draft fields must match its status")
-        return self
 
 
 class GenerationError(Exception):
@@ -70,15 +50,6 @@ class GenerationLimits:
             or self.reasoning_effort not in {"none", "medium", "high"}
         ):
             raise GenerationError("invalid_generation_limits")
-
-
-@dataclass(frozen=True)
-class GenerationResult:
-    draft: AnswerDraft = field(repr=False)
-    attempts: int
-    elapsed_ms: float
-    input_tokens: int | None
-    output_tokens: int | None
 
 
 SYSTEM_PROMPT = """일반 사용자를 위한 태양광 법률정보 답변 초안을 한국어로 작성한다.
