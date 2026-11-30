@@ -40,7 +40,8 @@ def seeded(engine):
     doc = parse_law_json(raw, collected_at=datetime(2026, 11, 30, tzinfo=UTC))
     master_id = str(uuid4().int)[:15]
     with engine.begin() as connection:
-        connection.execute(text("DELETE FROM retrieval.chunks"))
+        # engine fixture requires the isolated local law_rag_test database.
+        connection.execute(text("TRUNCATE retrieval.chunks"))
         connection.execute(
             pg_insert(LawSource).values(source_id=doc.law_id).on_conflict_do_nothing()
         )
@@ -201,6 +202,119 @@ def test_embedding_job_retries_real_partial_write_without_reembedding(seeded):
             assert len(await store.get([doc.id for doc in documents])) == 3
 
     asyncio.run(scenario())
+
+
+def test_fresh_job_reuses_real_stored_chunks_without_a_model_call(seeded):
+    from law_rag_api.embedding_jobs import embed_and_store
+
+    documents, url = seeded
+
+    class NoModelCalls:
+        async def run_batch(self, *args, **kwargs):
+            raise AssertionError("stored chunks must be reused")
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            await store.put(documents, [vector(i) for i in range(len(documents))])
+            report = await embed_and_store(documents, NoModelCalls(), store)
+            assert report.stored == 3 and report.model_calls == 0
+
+    asyncio.run(scenario())
+
+
+def test_chunk_conflicts_and_deletion_never_destroy_existing_vectors(seeded, engine):
+    documents, url = seeded
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            await store.put([documents[0]], [vector()])
+            assert await store.put([documents[0]], [vector()]) == [documents[0].id]
+            changed = deepcopy(documents[0])
+            changed.page_content += " changed"
+            for candidate, embedding in [(changed, vector()), (documents[0], vector(1))]:
+                with pytest.raises(VectorStoreError, match="vector_write_failed"):
+                    await store.put([candidate], [embedding])
+            returned = await store.get([documents[0].id])
+            assert returned[0].page_content == documents[0].page_content
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        with pytest.raises(ProgrammingError, match="cannot be deleted"), connection.begin_nested():
+            connection.execute(text("DELETE FROM retrieval.chunks"))
+        assert connection.scalar(text("SELECT count(*) FROM retrieval.chunks")) == 1
+
+
+def test_new_snapshot_keeps_old_chunks_and_only_indexes_new_ids(seeded, engine):
+    from law_rag_api.embedding_jobs import embed_and_store
+    from law_rag_api.nvidia_embeddings import EmbeddingBatch
+
+    documents, url = seeded
+    version_id = documents[0].metadata["version_id"]
+    with engine.begin() as connection:
+        raw, at = connection.execute(
+            text("""
+            SELECT raw_source,collected_at FROM legal.law_snapshots WHERE snapshot_id=:id
+        """),
+            {"id": documents[0].metadata["snapshot_id"]},
+        ).one()
+        payload = json.loads(raw)
+        payload["법령"]["조문"]["조문단위"][0]["조문내용"] += "\n구조 검사에서 변경한 예시"
+        raw = json.dumps(payload, ensure_ascii=False).encode()
+        snapshot_id = connection.execute(
+            insert(LawSnapshot)
+            .values(
+                version_id=version_id,
+                raw_source=raw,
+                raw_sha256=sha256(raw).digest(),
+                source_format="JSON",
+                collected_at=at,
+            )
+            .returning(LawSnapshot.snapshot_id)
+        ).scalar_one()
+    from uuid import UUID
+
+    new_documents = chunk_law(
+        parse_law_json(raw, collected_at=at),
+        version_id=UUID(version_id),
+        snapshot_id=snapshot_id,
+        master_id=documents[0].metadata["master_id"],
+    ).documents
+
+    class Model:
+        async def run_batch(self, texts, **kwargs):
+            return EmbeddingBatch([vector() for _ in texts], 1)
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            await store.put(documents, [vector() for _ in documents])
+            result = await embed_and_store(new_documents, Model(), store)
+            assert result.stored == len(new_documents)
+            assert not {d.id for d in documents} & {d.id for d in new_documents}
+            old = await store.get([d.id for d in documents])
+            assert {d.id: d.page_content for d in old} == {d.id: d.page_content for d in documents}
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM retrieval.chunks")) == 6
+
+
+def test_concurrent_conflicting_vectors_preserve_one_complete_row(seeded, engine):
+    documents, url = seeded
+
+    async def scenario():
+        async with open_vector_store(url) as first, open_vector_store(url) as second:
+            results = await asyncio.gather(
+                first.put([documents[0]], [vector()]),
+                second.put([documents[0]], [vector(1)]),
+                return_exceptions=True,
+            )
+            assert sum(isinstance(result, VectorStoreError) for result in results) == 1
+            returned = await first.get([documents[0].id])
+            assert returned[0].page_content == documents[0].page_content
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM retrieval.chunks")) == 1
 
 
 def test_private_table_and_vector_dimension_constraints(connection):

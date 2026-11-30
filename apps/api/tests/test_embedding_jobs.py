@@ -88,6 +88,49 @@ def test_only_failed_text_is_reembedded_and_successes_are_preserved():
     asyncio.run(scenario())
 
 
+def test_new_process_without_checkpoint_reuses_stored_prefix_and_only_embeds_missing():
+    docs, first_model, store = documents(10), Embedder(), Writer()
+
+    async def scenario():
+        first = await embed_and_store(docs, first_model, store, max_calls=1)
+        assert first.stored == 8
+        new_model = Embedder()
+        restarted = await embed_and_store(docs, new_model, store)
+        assert restarted.stored == 10 and restarted.model_calls == 1
+        assert new_model.calls[0][0] == [doc.page_content for doc in docs[8:]]
+        assert len(store.rows) == 10
+
+    asyncio.run(scenario())
+
+
+def test_same_id_with_changed_input_is_rejected_before_new_model_or_storage_calls():
+    docs, model, store = documents(), Embedder(), Writer()
+
+    async def scenario():
+        await embed_and_store(docs, model, store)
+        changed = deepcopy(docs)
+        changed[1].page_content += "changed"
+        with pytest.raises(EmbeddingError, match="indexed_chunk_conflict"):
+            await embed_and_store(changed, model, store)
+        assert len(model.calls) == len(store.calls) == 1
+        assert store.rows[docs[1].id].page_content == docs[1].page_content
+
+    asyncio.run(scenario())
+
+
+def test_previous_success_missing_from_db_is_not_trusted():
+    docs, model, store = documents(), Embedder(), Writer()
+
+    async def scenario():
+        first = await embed_and_store(docs, model, store)
+        del store.rows[docs[0].id]
+        with pytest.raises(EmbeddingError, match="indexed_chunk_missing"):
+            await embed_and_store(docs, model, store, previous=first)
+        assert len(model.calls) == 1
+
+    asyncio.run(scenario())
+
+
 def test_storage_prefix_is_verified_and_retry_reuses_vectors_without_api_calls():
     docs, model, store = documents(), Embedder(), Writer(fail=True)
 
