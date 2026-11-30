@@ -457,6 +457,7 @@ erDiagram
         date promulgated_on "공포일"
         date effective_from "시행 시작일"
         date effective_until "미확인 NULL / 확인된 종료일은 포함"
+        text search_state "not_indexed 기본 / ready / unavailable"
     }
     LAW_SNAPSHOT {
         uuid snapshot_id PK
@@ -489,6 +490,64 @@ flowchart TD
 - PGVectorStore 테이블·벡터·채팅·실행 상태는 이 모델에 중복 정의하지 않는다. 법률 정본을 벡터 메타데이터만으로 보존하지 않는다.
 - autogenerate는 legal 스키마만 확인한다. 다른 스키마의 표나 벡터 라이브러리 관리 영역을 삭제 대상으로 만들지 않는다. Alembic URL은 파일에 저장하지 않고 Settings 또는 테스트 Connection으로 전달한다.
 - [test_source_schema.py](apps/api/tests/test_source_schema.py)는 localhost의 law_rag_test만 허용하며 없으면 명시적으로 skip한다. 임시 PostgreSQL 18에서 실제 제약·원문 덮어쓰기 차단·익명 접근 차단·migration 왕복·다른 스키마 표 보존·ORM 일치를 검증했다. 운영 Supabase PostgreSQL 17은 읽기 전용 메타데이터만 확인했고 migration하지 않았다.
+
+### 수집 이력과 검색 준비 상태
+
+[ingestion_models.py](apps/api/src/law_rag_api/ingestion_models.py)와 [두 번째 migration](apps/api/migrations/versions/0002_ingestion_state.py)은 실행과 대상 항목의 결과를 법령 스냅샷에 연결한다. 모델 대화·에이전트 실행 상태를 저장하는 테이블은 추가하지 않았다.
+
+```mermaid
+erDiagram
+    INGESTION_RUN ||--o{ INGESTION_ITEM : targets
+    LAW_SNAPSHOT o|--o{ INGESTION_ITEM : validated_snapshot
+    INGESTION_RUN {
+        uuid run_id PK
+        text query "지정한 목록 범위"
+        boolean history "현행 또는 연혁"
+        text status "listing / running / succeeded / partial / failed"
+        int expected_count "목록 확정 전 NULL"
+        timestamptz started_at
+        timestamptz finished_at "종료 상태 필수"
+        text error_stage
+        text error_code
+    }
+    INGESTION_ITEM {
+        uuid item_id PK
+        uuid run_id FK
+        text source_id "조회 전에도 목표 식별자 보존"
+        text master_id
+        date effective_on
+        date promulgated_on
+        text status "pending / running / succeeded / failed"
+        text attempted_format "JSON / XML / 아직 미시도 NULL"
+        text fallback_reason
+        uuid snapshot_id FK "성공 필수 / 실패는 NULL"
+        timestamptz started_at
+        timestamptz finished_at
+        text error_stage
+        text error_code
+    }
+```
+
+```mermaid
+flowchart TD
+    Record["수집 실행·항목 저장 요청 / 아직 수집 runner 연결 전"] --> Shape["대상 중복·ID·날짜·형식·상태 값 검사"]
+    Shape --> Result{"항목 상태"}
+    Result -->|pending·running| Active["종료 시각·스냅샷·오류 없음"]
+    Result -->|succeeded| Success["종료 시각·실제 스냅샷·시도 형식 필수 / 오류 없음"]
+    Result -->|failed| Failed["종료 시각·오류 단계·코드 필수 / 스냅샷 없음"]
+    Active --> Save["RLS·공개 권한 차단 아래 저장"]
+    Success --> Save
+    Failed --> Save
+    Save --> Terminal["확정된 성공·부분 실패·실패 이력 UPDATE·DELETE 거부"]
+    Save --> Search["법령 버전 search_state는 별도 / 기본 not_indexed"]
+    Search --> Future["ready 전환은 후속 색인·원자적 공개 경로에서 담당"]
+```
+
+- 실패 항목도 source_id·MST·시행일을 보존하므로 기존 성공 자료를 지우지 않고 재처리 대상을 고를 수 있다. 한 실행 안에서 같은 목표를 중복 기록하지 않는다.
+- 성공 수집은 검색 가능과 다르다. 새 버전은 not_indexed이며 현재 코드는 ready로 전환하지 않는다. 실제 색인 완료·공개 조건 검증은 RAG-52 범위다.
+- 종료된 실행·항목은 DB trigger로 이력을 변경하거나 지울 수 없다. 재시도는 이전 실패를 pending으로 되돌리지 않고 새 실행으로 연결해야 한다. 실제 재시도 연결은 RAG-44에서 구현한다.
+- 이 단계는 ORM·DB 저장 계약이다. API 조회·변환·저장·누락 집계와 상태 전이를 연결하는 수집 실행은 RAG-43에서 구현한다. 상태 문자열만으로 모든 실행 순서를 보장한다고 표시하지 않는다.
+- [test_ingestion_state.py](apps/api/tests/test_ingestion_state.py)는 실제 PostgreSQL에서 실패 원인·참조 보존, 이전 실패 덮어쓰기 차단, 원문 없는 성공 금지, 검색 상태 분리를 검증한다. [conftest.py](apps/api/tests/conftest.py)는 스키마 테스트가 운영 DB에서 실행되지 않도록 localhost 전용 DB를 검사한다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 

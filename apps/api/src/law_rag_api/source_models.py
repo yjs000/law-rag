@@ -47,6 +47,9 @@ class LawVersion(SourceBase):
             "effective_until IS NULL OR effective_until >= effective_from", name="date_range"
         ),
         CheckConstraint(
+            "search_state IN ('not_indexed', 'ready', 'unavailable')", name="search_state"
+        ),
+        CheckConstraint(
             "source_url ~ '^https://www[.]law[.]go[.]kr/' "
             "AND source_url !~* '([?&])(oc|key|token)='",
             name="public_source_url",
@@ -66,6 +69,7 @@ class LawVersion(SourceBase):
     promulgated_on: Mapped[date]
     effective_from: Mapped[date]
     effective_until: Mapped[date | None]
+    search_state: Mapped[str] = mapped_column(Text, server_default=text("'not_indexed'"))
 
 
 class LawSnapshot(SourceBase):
