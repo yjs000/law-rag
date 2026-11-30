@@ -10,6 +10,7 @@ dependencies = [
     "defusedxml>=0.7.1,<1",
     "fastapi>=0.165.0",
     "langchain-core>=1,<2",
+    "langchain-nvidia-ai-endpoints==1.5.0",
     "langchain-postgres>=0.0.19,<0.1",
     "psycopg[binary]>=3.2,<4",
     "pydantic-settings>=2.16.3",

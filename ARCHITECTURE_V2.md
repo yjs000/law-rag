@@ -808,6 +808,57 @@ flowchart TD
 - timezone 없는 cooldown을 거부하고, 더 짧은 cooldown이 기존 제한을 해제하지 못하게 한다. 40 RPM은 계정 표시값이며 서버 보장이나 실제 부하 측정값으로 취급하지 않는다. 실제 429 처리는 다음 임베딩 어댑터 연결에서 수행한다.
 - [test_provider_budget.py](apps/api/tests/test_provider_budget.py)는 실제 PostgreSQL에서 독립 worker의 동시 경쟁·대기 중 연결 해제·공유 cooldown·만료·취소·RLS를 확인한다. 잘못된 대기 인수는 DB 연결 전에 거부한다.
 
+### NVIDIA Embeddings의 실제 호출 경계
+
+[nvidia_embeddings.py](apps/api/src/law_rag_api/nvidia_embeddings.py)는 LangChain `Embeddings`
+계약으로 query·passage를 호출한다. SDK 1.5.0을 고정하고 원형 4096차원을 사용한다.
+질문 API·수집 명령·벡터 적재 실행에는 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Import["선정 모델을 SDK 공개 register_model에 고정 endpoint로 등록 / 모델 목록 HTTP 조회 없음"] --> Factory["BoundedNVIDIAEmbeddings / Settings·공유 Admission 주입"]
+    Factory --> Guard{"live·키·공식 base URL·선정 모델·유한 시간/횟수 설정"}
+    Guard -->|실패| ConfigFail["고정 embedding_not_configured 또는 invalid_embedding_limits"]
+    Guard -->|성공| SDK["NVIDIAEmbeddings / dimensions4096·truncate NONE·batch8·usage telemetry off"]
+    SDK --> Client["SDK sync·async connect/read timeout 명시 / 202 polling 간격120초 / 외부 deadline보다 큼"]
+    Client --> Input["async passage1~8개 또는 query1개 / 비어 있지 않은 원문 최대4000 code points"]
+    Input -->|실패| Invalid["고정 invalid_embedding_input / 원문 자르지 않음 / 호출 없음"]
+    Input --> Deadline["전체60초 / lock 대기·계정 대기·재시도 포함 / 기본최대2시도"]
+    Deadline --> Lock["인스턴스 lock / SDK 응답 상태 혼선 방지"]
+    Lock --> Gate["공유 provider admission / 남은 전체 예산 이내"]
+    Gate --> Attempt["시도 수 증가 / 이전 SDK 응답 초기화"]
+    Attempt --> HTTP["요청15초 이내 / SDK payload와 비동기 전송 / input_type query 또는 passage"]
+    HTTP --> Parse["JSON data·모델·개수 / index0..N-1·중복/타입 검증 / SDK 정렬"]
+    Parse --> Vector["각4096차원·유한 실수·nonzero / 결과와 실제 시도 수 반환"]
+    Parse -->|실패| BadResponse["고정 invalid_embedding_response / 재시도 없음"]
+    HTTP -->|401·403| Auth["고정 인증 실패 / 재시도 없음"]
+    HTTP -->|400·404·413·422| Reject["고정 요청 거부 / 자르기·다른 모델 전환 없음"]
+    HTTP -->|429| Cooldown["공유 Retry-After 해석 / 없으면60초 / provider gate에 절대시각 저장"]
+    HTTP -->|timeout·그 외 장애| Transient["고정 timeout 또는 unavailable"]
+    Cooldown --> Retry{"남은 횟수·전체 시간 안에 대기 가능한가"}
+    Transient --> Retry
+    Retry -->|예| Wait["대기 / 다음 시도도 계정 admission 통과"]
+    Wait --> Gate
+    Retry -->|아니요| Failed["고정 EmbeddingError / 시도 수·확인된 cooldown만 보존"]
+    Gate -->|DB 게이트 실패| AdmissionFail["고정 embedding_admission_failed / 우회 호출 없음"]
+    Deadline -->|상한 초과| TotalFail["고정 embedding_budget_exceeded"]
+    HTTP -->|202 대기| NoPoll["외부 요청 deadline에서 종료 / 숨은 polling GET 없음"]
+    NoPoll --> Transient
+    HTTP -->|취소| Cancel["CancelledError 전파 / SDK session close"]
+    Vector --> Clean["finally / SDK last_inputs·last_response 초기화 / lock 해제"]
+    BadResponse --> Clean
+    Auth --> Clean
+    Reject --> Clean
+    Failed --> Clean
+    Cancel --> Clean
+```
+
+- 동기 `embed_*`는 명시적인 `async_embedding_required`로 거부한다. 실제 비동기 경로 전체에 deadline을 적용하며 SDK 생성자의 무시되는 timeout 인수에 의존하지 않는다. 선정 모델의 등록은 인증·이용 가능성을 가장하는 조치가 아니며 실제 계정 실호출을 별도 검증했다.
+- SDK payload·전송·응답 정렬을 재사용한다. 응답 index 정보가 정렬 뒤 사라지기 전에 검증하는 얇은 어댑터이며 해당 protected hook은 고정 SDK 버전에 대한 전송 테스트로 확인한다. SDK 변경 시 같은 테스트와 소규모 실호출을 다시 확인한다.
+- 계정 슬롯은 매 시도마다 획득하고 429 cooldown은 다음 호출에도 공유한다. 서버 한도를 유발하는 부하 테스트는 하지 않는다. 202 polling은 외부 deadline 전에 실행되지 않도록 제한하여 SDK 내부에서 모델 예산 밖의 반복 요청이 시작되지 않게 한다.
+- 키·외부 예외 본문을 반환하지 않고 SDK에 남은 입력·응답 참조를 시도 종료 시 정리한다. 로컬 취소와 원격 연산 중단은 구분하며 원격 중단을 보장하지 않는다. 모델 오류를 법률 근거 부족으로 바꾸지 않는다.
+- [test_nvidia_embeddings.py](apps/api/tests/test_nvidia_embeddings.py)는 실제 SDK 전송에 합성 정상·429·인증·요청 거부·장애·202·timeout·취소를 주입한다. query/passage·원문 보존·차원·truncate·시도 상한·index 검증·세션 정리를 확인한다. 실제 NVIDIA API에서도 공개 예시8건의 passage 배치와 query1건이 각각4096차원으로 성공했다. 이는 법률 정확성 평가가 아니다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -828,8 +879,8 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
-- NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- 실제 NVIDIA 임베딩 생성과 벡터 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore 저장 계약은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
+- 벡터 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore 저장·NVIDIA 임베딩 계약은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
