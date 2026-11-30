@@ -17,6 +17,7 @@ from .execution import ExecutionReport
 from .nvidia_embeddings import EmbeddingError
 from .nvidia_generation import GenerationError
 from .provider_budget import ProviderBudgetError
+from .question_admission import QuestionAdmissionError
 from .question_service import QuestionServiceError, run_question
 from .settings import Settings
 
@@ -77,6 +78,14 @@ async def stream_question_events(
             fail("timeout")
         except (StreamProtocolError, ValidationError):
             fail("invalid_response")
+        except QuestionAdmissionError as error:
+            fail(
+                "rate_limited"
+                if error.code == "rate_limited"
+                else "corpus_not_ready"
+                if error.code == "corpus_not_ready"
+                else "upstream_unavailable"
+            )
         except QuestionServiceError as error:
             fail("ai_disabled" if str(error) == "ai_disabled" else "upstream_unavailable")
         except (EmbeddingError, GenerationError, ProviderBudgetError):
@@ -107,7 +116,7 @@ async def stream_question_events(
 
 
 def stream_router(settings: Settings) -> APIRouter:
-    router = APIRouter()
+    router = APIRouter(max_body_size=64 * 1024)
 
     async def stream_input(request: Request, body: QuestionRequest) -> QuestionRequest:
         if request.headers.get("last-event-id") is not None:

@@ -15,6 +15,7 @@ from .execution import ExecutionLimits, ExecutionReport, execute
 from .nvidia_embeddings import BoundedNVIDIAEmbeddings
 from .nvidia_generation import BoundedNVIDIAGeneration
 from .provider_budget import open_provider_budget
+from .question_admission import question_slot
 from .retrieval import retrieve_published
 from .search_policy import SearchConditions
 from .settings import Settings
@@ -39,7 +40,10 @@ async def run_question(
     database_url = settings.database_url
     if database_url is None:
         raise QuestionServiceError("question_service_not_configured")
-    async with open_provider_budget(database_url) as admission:
+    async with (
+        question_slot(database_url, request_id),
+        open_provider_budget(database_url) as admission,
+    ):
         embedder = BoundedNVIDIAEmbeddings(settings, admission, max_attempts=1)
         generator = BoundedNVIDIAGeneration(settings, admission)
 

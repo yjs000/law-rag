@@ -1348,7 +1348,9 @@ flowchart TD
 flowchart TD
     Input["run_question / UUID·QuestionRequest·Settings / 선택 현재 시각·실행 한도·취소·이벤트 callback"] --> Enabled{"AI_MODE live / DATABASE_URL 설정"}
     Enabled -->|아니요| Disabled["QuestionServiceError ai_disabled 또는 not_configured / 외부 어댑터·DB 생성 전 거부"]
-    Enabled -->|예| Budget["open_provider_budget / 공유40RPM 엔진 context"]
+    Enabled -->|예| Admission["question_slot / 전체 질문 시작 간격3초·동시2개 / 승인 전 모델 없음"]
+    Admission -->|거부| Limited["QuestionAdmissionError / rate_limited 또는 admission_unavailable"]
+    Admission -->|승인| Budget["open_provider_budget / 공유40RPM 엔진 context"]
     Budget --> Models["BoundedNVIDIAEmbeddings max_attempts1 / BoundedNVIDIAGeneration / 고정 모델·설정 확인"]
     Models --> Execute["execute / 전체 deadline·슬롯2 / LangGraph / 확정 날짜 또는 현재 UTC→KST 기준일"]
     Execute --> Search["search closure / retrieve_published 남은 시간과20초 중 작은 값 / pack_evidence"]
@@ -1356,7 +1358,7 @@ flowchart TD
     Generate --> Verify["validate closure / verify_citations / 보관 원문·출처·위치 검사"]
     Verify --> Gate["decide_answer / 코드 정책 / 검증된 최종 결과 또는 거부"]
     Gate --> Events["execute의 Progress metadata만 / Completed·Failed·Cancelled terminal 한 번 / 초안 stream 없음"]
-    Events --> Close["provider budget engine finally dispose / ExecutionReport / caller 취소는 전파"]
+    Events --> Close["provider budget engine dispose / 질문 lease 해제·엔진 dispose / ExecutionReport / caller 취소는 전파"]
     Models -->|초기 설정 실패| CloseError["예외 전파 / context의 엔진 정리 / 공개 실패 변환은 전송 계층 책임"]
 ```
 
@@ -1367,6 +1369,37 @@ flowchart TD
 초안·생성 측정값·검증 결정과 오류 타입의 정본은 SDK와 독립된
 [answering.py](apps/api/src/law_rag_api/answering.py)다. 생성·그래프 어댑터가 이 타입을
 사용하며 법률 정책이 모델/그래프/DB SDK의 클래스를 소유하거나 import할 필요가 없다.
+
+### 질문 요청 크기·빈도·동시 실행 보호
+
+[question_admission.py](apps/api/src/law_rag_api/question_admission.py)와
+[0008 migration](apps/api/migrations/versions/0008_question_admission.py)이 같은 DB를 사용하는
+모든 worker의 질문 시작과 실행 수를 제한한다. 현재 내부 개발·평가용 전체 요청에 공유하는
+전역 제한이며 사용자별 공정성을 보장하거나 IP를 수집하는 기능은 아니다.
+
+```mermaid
+flowchart TD
+    Body["POST questions 또는 questions/stream / FastAPI router max_body_size 64KiB"] --> Size{"헤더와 실제 읽은 byte 상한 / JSON·필드 검증"}
+    Size -->|초과| Oversize["HTTP413 / 외부 호출 없음 / 입력을 자르지 않음"]
+    Size -->|유효| Mode{"AI_MODE live / DB 설정"}
+    Mode -->|아니요| Disabled["고정 실패 / admission DB·모델 생성 없음"]
+    Mode -->|예| Open["admission engine / 승인 대기 최대5초"]
+    Open --> Lock["짧은 TX / singleton 행 잠금 / DB clock / 만료 lease 삭제"]
+    Lock --> Check{"동일 UUID 없음 / 동시2개 미만 / 이전 시작 후3초"}
+    Check -->|아니요| Reject["즉시 rate_limited / 대기열 없음 / 모델0회 / JSON429 Retry-After 또는 SSE Failed"]
+    Check -->|예| Lease["UUID lease150초 / 다음 시작3초 뒤 / commit·DB 연결 반환"]
+    Lock -->|DB 오류·5초 초과| Unavailable["admission_unavailable 또는 schema 미준비 corpus_not_ready / 모델 없음"]
+    Lease --> Work["외부 어댑터와 실행 / outer125초 / graph 최대120초 / 모델별 공유40RPM 별도"]
+    Work -->|성공·실패·취소| Release["finally 자신의 lease만 DELETE / 정리 최대5초 / 엔진 dispose"]
+    Release -->|DB 해제 실패| TTL["원래 결과 보존 / 150초 만료 후 다음 승인에서 회수"]
+```
+
+- 질문 본문64KiB와 `QuestionRequest.question` 최대4000 code points는 별도 제한이다. FastAPI 네이티브 byte 제한은 Content-Length가 없어도 본문 조각을 합산한다. 선언한 길이 초과에서는 프레임워크의 고정413 본문이 반환될 수도 있으며 비밀값·입력은 반사하지 않는다. CORS는 호출 제한이 아니다.
+- 시작 간격3초(전체20회/분 상당)와 동시2개는 모델의40RPM과 다른 제어다. 질문당 최대2모델 호출이며 실제 임베딩·생성·배치·재시도는 기존 provider_budget 계정 게이트를 따로 공유한다. 모델 호출 없는 날짜 확인도 질문 시작 예산을 소비한다. 취소·실패 후 시작 간격을 환불하지 않는다.
+- 모델·사용자 대기 중 DB 연결/트랜잭션을 점유하지 않는다. lease에는 서버가 만든 UUID와 만료 시각만 저장한다. 정상·실패·취소 때 해제하고 worker 강제 종료 때는 만료로 회수한다. 150초 lease보다 실행의125초 외부 상한을 짧게 둔다. 네트워크/제공자의 원격 연산 중단 보장은 아니다.
+- GET 출처·health·ready는 모델 실행 슬롯을 소비하지 않는다. 이 게이트는 질문 실행을 보호하며 모든 HTTP 경로의 DDoS 차단기는 아니다. 운영 migration을 자동 실행하지 않으며 미적용 DB는 fail closed다.
+- 기존 플랫폼 기능을 먼저 확인했다. [Vercel WAF 공식 문서](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)는 Hobby에 규칙1개·IP/JA4 집계·fixed window를 제공한다. 이 기능은 계정 전체 모델 예산과 worker 간 실행 lease를 대신하지 않아 기존 PostgreSQL을 사용한다. 유료 서비스·Redis·큐·새 WAF 운영 규칙은 추가하지 않았다. 본문 제한은 [FastAPI 공식 기능](https://fastapi.tiangolo.com/advanced/request-body-limits/)을 재사용한다.
+- [test_question_admission.py](apps/api/tests/test_question_admission.py)는 독립 엔진 경쟁·동시2개·다른 UUID 해제 금지·중복·만료·실패/취소 정리·모델 대기 중 연결0개·익명 DB 접근 거부·길이 없는 분할 본문413·JSON/SSE 거절 상태를 검증한다.
 
 ### 질문·최종 결과 HTTP
 
@@ -1529,9 +1562,9 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 익명 호출의 요청 크기·빈도·동시 실행 보호와 웹 질문 UI. 선정 Ultra·임베딩·공유 호출 게이트·run_question·HTTP/SSE·연결 종료 정리는 연결했다.
+- 웹 질문 UI. 선정 Ultra·임베딩·공유 호출 게이트·run_question·HTTP/SSE·연결 종료 정리·익명 질문의 본문/빈도/동시 실행 보호는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
-- 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
+- 제공자 한도의 설정화·오류별 재시도 안내 확장. 현재 제공자 게이트는 확인된40RPM을 보수적으로 공유하며 자동 모델/유료 fallback은 없다.
 
 이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.

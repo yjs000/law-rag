@@ -135,3 +135,19 @@ def test_disabled_preview_or_production_never_opens_provider_or_db(monkeypatch):
         )
         with pytest.raises(QuestionServiceError, match="^ai_disabled$"):
             asyncio.run(run_question(uuid4(), QuestionRequest(question="질문"), config))
+
+
+def test_repeated_service_request_is_rejected_before_more_models(corpus, collect, monkeypatch):
+    from law_rag_api.question_admission import QuestionAdmissionError
+
+    prepare(corpus, collect())
+    calls = install_models(monkeypatch)
+
+    async def scenario():
+        await run_question(uuid4(), QuestionRequest(question="태양광 정의"), settings(), now=NOW)
+        assert calls == ["embed", "generate"]
+        with pytest.raises(QuestionAdmissionError, match="rate_limited"):
+            await run_question(uuid4(), QuestionRequest(question="다른 질문"), settings(), now=NOW)
+        assert calls == ["embed", "generate"]
+
+    asyncio.run(scenario())
