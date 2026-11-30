@@ -65,6 +65,7 @@ def test_invalid_identifiers_and_ignored_historical_dates_do_not_call_network(op
         (HTTPError("private-value", 404, "private-value", {}, None), "invalid_identifier"),
         (HTTPError("private-value", 302, "private-value", {}, None), "unavailable"),
         (HTTPError("private-value", 503, "private-value", {}, None), "unavailable"),
+        (HTTPError("private-value", 429, "private-value", {}, None), "rate_limited"),
         (TimeoutError("private-value"), "timeout"),
         (URLError(TimeoutError("private-value")), "timeout"),
         (URLError("private-value"), "unavailable"),

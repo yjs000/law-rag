@@ -20,6 +20,7 @@ LawErrorCode = Literal[
     "invalid_response",
     "response_too_large",
     "domain_validation_failed",
+    "rate_limited",
 ]
 
 
@@ -147,6 +148,8 @@ class LawAPI:
                 raise LawAPIError("authentication_failed") from None
             if status == 404:
                 raise LawAPIError("invalid_identifier") from None
+            if status == 429:
+                raise LawAPIError("rate_limited") from None
             raise LawAPIError("unavailable") from None
         except (TimeoutError, URLError) as error:
             timeout = isinstance(error, TimeoutError) or (

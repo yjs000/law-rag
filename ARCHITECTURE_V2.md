@@ -326,6 +326,7 @@ flowchart TD
     Current --> Request
     Request --> HTTP{"HTTP·연결 결과"}
     HTTP -->|401·403| Auth["authentication_failed"]
+    HTTP -->|429| Rate["rate_limited"]
     HTTP -->|404| Missing["invalid_identifier"]
     HTTP -->|지연| Timeout["timeout"]
     HTTP -->|리다이렉트·기타 HTTP·연결 실패| Fail["unavailable"]
@@ -404,6 +405,36 @@ flowchart TD
 - XML 단건 파서는 법령 root만 허용한다. defusedxml은 외부 XML의 DTD·엔티티 확장을 차단하기 위한 의존성이다. [Python XML 보안](https://docs.python.org/3/library/xml.html#xml-vulnerabilities), [defusedxml](https://github.com/tiran/defusedxml)을 근거로 선택했다.
 - LawLoadError의 stage·code·fallback_reason은 고정된 내부 사유이며 인증값·원문을 포함하지 않는다. 실제 DB 수집 상태 기록은 RAG-43 범위다. 실패 시 HTML·PDF·다른 출처로 자동 우회하지 않는다.
 - 실제 공식 JSON/XML 전체 응답에서 ID·버전·시행일 일치와 XML 원문 보존을 확인했다. [test_law_loading.py](apps/api/tests/test_law_loading.py)는 실제 발췌·형식별 계층·두 형식 실패·다른 법령 혼입·인증 비우회·DTD 차단을 검증한다.
+
+### 공식 법령 목록 순회
+
+[law_listing.py](apps/api/src/law_rag_api/law_listing.py)는 LawSearch 메타데이터와 법령 참조를 검증하고, 완전한 목록을 얻었을 때만 tuple을 반환한다. 부분 수집을 성공 목록으로 전달하지 않는다.
+
+```mermaid
+flowchart TD
+    Start["collect_law_list / page_size 기본100·최대100 / max_pages 기본20·최대100"] --> Budget["호출 시작 간 최소 간격 기본1초 / clock·pause 주입"]
+    Budget --> Fetch["JSON search / 현행 또는 연혁 / 페이지 1부터"]
+    Fetch -->|전송·429·파싱 실패| Error["LawListingError / 고정 code·실패 page / 재시도 없음"]
+    Fetch --> Parse["LawSearch resultCode 00 / 숫자 page·totalCnt / ID·MST·제목·두 날짜 검증"]
+    Parse --> First{"첫 페이지인가"}
+    First -->|예| Total["totalCnt 고정 / 예산보다 많으면 즉시 실패"]
+    First -->|아니요| Check
+    Total --> Check["요청 페이지 일치 / totalCnt 불변 / 남은 예상 행 수와 실제 행 수 일치"]
+    Check -->|실패| Error
+    Check --> Versions["MST·시행일 중복 없는지 확인 / 같은 법령의 다른 연혁은 허용"]
+    Versions -->|중복| Error
+    Versions -->|통과| Add["검증된 참조 누적"]
+    Add --> Complete{"누적 수가 전체 수와 같은가"}
+    Complete -->|예·정상 빈 목록 포함| Return["완전한 목록 반환"]
+    Complete -->|아니요| More{"페이지 예산 남음"}
+    More -->|예| Budget
+    More -->|아니요| Error
+```
+
+- 호출 간격은 애플리케이션의 보수적인 상한이며 제공자의 실제 계정별 한도를 확인했다는 뜻이 아니다. 429는 rate_limited로 즉시 중단한다. 무제한 재시도·부분 성공·중복 제거로 누락 숨김을 하지 않는다.
+- 목록의 단일 object와 여러 행 list, totalCnt=0일 때 law 필드 생략을 공식 응답 표현으로 처리한다. 공포일·시행일을 구분하고 잘못된 날짜를 추정하지 않는다.
+- 페이지 수 상한은 호출 수를 제한하며 전체 작업을 강제로 끊는 wall-clock 취소 장치는 아니다. 요청별 소켓 timeout·크기 상한은 LawAPI가 담당한다. 실패 지점부터 재시작·DB 상태·누적 예산은 후속 수집 이슈에서 연결한다.
+- [test_law_listing.py](apps/api/tests/test_law_listing.py)는 여러 페이지·정상 빈 결과·중복·행 누락·전체 수 변경·잘못된 페이지·중간 지연/429·예산과 호출 간격을 검증한다. 실제 공식 목록도 page_size=1로 순회해 완료를 확인했다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
