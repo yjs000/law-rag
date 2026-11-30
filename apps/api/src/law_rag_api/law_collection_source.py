@@ -23,7 +23,9 @@ class OfficialLawSource:
                 max_pages=scope.max_pages,
             )
         except LawListingError as error:
-            raise CollectionFailure("listing", error.code) from None
+            raise CollectionFailure(
+                "listing", error.code, retry_not_before=error.retry_not_before
+            ) from None
 
     def load(self, reference: LawListEntry, collected_at: datetime) -> LoadedLaw:
         try:
@@ -39,4 +41,5 @@ class OfficialLawSource:
                 error.code,
                 attempted_format=("XML" if error.stage.startswith("xml") else "JSON"),
                 fallback_reason=error.fallback_reason,
+                retry_not_before=error.retry_not_before,
             ) from None

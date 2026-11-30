@@ -5,7 +5,8 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -27,9 +28,26 @@ LawErrorCode = Literal[
 
 
 class LawAPIError(Exception):
-    def __init__(self, code: LawErrorCode) -> None:
+    def __init__(self, code: LawErrorCode, *, retry_not_before: datetime | None = None) -> None:
         self.code = code
+        self.retry_not_before = retry_not_before
         super().__init__(code)
+
+
+def retry_after_time(value: str | None, now: datetime) -> datetime | None:
+    if value is None:
+        return None
+    value = value.strip()
+    if re.fullmatch(r"[0-9]+", value):
+        try:
+            return now + timedelta(seconds=int(value))
+        except (ValueError, OverflowError):
+            return datetime.max.replace(tzinfo=UTC)
+    try:
+        result = parsedate_to_datetime(value)
+        return max(now, result.astimezone(UTC)) if result.tzinfo else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -157,14 +175,20 @@ class LawAPI:
                 content = response.read(self.MAX_BYTES + 1)
         except HTTPError as error:
             status = error.code
+            now = datetime.now(UTC)
+            retry_time = (
+                retry_after_time(error.headers.get("Retry-After"), now) if error.headers else None
+            )
             error.close()
             if status in {401, 403}:
                 raise LawAPIError("authentication_failed") from None
             if status == 404:
                 raise LawAPIError("invalid_identifier") from None
             if status == 429:
-                raise LawAPIError("rate_limited") from None
-            raise LawAPIError("unavailable") from None
+                raise LawAPIError(
+                    "rate_limited", retry_not_before=retry_time or now + timedelta(seconds=60)
+                ) from None
+            raise LawAPIError("unavailable", retry_not_before=retry_time) from None
         except (TimeoutError, URLError) as error:
             timeout = isinstance(error, TimeoutError) or (
                 isinstance(error, URLError) and isinstance(error.reason, TimeoutError)

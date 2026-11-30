@@ -501,6 +501,10 @@ erDiagram
     LAW_SNAPSHOT o|--o{ INGESTION_ITEM : validated_snapshot
     INGESTION_RUN {
         uuid run_id PK
+        uuid retry_of_run_id FK "부모당 자식 하나 / 초기 실행 NULL"
+        int retry_depth "초기0 / 재시도1~3"
+        timestamptz expires_at "진행 중 작업 회수 기준 / 미확인 NULL"
+        timestamptz retry_not_before "공급자 대기 시점"
         text query "지정한 목록 범위"
         boolean history "현행 또는 연혁"
         text status "listing / running / succeeded / partial / failed"
@@ -520,6 +524,7 @@ erDiagram
         text status "pending / running / succeeded / failed"
         text attempted_format "JSON / XML / 아직 미시도 NULL"
         text fallback_reason
+        timestamptz retry_not_before "공급자 대기 시점"
         uuid snapshot_id FK "성공 필수 / 실패는 NULL"
         timestamptz started_at
         timestamptz finished_at
@@ -545,7 +550,7 @@ flowchart TD
 
 - 실패 항목도 source_id·MST·시행일을 보존하므로 기존 성공 자료를 지우지 않고 재처리 대상을 고를 수 있다. 한 실행 안에서 같은 목표를 중복 기록하지 않는다.
 - 성공 수집은 검색 가능과 다르다. 새 버전은 not_indexed이며 현재 코드는 ready로 전환하지 않는다. 실제 색인 완료·공개 조건 검증은 RAG-52 범위다.
-- 종료된 실행·항목은 DB trigger로 이력을 변경하거나 지울 수 없다. 재시도는 이전 실패를 pending으로 되돌리지 않고 새 실행으로 연결해야 한다. 실제 재시도 연결은 RAG-44에서 구현한다.
+- 종료된 실행·항목은 DB trigger로 이력을 변경하거나 지울 수 없다. 재시도는 아래 경로에서 이전 실패를 pending으로 되돌리지 않고 새 실행으로 연결한다.
 - 이 단계는 ORM·DB 저장 계약이다. API 조회·변환·저장·누락 집계와 상태 전이를 연결하는 수집 실행은 RAG-43에서 구현한다. 상태 문자열만으로 모든 실행 순서를 보장한다고 표시하지 않는다.
 - [test_ingestion_state.py](apps/api/tests/test_ingestion_state.py)는 실제 PostgreSQL에서 실패 원인·참조 보존, 이전 실패 덮어쓰기 차단, 원문 없는 성공 금지, 검색 상태 분리를 검증한다. [conftest.py](apps/api/tests/conftest.py)는 스키마 테스트가 운영 DB에서 실행되지 않도록 localhost 전용 DB를 검사한다.
 
@@ -603,9 +608,59 @@ flowchart TD
 
 - 기본 실행 상한은 목록 20페이지·페이지당 100행, 항목 100개, 검증 원문 누적 64MiB, 새 항목 시작 검사 300초다. 인자는 각각 제한 범위에서 검증한다. 시간 검사는 작업 사이에 수행하며 이미 진행 중인 목록/HTTP 요청을 강제로 중단하는 hard deadline은 아니다. API는 별도 소켓 timeout·요청 크기·직렬 최소 간격 1초를 적용한다.
 - 예산을 넘은 목표도 failed로 남기며 원문을 자르거나 일부만 성공 자료로 저장하지 않는다. 빈 목록은 확정된 0개 성공과 목록 실패로 전체 수를 모르는 상태를 구분한다.
-- RecordError·알 수 없는 오류·Ctrl+C는 원문 없이 실행 UUID와 고정 코드를 반환한다. 중단된 실행은 미완료 이력을 유지하며, 명시적 재개·실패 재시도는 후속 RAG-44 범위다. 스케줄러·큐·별도 worker 서비스는 없다.
+- RecordError·알 수 없는 오류·Ctrl+C는 원문 없이 실행 UUID와 고정 코드를 반환한다. 중단된 실행은 미완료 이력을 유지하며, 명시적 재개·실패 재시도는 아래 제한된 재시도 경로에서 처리한다. 스케줄러·큐·별도 worker 서비스는 없다.
 - [ingestion_records.py](apps/api/src/law_rag_api/ingestion_records.py)는 네트워크 요청 동안 DB 연결을 잡지 않는다. 원문·비밀값·외부 예외를 출력하지 않으며 저장 오류는 고정 코드로 변환한다.
 - 단위·CLI·실제 DB 테스트는 [test_ingestion.py](apps/api/tests/test_ingestion.py), [test_ingest_cli.py](apps/api/tests/test_ingest_cli.py), [test_ingestion_records.py](apps/api/tests/test_ingestion_records.py)에 있다. 별도의 로컬 law_rag_dev에서 공식 법령 3개 전부 조회·검증·저장 성공을 확인했다. 테스트 예시 DB와 개발 코퍼스 DB는 분리했으며 운영 DB에는 아직 적용하지 않았다.
+
+### 실패 항목 재시도·중단 복구
+
+[ingestion_retry.py](apps/api/src/law_rag_api/ingestion_retry.py)와 [세 번째 migration](apps/api/migrations/versions/0003_bounded_retry.py)은 새 실행을 이전 실행에 연결한다. 초기 실행을 포함해 최대 4번(재시도 3번)이며, 부모당 자식 하나의 DB 고유 제약으로 중복 명령·동시 요청을 막는다.
+
+```mermaid
+flowchart TD
+    CLI["명시적 retry-run UUID / 현재 명령의 예산 적용"] --> Lock["부모 run 행 잠금"]
+    Lock --> Exists{"자식 실행이 이미 있는가"}
+    Exists -->|예| Replay["기존 자식 UUID·상태·건수 반환 / API 호출 없음"]
+    Exists -->|아니요| Active{"부모가 진행 중인가"}
+    Active -->|예| Deadline{"expires_at이 확인되었고 지났는가"}
+    Deadline -->|미확인·아직 진행 중| Refuse["고정 사유로 거부 / 기존 실행 유지"]
+    Deadline -->|만료| Recover["남은 항목 failed / 이미 성공한 항목 유지 / 부모 집계 종료"]
+    Active -->|아니요| Parent
+    Recover --> Parent{"부모 상태·실제 건수 검증"}
+    Parent -->|이미 성공| Original["기존 성공 결과 반환 / 새 수집 없음"]
+    Parent -->|실패·부분 실패| Depth["retry_depth 3 미만 / 기존 이력 변경 없음"]
+    Depth --> Wait["2·4·8초 지수 대기와 공급자 retry_not_before 중 더 긴 값"]
+    Wait --> Bounds{"대기 30초 이내 / 남은 실행 예산 존재"}
+    Bounds -->|아니요| Refuse
+    Bounds -->|예| Create["부모 원래 query·history 유지 / 자식 실행과 목표 기록 commit"]
+    Create --> Targets{"이전 목록이 확정되었는가"}
+    Targets -->|예| Failed["실패 목표의 ID·MST·날짜만 복사 / 재목록 조회 없음"]
+    Targets -->|아니요| Discover["목표 미확정 표시 / 아직 요청하지 않음"]
+    Failed --> Pause["트랜잭션 없이 제한된 대기"]
+    Discover --> Pause
+    Pause --> Execute["동일 execute_collection / 필요 시 원래 목록 조회 / 항목 저장·집계"]
+```
+
+```mermaid
+flowchart TD
+    HTTP["공식 API HTTP 실패"] --> Header["Retry-After를 초 수 또는 HTTP-date로 해석 / UTC 시점"]
+    Header --> Kind{"429인가"}
+    Kind -->|예·유효 헤더 없음| Default["보수적으로 60초 후 / 헤더 원문 미저장"]
+    Kind -->|아니요 또는 유효 헤더| Provided["확인된 시점을 보존 / 값이 지나치게 크면 재시도 불가 시점으로 유지"]
+    Default --> Persist["오류 stage·code·retry_not_before를 실행/항목에 저장"]
+    Provided --> Persist
+    Persist --> Retry["수동 재시도 시 조기 호출 방지 / 30초 넘게 기다려야 하면 새 실행 생성 안 함"]
+    Cancel["Ctrl+C·예상 밖 오류"] --> Close["가능하면 남은 항목과 실행을 실패로 확정 / UUID·고정 코드 반환"]
+    Crash["프로세스 종료·DB 장애로 정리 불가"] --> Expire["진행 기한은 max_seconds + 요청 정리 여유60초"]
+    Expire --> Recover["기한 이후 명시적 재시도에서 회수 / 늦은 이전 worker 저장 거부"]
+```
+
+- 원래 실행의 성공·실패는 수정하지 않는다. 재시도 성공은 새 실행의 결과이며 원래 실패 이력도 조회할 수 있다. 성공 자료를 지우거나 전체 코퍼스를 초기화하지 않는다.
+- 같은 부모를 다시 지정하면 이미 생성한 자식 결과를 반환한다. 자식도 실패했다면 그 자식 UUID를 지정해 다음 재시도를 요청한다. 아직 실행 중인 결과를 완료로 표시하지 않는다.
+- 목록 실패로 목표가 미확정이면 원래 query·history로 목록을 다시 조회한다. 확정된 실패 항목은 원래 MST·시행일을 유지한다. 저장된 참조에 제목이 없으면 미확인(None)으로 두며 법령명을 지어내지 않는다.
+- 이전 버전의 진행 기한이 NULL이면 임의로 만료 판정하지 않는다. 현재 생성한 실행은 기한을 기록한다. 단일 요청을 강제로 끊는 장치는 아니며 만료 후 상태를 확인하고 이전 실행의 늦은 commit을 막는 회수 기준이다.
+- 대기와 재호출 중 DB 트랜잭션을 유지하지 않는다. 원문 hash·버전 고유 제약·append-only 저장을 재사용하며 벡터 적재 단계 멱등성은 RAG-51 범위다.
+- Retry-After 해석은 [RFC 9110 10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after)을 따른다. [test_ingestion_retry.py](apps/api/tests/test_ingestion_retry.py)는 실제 DB에서 실패만 재처리·계보·동시 중복·횟수·대기·시간·중단 복구·늦은 저장 거부를 검증한다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
@@ -628,7 +683,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- 청크 정규화·pgvector 벡터 적재·검색·활성 버전 공개·실패 재시도와 코퍼스 갱신. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- 청크 정규화·pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import MagicMock
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from pydantic import SecretStr
 
-from law_rag_api.law_api import LawAPI, LawAPIError, NoRedirect
+from law_rag_api.law_api import LawAPI, LawAPIError, NoRedirect, retry_after_time
 
 
 @pytest.fixture
@@ -140,3 +140,22 @@ def test_http_200_service_error_is_not_a_document(opener, message, code) -> None
     with pytest.raises(LawAPIError) as error:
         LawAPI(SecretStr("private-value"), opener=opener).search("태양광")
     assert error.value.code == code
+
+
+def test_retry_after_accepts_seconds_and_http_date_without_shortening_delay() -> None:
+    now = datetime(2026, 11, 30, tzinfo=UTC)
+    assert retry_after_time("120", now) == now + timedelta(seconds=120)
+    assert retry_after_time("Mon, 30 Nov 2026 01:00:00 GMT", now) == now + timedelta(hours=1)
+    assert retry_after_time("invalid-private-value", now) is None
+    assert retry_after_time("9" * 2000, now) == datetime.max.replace(tzinfo=UTC)
+
+
+def test_http_429_keeps_retry_after_time(opener) -> None:
+    opener.open.side_effect = HTTPError(
+        "private-value", 429, "private-value", {"Retry-After": "120"}, None
+    )
+    now = datetime.now(UTC)
+    with pytest.raises(LawAPIError) as error:
+        LawAPI(SecretStr("private-value"), opener=opener).search("태양광")
+    assert error.value.retry_not_before >= now + timedelta(seconds=120)
+    assert "private-value" not in str(error.value)

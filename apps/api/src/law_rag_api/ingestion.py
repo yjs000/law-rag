@@ -62,8 +62,10 @@ class CollectionFailure(Exception):
         *,
         attempted_format: str | None = None,
         fallback_reason: str | None = None,
+        retry_not_before: datetime | None = None,
     ) -> None:
         self.stage, self.code = stage, code
+        self.retry_not_before = retry_not_before
         self.attempted_format, self.fallback_reason = attempted_format, fallback_reason
         super().__init__(f"{stage}:{code}")
 
@@ -99,6 +101,8 @@ class CollectionRecords(Protocol):
 
     def finish(self, run_id: UUID, now: datetime) -> RunReport: ...
 
+    def interrupt(self, run_id: UUID, code: str, now: datetime) -> None: ...
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -114,12 +118,29 @@ def run_collection(
 ) -> RunReport:
     started = clock()
     run_id = records.start(scope, now())
+    return execute_collection(
+        scope, source, records, run_id, None, now=now, clock=clock, started=started
+    )
+
+
+def execute_collection(
+    scope: CollectionScope,
+    source: CollectionSource,
+    records: CollectionRecords,
+    run_id: UUID,
+    items: tuple[WorkItem, ...] | None,
+    *,
+    now: Callable[[], datetime],
+    clock: Callable[[], float],
+    started: float,
+) -> RunReport:
     try:
-        try:
-            entries = source.discover(scope)
-        except CollectionFailure as error:
-            return records.fail_listing(run_id, error, now())
-        items = records.targets(run_id, entries)
+        if items is None:
+            try:
+                entries = source.discover(scope)
+            except CollectionFailure as error:
+                return records.fail_listing(run_id, error, now())
+            items = records.targets(run_id, entries)
         attempted = 0
         source_bytes = 0
         for item in items:
@@ -172,7 +193,14 @@ def run_collection(
     except RecordError as error:
         raise CollectionInterrupted(run_id, str(error)) from None
     except KeyboardInterrupt:
-        # Leave an unfinished ledger for a later explicit recovery.
+        try:
+            records.interrupt(run_id, "cancelled", now())
+        except RecordError:
+            pass
         raise CollectionInterrupted(run_id, "cancelled") from None
     except Exception:
+        try:
+            records.interrupt(run_id, "internal_error", now())
+        except RecordError:
+            pass
         raise CollectionInterrupted(run_id, "internal_error") from None

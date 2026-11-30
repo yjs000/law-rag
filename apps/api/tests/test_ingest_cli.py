@@ -48,3 +48,20 @@ def test_partial_collection_has_failure_exit_code_and_disposes_engine(monkeypatc
     assert ingest.main() == 1
     assert '"status": "partial"' in capsys.readouterr().out
     engine.dispose.assert_called_once()
+
+
+def test_retry_cli_uses_explicit_parent_identifier(monkeypatch, capsys) -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url=SecretStr("postgresql://user:private-value@localhost/law_rag_test"),
+        law_api_oc=SecretStr("private-value"),
+    )
+    engine, parent = MagicMock(), uuid4()
+    retried = MagicMock(return_value=RunReport(parent, "succeeded", 1, 1, 0))
+    monkeypatch.setattr(ingest, "Settings", lambda: settings)
+    monkeypatch.setattr(ingest, "create_database_engine", lambda url: engine)
+    monkeypatch.setattr(ingest, "retry_collection", retried)
+    monkeypatch.setattr("sys.argv", ["ingest", "--retry-run", str(parent)])
+    assert ingest.main() == 0
+    assert retried.call_args.args[0] == parent
+    assert "private-value" not in capsys.readouterr().out

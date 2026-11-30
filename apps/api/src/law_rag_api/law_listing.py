@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 
 from .law_api import LawAPI, LawAPIError
 from .law_documents import LawListEntry, LawParseError, law_date, object_rows, required_text
@@ -20,9 +20,10 @@ class LawListPage:
 
 
 class LawListingError(Exception):
-    def __init__(self, code: str, page: int) -> None:
+    def __init__(self, code: str, page: int, *, retry_not_before: datetime | None = None) -> None:
         self.code = code
         self.page = page
+        self.retry_not_before = retry_not_before
         super().__init__(f"{code}:page_{page}")
 
 
@@ -100,7 +101,9 @@ def collect_law_list(
             payload = client.search(query, page=number, display=page_size, history=history)
             page = parse_list_page(payload.content)
         except LawAPIError as error:
-            raise LawListingError(error.code, number) from None
+            raise LawListingError(
+                error.code, number, retry_not_before=error.retry_not_before
+            ) from None
         except LawParseError as error:
             raise LawListingError(str(error), number) from None
         if page.number != number:

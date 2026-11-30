@@ -12,6 +12,13 @@ from .source_models import SourceBase
 class IngestionRun(SourceBase):
     __tablename__ = "ingestion_runs"
     __table_args__ = (
+        UniqueConstraint("retry_of_run_id", name="uq_ingestion_retry_parent"),
+        CheckConstraint(
+            "retry_depth BETWEEN 0 AND 3 AND "
+            "((retry_of_run_id IS NULL AND retry_depth = 0) OR "
+            "(retry_of_run_id IS NOT NULL AND retry_depth > 0 AND retry_of_run_id <> run_id))",
+            name="retry_chain",
+        ),
         CheckConstraint(
             "char_length(query) BETWEEN 1 AND 200 AND btrim(query) <> ''", name="query"
         ),
@@ -36,6 +43,12 @@ class IngestionRun(SourceBase):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_stage: Mapped[str | None] = mapped_column(Text)
     error_code: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_depth: Mapped[int] = mapped_column(server_default=text("0"))
+    retry_of_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("legal.ingestion_runs.run_id", ondelete="RESTRICT")
+    )
 
 
 class IngestionItem(SourceBase):
@@ -82,3 +95,4 @@ class IngestionItem(SourceBase):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_stage: Mapped[str | None] = mapped_column(Text)
     error_code: Mapped[str | None] = mapped_column(Text)
+    retry_not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

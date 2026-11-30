@@ -2,16 +2,19 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from hashlib import sha256
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, func, insert, select, update
+from sqlalchemy import Connection, Engine, Row, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from .ingestion import CollectionFailure, CollectionScope, RecordError, RunReport, WorkItem
 from .ingestion_models import IngestionItem, IngestionRun
+from .ingestion_retry import RetryPlan
 from .law_documents import LawListEntry, LoadedLaw
 from .source_models import LawSnapshot, LawSource, LawVersion
 
@@ -36,6 +39,7 @@ class PostgreSQLCollectionRecords:
                     query=scope.query,
                     history=scope.history,
                     started_at=now,
+                    expires_at=now + timedelta(seconds=scope.max_seconds + 60),
                 )
                 .returning(IngestionRun.run_id)
             ).scalar_one()
@@ -195,6 +199,7 @@ class PostgreSQLCollectionRecords:
                     finished_at=now,
                     error_stage=error.stage,
                     error_code=error.code,
+                    retry_not_before=error.retry_not_before,
                     attempted_format=error.attempted_format,
                     fallback_reason=error.fallback_reason,
                 )
@@ -211,12 +216,58 @@ class PostgreSQLCollectionRecords:
                     IngestionRun.status == "listing",
                 )
                 .values(
-                    status="failed", finished_at=now, error_stage=error.stage, error_code=error.code
+                    status="failed",
+                    finished_at=now,
+                    error_stage=error.stage,
+                    error_code=error.code,
+                    retry_not_before=error.retry_not_before,
                 )
             )
             if result.rowcount != 1:
                 raise RecordError("run_state_conflict")
             return RunReport(run_id=run_id, status="failed", total=None, succeeded=0, failed=0)
+
+    def _report(self, connection: Connection, run: Row[Any]) -> RunReport:
+        counts = dict(
+            connection.execute(
+                select(IngestionItem.status, func.count())
+                .where(
+                    IngestionItem.run_id == run.run_id,
+                )
+                .group_by(IngestionItem.status)
+            ).all()
+        )
+        return RunReport(
+            run.run_id,
+            run.status,
+            run.expected_count,
+            counts.get("succeeded", 0),
+            counts.get("failed", 0),
+        )
+
+    def _complete(
+        self, connection: Connection, run: Row[Any], now: datetime, error_code: str | None = None
+    ) -> RunReport:
+        report = self._report(connection, run)
+        if report.succeeded + report.failed != run.expected_count:
+            raise RecordError("unfinished_items")
+        status = (
+            "succeeded" if report.failed == 0 else "failed" if report.succeeded == 0 else "partial"
+        )
+        if run.status == "running":
+            connection.execute(
+                update(IngestionRun)
+                .where(IngestionRun.run_id == run.run_id)
+                .values(
+                    status=status,
+                    finished_at=now,
+                    error_stage="runner" if error_code else None,
+                    error_code=error_code,
+                )
+            )
+        elif run.status != status:
+            raise RecordError("run_state_conflict")
+        return replace(report, status=status)
 
     def finish(self, run_id: UUID, now: datetime) -> RunReport:
         with self.transaction() as connection:
@@ -227,34 +278,141 @@ class PostgreSQLCollectionRecords:
                 )
                 .with_for_update()
             ).one()
-            counts = dict(
-                connection.execute(
-                    select(
-                        IngestionItem.status,
-                        func.count(),
-                    )
-                    .where(IngestionItem.run_id == run_id)
-                    .group_by(IngestionItem.status)
-                ).all()
-            )
-            succeeded, failed = counts.get("succeeded", 0), counts.get("failed", 0)
-            if succeeded + failed != run.expected_count:
-                raise RecordError("unfinished_items")
-            status = "succeeded" if failed == 0 else "failed" if succeeded == 0 else "partial"
-            if run.status == "running":
-                connection.execute(
-                    update(IngestionRun)
-                    .where(
-                        IngestionRun.run_id == run_id,
-                    )
-                    .values(status=status, finished_at=now)
+            return self._complete(connection, run, now)
+
+    def _interrupt(self, connection: Connection, run: Row[Any], code: str, now: datetime) -> None:
+        if run.status not in {"listing", "running"}:
+            return
+        if run.status == "listing":
+            connection.execute(
+                update(IngestionRun)
+                .where(IngestionRun.run_id == run.run_id)
+                .values(
+                    status="failed",
+                    finished_at=now,
+                    error_stage="runner",
+                    error_code=code,
                 )
-            elif run.status != status:
-                raise RecordError("run_state_conflict")
-            return RunReport(
-                run_id=run_id,
-                status=status,
-                total=run.expected_count,
-                succeeded=succeeded,
-                failed=failed,
             )
+            return
+        connection.execute(
+            update(IngestionItem)
+            .where(
+                IngestionItem.run_id == run.run_id,
+                IngestionItem.status.in_(["pending", "running"]),
+            )
+            .values(status="failed", finished_at=now, error_stage="runner", error_code=code)
+        )
+        self._complete(connection, run, now, error_code=code)
+
+    def interrupt(self, run_id: UUID, code: str, now: datetime) -> None:
+        with self.transaction() as connection:
+            run = connection.execute(
+                select(IngestionRun)
+                .where(
+                    IngestionRun.run_id == run_id,
+                )
+                .with_for_update()
+            ).one()
+            self._interrupt(connection, run, code, now)
+
+    def prepare_retry(
+        self, parent_id: UUID, limits: CollectionScope, now: datetime
+    ) -> RetryPlan | RunReport:
+        with self.transaction() as connection:
+            parent = connection.execute(
+                select(IngestionRun)
+                .where(
+                    IngestionRun.run_id == parent_id,
+                )
+                .with_for_update()
+            ).one_or_none()
+            if parent is None:
+                raise RecordError("unknown_run")
+            child = connection.execute(
+                select(IngestionRun).where(
+                    IngestionRun.retry_of_run_id == parent_id,
+                )
+            ).one_or_none()
+            if child is not None:
+                return self._report(connection, child)
+            if parent.status in {"listing", "running"}:
+                if parent.expires_at is None:
+                    raise RecordError("run_deadline_unknown")
+                if parent.expires_at > now:
+                    raise RecordError("run_still_active")
+                self._interrupt(connection, parent, "deadline_exceeded", now)
+                parent = connection.execute(
+                    select(IngestionRun).where(
+                        IngestionRun.run_id == parent_id,
+                    )
+                ).one()
+            if parent.status == "succeeded":
+                return self._report(connection, parent)
+            if parent.retry_depth >= 3:
+                raise RecordError("retry_limit_exceeded")
+            parent_report = self._report(connection, parent)
+            if (
+                parent.expected_count is not None
+                and parent_report.succeeded + parent_report.failed != parent.expected_count
+            ):
+                raise RecordError("inconsistent_parent")
+            scope = replace(limits, query=parent.query, history=parent.history)
+            failed = connection.execute(
+                select(IngestionItem).where(
+                    IngestionItem.run_id == parent_id,
+                    IngestionItem.status == "failed",
+                )
+            ).all()
+            retry_times = [row.retry_not_before for row in failed if row.retry_not_before]
+            if parent.retry_not_before:
+                retry_times.append(parent.retry_not_before)
+            delay = max(
+                float(2 ** (parent.retry_depth + 1)),
+                max(((stamp - now).total_seconds() for stamp in retry_times), default=0),
+            )
+            if delay > 30:
+                raise RecordError("retry_not_due")
+            if delay >= scope.max_seconds:
+                raise RecordError("retry_time_budget_too_small")
+            needs_listing = parent.expected_count is None
+            if not needs_listing and not failed:
+                raise RecordError("no_failed_targets")
+            run_id = connection.execute(
+                insert(IngestionRun)
+                .values(
+                    query=scope.query,
+                    history=scope.history,
+                    started_at=now,
+                    expires_at=now + timedelta(seconds=scope.max_seconds + 60),
+                    retry_depth=parent.retry_depth + 1,
+                    retry_of_run_id=parent_id,
+                    status="listing" if needs_listing else "running",
+                    expected_count=None if needs_listing else len(failed),
+                )
+                .returning(IngestionRun.run_id)
+            ).scalar_one()
+            if needs_listing:
+                return RetryPlan(run_id, scope, None, delay)
+            items = []
+            for previous in failed:
+                item_id = connection.execute(
+                    insert(IngestionItem)
+                    .values(
+                        run_id=run_id,
+                        source_id=previous.source_id,
+                        master_id=previous.master_id,
+                        effective_on=previous.effective_on,
+                        promulgated_on=previous.promulgated_on,
+                    )
+                    .returning(IngestionItem.item_id)
+                ).scalar_one()
+                reference = LawListEntry(
+                    previous.source_id,
+                    previous.master_id,
+                    None,
+                    previous.effective_on,
+                    previous.promulgated_on,
+                )
+                items.append(WorkItem(item_id, reference))
+            return RetryPlan(run_id, scope, tuple(items), delay)
