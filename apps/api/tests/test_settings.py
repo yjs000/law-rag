@@ -49,6 +49,7 @@ def test_multiple_explicit_origins() -> None:
         ("ai_mode", "live"),
         ("database_url", "private-test-value"),
         ("nvidia_api_key", "private-test-value"),
+        ("law_api_oc", "private-test-value"),
         ("supabase_secret_key", "private-test-value"),
     ],
 )

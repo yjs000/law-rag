@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     supabase_secret_key: SecretStr | None = None
     database_url: SecretStr | None = None
     nvidia_api_key: SecretStr | None = None
+    law_api_oc: SecretStr | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_embedding_model: str = "nvidia/nemotron-3.5-embed-8b"
     nvidia_generation_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
@@ -54,6 +55,7 @@ class Settings(BaseSettings):
         if self.vercel_env == "preview" and (
             self.ai_mode == "live"
             or self.nvidia_api_key
+            or self.law_api_oc
             or self.database_url
             or self.supabase_secret_key
         ):
