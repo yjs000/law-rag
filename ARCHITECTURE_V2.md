@@ -1,7 +1,7 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `53067ce`.
+확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `da09cef`.
 
 실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
@@ -662,6 +662,37 @@ flowchart TD
 - 대기와 재호출 중 DB 트랜잭션을 유지하지 않는다. 원문 hash·버전 고유 제약·append-only 저장을 재사용하며 벡터 적재 단계 멱등성은 RAG-51 범위다.
 - Retry-After 해석은 [RFC 9110 10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#name-retry-after)을 따른다. [test_ingestion_retry.py](apps/api/tests/test_ingestion_retry.py)는 실제 DB에서 실패만 재처리·계보·동시 중복·횟수·대기·시간·중단 복구·늦은 저장 거부를 검증한다.
 
+### 원문 위치를 보존하는 법률 단위 정규화
+
+[law_normalization.py](apps/api/src/law_rag_api/law_normalization.py)의 `normalize_law`는
+검증한 `LawDocument`를 입력받는 순수 함수다. 수집 명령·HTTP·벡터 적재에는 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Input["LawDocument / 보관 원문 bytes / JSON 또는 XML"] --> Decode["JSON field tree 또는 안전한 decode_law_xml / 원문 재해석"]
+    Decode --> Identity{"법령 ID·버전키·시행일이 입력과 일치"}
+    Identity -->|아니요| Fail["고정 LawParseError / 부분 결과 반환 없음 / 원문 미노출"]
+    Identity -->|예| Main["조문단위 순서 유지 / singleton·list 구분한 field path"]
+    Main --> Walk["조·항·호·목 재귀 / 번호·가지번호·제목 계층 보존"]
+    Walk --> Text["각 내용 문자열·배열의 정확한 Unicode 유지 / 필드 사이에만 줄바꿈 삽입"]
+    Text --> Span["단위 내 start·end / 원문 field path / 법률 계층 기록"]
+    Span --> Supplement["부칙단위별 중첩 문자열 배열 / 빈 단위도 보존 / 공포일과 시행일 분리"]
+    Supplement --> Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
+    Exclude --> Result["NormalizedLaw / 원문 SHA256 / TextUnit·TextSpan / 미처리 절 목록"]
+    Decode -->|형식·안전성 실패| Fail
+    Walk -->|지원하지 않는 계층| Fail
+    Text -->|문자열 아님·중첩32 초과| Fail
+    Supplement -->|본문 없음·잘못된 날짜| Fail
+    Result --> Locate["source_text / 같은 보관 원문의 field path 재해석"]
+    Locate --> Quote["해당 문자열 복원 / 단위 span과 정확히 대조"]
+    Locate -->|없는 경로·문자열 아님| Fail
+```
+
+- 위치는 전송 JSON의 byte offset이나 XML의 byte offset이 아니다. 원본을 안전하게 디코딩한 필드 트리의 경로와 Unicode code point 구간이며 end는 제외한다. XML entity는 디코딩된 값으로 대조한다. 원본 bytes·형식·SHA256은 별도로 유지한다.
+- 텍스트를 trim·정규식 치환·Unicode 재조합하지 않는다. 긴 조문도 자르지 않는다. 원문 필드 사이에 삽입한 줄바꿈은 인용 가능한 원문 span으로 취급하지 않는다. 동일 문자열이 반복돼도 문자열 검색 대신 정확한 필드 경로로 구분한다.
+- 부칙의 공포일을 시행일로 간주하지 않는다. 조문 시행일이 없으면 미확인으로 유지한다. 부칙의 적용 판단과 별표·첨부 해석은 이 함수의 결과만으로 확정하지 않는다.
+- 별표·첨부·개정문·이유와 새 최상위 절은 스냅샷에 그대로 보존하고 `unprocessed`에 위치·이유를 남긴다. 지원하지 않는 자료를 검색 가능한 근거라고 표시하지 않는다. `test_law_normalization.py`는 JSON/XML 역추적, 계층·가지번호, 중복 문장, 한글·emoji·공백, 긴 조문, 부칙·빈 단위, 미처리 표시와 실패 경계를 검증한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -683,7 +714,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- 청크 정규화·pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- LangChain 청크 생성·pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화는 순수 함수로 구현됐으며 수집 명령과 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
