@@ -22,6 +22,7 @@ flowchart LR
     ReadyResponse --> Query
     Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
     View --> User
+    AnswerUI["AnswerView / 현재 App은 answer null / 계약 예시는 tests만"] --> View
     Style["index.css / 공통 색·간격·서체·버튼·입력·44px 조작 / 480px 재배치·긴 문자열 줄바꿈"] --> View
     Skip["첫 Tab 본문 이동 링크 / main focus / native focus-visible"] --> View
     APIClient["HTTP 클라이언트 / 웹 질문 UI는 아직 미연결"] --> Post["POST /questions / 입력·서버 UUID"]
@@ -215,6 +216,33 @@ stateDiagram-v2
 - DB 사용 불가 응답은 query 오류가 아니라 성공 결과 `false`다. 화면은 API만 연결되었다고 표시한다.
 - 진행 중과 주소 미설정 상태에서 버튼을 비활성화하며, 종료 뒤 수동 재확인이 가능하다.
 - 상태 문구는 live region으로 알리고 버튼의 키보드 초점을 표시한다. 현재 화면에는 질문 입력·대화·사용자 취소 버튼이 없다.
+
+### 최종 답변 계약과 화면
+
+[answers.ts](apps/web/src/api/answers.ts)의 Zod schema가 응답을 검증하고 TypeScript 타입을 추론한다.
+[AnswerView.tsx](apps/web/src/components/AnswerView.tsx)는 이 타입의 최종 답변 또는 null을 표시한다.
+현재 App은 null을 전달하며 실제 질문/SSE 연결은 후속 작업이다. [검사용 HTML](apps/web/tests/screen/fixtures/answer.html)은 Vite 개발 서버의 테스트 진입점으로만 열고 production build에 포함하지 않는다.
+
+```mermaid
+flowchart TD
+    Fixture["테스트 전용 합성 Answer / 실제 결과가 아니라는 문구 / 운영 빌드 미포함"] --> Parse["parseAnswer unknown / Zod safeParse / strictObject / schema→TS 타입 추론"]
+    Parse --> Shape{"4개 status·필드·개수·문자 제한·UUID·명시 YYYY-MM-DD 유효"}
+    Shape -->|불일치| Reject["고정 ApiError invalid_response / raw Zod 오류·입력 비공개"]
+    Shape -->|answered| Citation{"공식 공개 URL·query 허용 / quote code points와 위치 / 날짜 범위 / unique evidence·cited IDs 전체 일치"}
+    Citation -->|불일치| Reject
+    Citation -->|통과| View["AnswerView / useId heading / KST 오늘과 같으면 현재 기준·아니면 적용 기준일"]
+    Shape -->|나머지 status| View
+    App["현재 실제 App / answer null"] --> Empty["질문 후 결과가 표시된다는 빈 상태 / 가짜 답변 없음"]
+    View --> Answered["answered / 주장 우선·plain text / 중복 인용 ID 표시 제거 / 공식 출처 새 탭 rel noopener noreferrer / 적용 한계"]
+    View --> Clarify["needs_clarification / 필요한 추가 사실·시점 질문 목록"]
+    View --> Abstain["insufficient_evidence / not_found·conflicting_sources·unsupported_date 별도 설명 / 날짜 대체 안 함"]
+    View --> Outside["out_of_scope / 지원 범위 밖 설명을 plain text로 표시"]
+```
+
+- Python과 같은 Unicode code points로 길이·인용 구간을 검사하며 원문·사용자 문구를 trim/자르지 않는다. 출처의 인증 query·임의 호스트·미해결/중복 evidence·기준일 밖 버전을 거부한다. 이 클라이언트 검증은 구조 검사이며 원문 대조·법률 의미 정확성 검증을 대신하지 않는다.
+- 모델 문구는 React 텍스트로만 렌더링한다. HTML/Markdown 실행·새 모델 호출·예시 응답의 운영 전환은 없다. 설치 목적·기준일 질문과 답변 유보를 성공 법률 결론처럼 표시하지 않는다. 링크는 공식 문서만 열고 새 탭임을 알린다.
+- [Zod 공식 문서](https://zod.dev/basics)의 schema/type 추론을 사용해 런타임 검사와 타입을 따로 복제하지 않는다. 스타일은 기존 CSS 변수·서체·focus·44px 링크 규칙을 재사용하며 긴 문장은 줄바꿈한다.
+- [계약 검사](apps/web/tests/answers.test.ts)는 Unicode·출처·인용·날짜·누락/중복·알 수 없는 필드의 거부를 확인한다. [실제 화면 검사](apps/web/tests/screen/answers.spec.ts)는 빈 상태·모든 결과 상태·과거 기준일·모델 텍스트 비실행·공식 링크·모바일·키보드를 확인한다. 이 예시들을 법률 정답 평가셋으로 쓰지 않는다.
 
 ## 4. FastAPI 경계와 DB 검사
 
@@ -1617,7 +1645,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 웹 질문 UI. 선정 Ultra·임베딩·공유 호출 게이트·run_question·HTTP/SSE·연결 종료 정리·익명 질문의 본문/빈도/동시 실행 보호는 연결했다.
+- 웹 질문 입력·실제 API/SSE 연결. 답변 상태별 표시 컴포넌트와 클라이언트 계약 검증은 구현해 화면 예시로 검사했고, App의 실제 답변은 아직 null이다. 서버 검색/생성/공개/취소/요청 보호는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.
