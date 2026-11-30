@@ -22,6 +22,8 @@ flowchart LR
     ReadyResponse --> Query
     Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
     View --> User
+    Style["index.css / 공통 색·간격·서체·버튼·입력·44px 조작 / 480px 재배치·긴 문자열 줄바꿈"] --> View
+    Skip["첫 Tab 본문 이동 링크 / main focus / native focus-visible"] --> View
     APIClient["HTTP 클라이언트 / 웹 질문 UI는 아직 미연결"] --> Post["POST /questions / 입력·서버 UUID"]
     Post --> Mode{"AI_MODE live"}
     Mode -->|아니요| Disabled["503 ai_disabled / 외부 연결 없음"]
