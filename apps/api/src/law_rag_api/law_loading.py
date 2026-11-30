@@ -1,7 +1,7 @@
 """JSON-first loading; retry the same reference as XML only for domain schema failure."""
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any, Literal
 from xml.etree.ElementTree import Element, ParseError
@@ -10,7 +10,7 @@ from defusedxml import ElementTree  # type: ignore[import-untyped]
 from defusedxml.common import DefusedXmlException  # type: ignore[import-untyped]
 
 from .law_api import LawAPI, LawAPIError
-from .law_documents import LawDocument, LawParseError, parse_law_json
+from .law_documents import LawDocument, LawParseError, LoadedLaw, parse_law_json
 
 
 def xml_value(element: Element, depth: int = 0) -> Any:
@@ -58,12 +58,6 @@ def parse_law_xml(content: bytes, *, collected_at: datetime) -> LawDocument:
         collected_at=collected_at,
     )
     return replace(document, raw_source=content, source_format="XML")
-
-
-@dataclass(frozen=True)
-class LoadedLaw:
-    document: LawDocument
-    fallback_reason: str | None
 
 
 class LawLoadError(Exception):

@@ -110,4 +110,16 @@ uv run --directory apps/api alembic upgrade head --sql
 DB URL·비밀번호는 명령 인자나 저장소에 쓰지 않고 API 환경 파일·프로세스 환경으로 전달한다.
 
 PostgreSQL 통합 검사는 별도 `TEST_DATABASE_URL` 환경변수가 있을 때 실행한다. 이 값은 TLS 연결 가능한 localhost의 `law_rag_test` DB여야 하며 운영 URL은 거부한다.
-미설정 시 해당 테스트는 skip되고 나머지 API 검사는 실행된다. 법령 원문·버전·스냅샷은 private `legal` 스키마에 저장하며 브라우저 공개 키로 읽을 수 없다.
+이 테스트 DB의 legal 스키마는 모듈별로 초기화하므로 개발 코퍼스와 분리한다. 미설정 시 해당 테스트는 skip되고 나머지 API 검사는 실행된다. 법령 원문·버전·스냅샷은 private `legal` 스키마에 저장하며 브라우저 공개 키로 읽을 수 없다.
+
+## 공식 법령 수동 수집
+
+`DATABASE_URL` 대상 DB에 migration을 적용하고 `LAW_API_OC`를 설정한 뒤 범위를 지정한다. 앱 시작·배포에서는 실행되지 않는다.
+
+```bash
+uv run --directory apps/api python -m law_rag_api.ingest --query "신에너지 및 재생에너지" --max-items 3 --max-pages 2
+```
+
+원격 DB 또는 Production 수집은 대상 확인 후 `--allow-remote`를 명시한다. `--history`는 연혁 목록을 사용하며 본문은 목록의 MST·시행일로 고정한다.
+기본 예산은 항목 100개·목록 20페이지·검증 원문 64MiB·다음 항목 시작 검사 300초다. 시간 검사는 진행 중인 요청을 강제로 끊지 않는다.
+표준 출력에는 실행 ID·상태·건수만 나온다. 부분 실패도 종료 코드 1이며, 실패 이력과 기존 원문은 보존된다. 새 원문이 수집되었다고 검색·답변 기능이 활성화되지는 않는다.

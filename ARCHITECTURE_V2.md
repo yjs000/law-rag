@@ -549,6 +549,64 @@ flowchart TD
 - 이 단계는 ORM·DB 저장 계약이다. API 조회·변환·저장·누락 집계와 상태 전이를 연결하는 수집 실행은 RAG-43에서 구현한다. 상태 문자열만으로 모든 실행 순서를 보장한다고 표시하지 않는다.
 - [test_ingestion_state.py](apps/api/tests/test_ingestion_state.py)는 실제 PostgreSQL에서 실패 원인·참조 보존, 이전 실패 덮어쓰기 차단, 원문 없는 성공 금지, 검색 상태 분리를 검증한다. [conftest.py](apps/api/tests/conftest.py)는 스키마 테스트가 운영 DB에서 실행되지 않도록 localhost 전용 DB를 검사한다.
 
+### 범위 지정 수동 수집 실행
+
+[ingest.py](apps/api/src/law_rag_api/ingest.py)의 명시적 CLI가 Settings·LawAPI·PostgreSQLCollectionRecords를 구성한다. [ingestion.py](apps/api/src/law_rag_api/ingestion.py)의 실행 코어는 HTTP·SQLAlchemy를 import하지 않고 작은 Protocol과 주입한 시계를 사용한다. [law_collection_source.py](apps/api/src/law_rag_api/law_collection_source.py)가 공식 API와 변환기를 연결한다.
+
+```mermaid
+flowchart TD
+    CLI["python -m law_rag_api.ingest / query 필수"] --> Config["범위·예산·DATABASE_URL·LAW_API_OC 검증"]
+    Config --> Remote{"원격 DB 또는 production인가"}
+    Remote -->|예| Allow{"allow-remote 명시"}
+    Allow -->|없음| Stop["고정 설정 오류 / DB 생성 전 종료"]
+    Allow -->|있음| Start
+    Remote -->|아니요| Start["run 생성 commit / status listing"]
+    Start --> Discover["DB 트랜잭션 없이 공식 목록 완전성 검증"]
+    Discover -->|실패| ListFail["run failed / total 미확인 NULL / 고정 사유 보존"]
+    Discover -->|성공| Targets["모든 목표 ID·MST·날짜 저장 / expected_count·running commit"]
+    Targets --> Loop{"다음 항목"}
+    Loop --> Budget{"항목 수·다음 시작 시간·누적 검증 원문 예산"}
+    Budget -->|소진| Unattempted["해당 목표 failed / budget 사유 / 누락 숨기지 않음"]
+    Budget -->|가능| Claim["pending에서 running 조건부 갱신 commit"]
+    Claim -->|이미 처리 중·종료| Loop
+    Claim -->|획득| Load["트랜잭션 없이 MST·시행일 고정 JSON/XML 조회·검증"]
+    Load -->|실패| ItemFail["별도 짧은 트랜잭션 / failed·형식·폴백·오류 보존"]
+    Load -->|성공| Bytes{"누적 검증 원문 기본64MiB 이내"}
+    Bytes -->|아니요| ItemFail
+    Bytes -->|예| Save["검증 원문 저장과 항목 성공을 같은 트랜잭션에서 수행"]
+    Save -->|저장 실패| ItemFail
+    Save -->|성공| Loop
+    ItemFail --> Loop
+    Unattempted --> Loop
+    Loop -->|전부 처리| Finish["실제 항목 수·성공/실패 수가 expected_count와 일치하는지 검증"]
+    Finish --> Report["succeeded / partial / failed 집계 commit / UUID·건수만 출력"]
+    Report --> Exit["전체 성공만 exit0 / 부분·전체 실패 exit1"]
+    ListFail --> Exit
+```
+
+```mermaid
+flowchart TD
+    Save["PostgreSQLCollectionRecords.succeed"] --> Reference["목표와 본문의 법령 ID·공포일·시행일 일치"]
+    Reference --> Lock["item 행 잠금 / running·목표 참조 일치 확인"]
+    Lock --> Source["법령 ID 삽입 / 이미 있으면 유지"]
+    Source --> Version["ID·MST·시행일 버전 삽입 또는 기존 버전 조회"]
+    Version --> Compare["기존 법령키·제목·공포일이 다르면 실패 / 덮어쓰지 않음"]
+    Compare --> Snapshot["원본 SHA256 계산 / 형식·내용이 같으면 기존 snapshot ID 재사용"]
+    Snapshot --> Item["동일 트랜잭션에서 succeeded·snapshot ID·형식·폴백·완료 시각 저장"]
+    Item --> Commit["commit / 새 버전은 not_indexed"]
+    Reference -->|불일치| Fail["고정 RecordError / 기존 자료 보존"]
+    Lock -->|상태 충돌| Fail
+    Compare -->|불일치| Rollback["전체 rollback / 새 버전·스냅샷·성공 표시가 따로 남지 않음"]
+    Snapshot -->|DB 실패| Rollback
+    Item -->|DB 실패| Rollback
+```
+
+- 기본 실행 상한은 목록 20페이지·페이지당 100행, 항목 100개, 검증 원문 누적 64MiB, 새 항목 시작 검사 300초다. 인자는 각각 제한 범위에서 검증한다. 시간 검사는 작업 사이에 수행하며 이미 진행 중인 목록/HTTP 요청을 강제로 중단하는 hard deadline은 아니다. API는 별도 소켓 timeout·요청 크기·직렬 최소 간격 1초를 적용한다.
+- 예산을 넘은 목표도 failed로 남기며 원문을 자르거나 일부만 성공 자료로 저장하지 않는다. 빈 목록은 확정된 0개 성공과 목록 실패로 전체 수를 모르는 상태를 구분한다.
+- RecordError·알 수 없는 오류·Ctrl+C는 원문 없이 실행 UUID와 고정 코드를 반환한다. 중단된 실행은 미완료 이력을 유지하며, 명시적 재개·실패 재시도는 후속 RAG-44 범위다. 스케줄러·큐·별도 worker 서비스는 없다.
+- [ingestion_records.py](apps/api/src/law_rag_api/ingestion_records.py)는 네트워크 요청 동안 DB 연결을 잡지 않는다. 원문·비밀값·외부 예외를 출력하지 않으며 저장 오류는 고정 코드로 변환한다.
+- 단위·CLI·실제 DB 테스트는 [test_ingestion.py](apps/api/tests/test_ingestion.py), [test_ingest_cli.py](apps/api/tests/test_ingest_cli.py), [test_ingestion_records.py](apps/api/tests/test_ingestion_records.py)에 있다. 별도의 로컬 law_rag_dev에서 공식 법령 3개 전부 조회·검증·저장 성공을 확인했다. 테스트 예시 DB와 개발 코퍼스 DB는 분리했으며 운영 DB에는 아직 적용하지 않았다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -570,7 +628,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- 공식 법률 API 수집, 원문·청크·버전 저장, pgvector 벡터 적재·검색과 코퍼스 갱신.
+- 청크 정규화·pgvector 벡터 적재·검색·활성 버전 공개·실패 재시도와 코퍼스 갱신. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 

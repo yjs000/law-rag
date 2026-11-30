@@ -2,6 +2,8 @@
 
 import json
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -52,11 +54,19 @@ class LawAPI:
         *,
         timeout_seconds: float = 15,
         opener: OpenerDirector | None = None,
+        min_interval_seconds: float = 1,
+        clock: Callable[[], float] = time.monotonic,
+        pause: Callable[[float], None] = time.sleep,
     ) -> None:
         if not oc.get_secret_value().strip():
             raise LawAPIError("authentication_failed")
         if not 0 < timeout_seconds <= 30:
             raise ValueError("timeout must be between zero and thirty seconds")
+        if not 0 < min_interval_seconds <= 60:
+            raise ValueError("invalid request interval")
+        self._clock, self._pause = clock, pause
+        self._interval = min_interval_seconds
+        self._next_request = clock()
         self._oc = oc
         self._timeout = timeout_seconds
         self._opener = opener if opener is not None else build_opener(NoRedirect())
@@ -138,6 +148,10 @@ class LawAPI:
         request = Request(
             url, headers={"Accept": "application/json" if output == "JSON" else "application/xml"}
         )
+        remaining = self._next_request - self._clock()
+        if remaining > 0:
+            self._pause(remaining)
+        self._next_request = self._clock() + self._interval
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
                 content = response.read(self.MAX_BYTES + 1)
