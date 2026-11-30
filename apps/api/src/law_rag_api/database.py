@@ -1,0 +1,34 @@
+from pydantic import SecretStr
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.pool import NullPool
+
+
+def check_database(database_url: SecretStr | None) -> bool:
+    if database_url is None:
+        return False
+
+    engine: Engine | None = None
+    try:
+        url = make_url(database_url.get_secret_value())
+        if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
+            return False
+        sslmode = url.query.get("sslmode", "require")
+        if sslmode not in {"require", "verify-ca", "verify-full"}:
+            sslmode = "require"
+        url = url.set(drivername="postgresql+psycopg").update_query_dict({"sslmode": sslmode})
+        engine = create_engine(
+            url,
+            connect_args={"connect_timeout": 5, "prepare_threshold": None},
+            poolclass=NullPool,
+            hide_parameters=True,
+        )
+        with engine.connect().execution_options(postgresql_readonly=True) as connection:
+            return bool(connection.scalar(text("SELECT 1")) == 1)
+    except (SQLAlchemyError, ValueError):
+        # Never expose connection strings or provider error text in logs/responses.
+        return False
+    finally:
+        if engine is not None:
+            engine.dispose()

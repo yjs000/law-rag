@@ -1,17 +1,25 @@
 {
-  "name": "law-rag",
+  "name": "law-rag-web",
   "private": true,
-  "packageManager": "pnpm@11.13.1",
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=24 <27",
+    "npm": ">=11"
+  },
   "scripts": {
-    "build": "pnpm run build:web",
-    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
-    "test": "pnpm run test:web",
-    "typecheck": "pnpm --filter @law-rag/web typecheck",
-    "dev:api": "powershell -ExecutionPolicy Bypass -Command \"Set-Location apps/api; & ..\\..\\scripts\\run_python.ps1 -m uvicorn app.main:app --host 127.0.0.1 --port 8000\"",
-    "dev:web": "pnpm --filter @law-rag/web dev",
-    "build:web": "pnpm --filter @law-rag/web build",
-    "test:web": "pnpm --filter @law-rag/web test",
-    "lint:web": "pnpm --filter @law-rag/web lint",
-    "verify": "powershell -ExecutionPolicy Bypass -File scripts/verify.ps1"
+    "dev:web": "npm run dev --workspace @law-rag/web",
+    "dev:api": "uv run --directory apps/api uvicorn law_rag_api.main:app --reload --no-access-log",
+    "build": "npm run build --workspace @law-rag/web",
+    "check:web": "npm run check --workspace @law-rag/web",
+    "check:api": "uv run --directory apps/api ruff check . && uv run --directory apps/api ruff format --check . && uv run --directory apps/api mypy src && uv run --directory apps/api pytest",
+    "check": "npm run check:web && npm run check:api",
+    "format": "prettier --write package.json README.md apps/web && uv run --directory apps/api ruff format .",
+    "format:check": "prettier --check package.json README.md apps/web"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.1"
   }
 }
