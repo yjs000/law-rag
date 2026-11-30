@@ -899,6 +899,38 @@ flowchart TD
 - [test_embedding_jobs.py](apps/api/tests/test_embedding_jobs.py)는 배치·성공 재사용·실패만 재임베딩·DB 실패 vector 재사용·미확인 prefix 거부·누적 시도·cooldown·호출/시간 예산·원문/모델 변경·취소를 검증한다. 실제 PostgreSQL에서 부분 저장 후 재임베딩 없이 남은 vector를 저장하는 통합 검사도 수행한다.
 - 실제 수집 원문의 청크3건을 NVIDIA로 임베딩해 로컬 pgvector에 저장하고 query 임베딩→정확 검색→원문·인용 메타데이터 재조회를 확인했다. 같은 보고서 재실행의 추가 모델 호출은0회였다. 운영 DB 적용·검색 공개나 법률 답변 정확성 평가로 표시하지 않는다.
 
+### 재시작 시 저장 결과 재사용과 청크 충돌 방지
+
+같은 `embed_and_store`는 이전 메모리 보고서가 없어도 입력 ID를 먼저 재조회한다.
+[0006 migration](apps/api/migrations/versions/0006_immutable_chunks.py)의 트리거가
+SDK upsert를 통한 기존 청크 변경·삭제를 막는다.
+
+```mermaid
+flowchart TD
+    Job["새 적재 실행 / 같은 또는 새 스냅샷의 Documents"] --> Compare["내용·metadata fingerprint / 모델 규격 분리 / 이전 보고서 선택"]
+    Compare --> Scan["모델 호출 전에 전체 입력 ID를 최대100개씩 재조회 / 전체 시간 예산 적용"]
+    Scan --> Found{"DB에 같은 ID가 있는가"}
+    Found -->|예| Match{"모델 규격·내용·모든 source metadata 일치"}
+    Match -->|예| Reuse["stored로 재사용 / vector·오류 해제 / 모델 호출 없음"]
+    Match -->|아니요| Conflict["고정 indexed_chunk_conflict / 어떤 새 모델 호출·저장도 시작하지 않음"]
+    Found -->|아니요| Prior{"이전 보고서는 stored인가"}
+    Prior -->|예| Missing["고정 indexed_chunk_missing / 메모리 성공만 신뢰하지 않음"]
+    Prior -->|아니요| Pending["빠진 항목만 기존 제한 배치로 임베딩·저장"]
+    Scan -->|DB 실패·시간 초과| Stop["고정 조회 오류 또는 embedding_job_timeout / 우회 없음"]
+    Pending --> Insert["동일 ID insert 또는 SDK conflict update"]
+    Insert --> Trigger{"동일 ID 기존 행과 완전히 같은가"}
+    Trigger -->|같음| Noop["중복 update 건너뜀 / 기존 행 유지"]
+    Trigger -->|다름| Guard["DB immutable chunk conflict / 기존 행 보존"]
+    Delete["SDK 밖의 실수로 DELETE 요청"] --> Refuse["DB trigger 거부 / 기존 행 유지"]
+    New["원문·snapshot·버전·청크 설정 변경"] --> NewIDs["다른 청크 ID / 기존 행을 지우지 않고 별도 저장"]
+```
+
+- 동일 JSON metadata의 key 순서는 fingerprint에 영향을 주지 않는다. 저장소에서 추가하는 고정 `embedding_spec`은 별도로 검증해 원본 Document와 재조회 Document를 같은 규격으로 비교한다. 원문 내용이나 나머지 metadata가 다르면 같은 ID를 재사용하지 않는다.
+- 이미 저장된 청크는 프로세스를 다시 시작해도 재사용한다. 아직 저장하지 못한 vector와 실패 시도 수는 이전 메모리 보고서가 있을 때만 이어받는다. 새 명시적 실행에는 새 호출/시간 예산이 적용되며, 이를 영속 실행 이력이나 모든 실패 상태의 재시작 복구로 표시하지 않는다.
+- 트리거는 기존 내용·metadata·vector의 변경과 행 DELETE를 거부한다. 같은 행의 upsert는 no-op이다. 테스트 초기화의 TRUNCATE·migration 같은 관리자 DDL까지 막는 권한 체계로 해석하지 않는다. 운영 데이터를 초기화하는 코드나 명령은 추가하지 않았다.
+- 동시 insert가 경쟁해도 한 ID에 한 행만 남고 다른 vector가 덮어쓰지 못한다. 모델 호출 전 조회와 insert 사이의 동시 중복 추론까지 이 단계에서 제거하지는 않는다. 계정 게이트는 공유하고 실행 소유권·완전성·공개 전환은 RAG-52에서 묶는다.
+- 실제 PostgreSQL에서 새 실행의 추가 모델 호출0회, 부분 저장 뒤 빠진 청크만 재처리, 새 snapshot의 별도 ID, 기존 원문·vector 보존, 동시 충돌·DELETE 거부를 검증한다. 검색 공개 상태는 변경하지 않는다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |

@@ -55,9 +55,12 @@ class EmbeddingReport:
 
 
 def _fingerprint(document: Document) -> str:
+    metadata = dict(document.metadata)
+    if metadata.pop("embedding_spec", EMBEDDING_SPEC) != EMBEDDING_SPEC:
+        raise EmbeddingError("embedding_checkpoint_mismatch")
     try:
         content = json.dumps(
-            [document.page_content, document.metadata],
+            [document.page_content, metadata],
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -79,8 +82,9 @@ async def embed_and_store(
 ) -> EmbeddingReport:
     """Keep prior successes; retries of a failed DB write reuse already computed vectors.
 
-    The report is an in-memory checkpoint, not a durable execution ledger. Callers
-    must not publish a version or claim crash recovery from this result alone.
+    Stored chunks are checked even without a previous report. Failed attempt counts
+    and vectors not yet stored remain in-memory, not a durable execution ledger.
+    Publication requires a separate manifest/verification step.
     """
     if (
         not 1 <= len(documents) <= 20000
@@ -124,6 +128,38 @@ async def embed_and_store(
         raise EmbeddingError("embedding_checkpoint_mismatch")
     deadline = time.monotonic() + max_seconds
     calls = 0
+
+    # Scan all requested IDs before any inference. A colliding ID must not trigger
+    # partial writes or silently replace an earlier source/model configuration.
+    identifiers = list(by_id)
+    found_ids: set[str] = set()
+    try:
+        for start in range(0, len(identifiers), 100):
+            remaining = deadline - time.monotonic()
+            async with asyncio.timeout(max(0, remaining)):
+                existing = await store.get(identifiers[start : start + 100])
+            for found in existing:
+                identifier = found.id
+                if (
+                    identifier not in by_id
+                    or identifier in found_ids
+                    or found.metadata.get("embedding_spec") != EMBEDDING_SPEC
+                    or _fingerprint(found) != state[identifier].fingerprint
+                ):
+                    raise EmbeddingError("indexed_chunk_conflict")
+                found_ids.add(identifier)
+                state[identifier] = replace(
+                    state[identifier],
+                    status="stored",
+                    vector=None,
+                    error_code=None,
+                    retry_not_before=None,
+                )
+    except TimeoutError:
+        raise EmbeddingError("embedding_job_timeout") from None
+    for identifier, item in state.items():
+        if item.status == "stored" and identifier not in found_ids:
+            raise EmbeddingError("indexed_chunk_missing")
 
     async def write(ids: list[str]) -> None:
         remaining = deadline - time.monotonic()
