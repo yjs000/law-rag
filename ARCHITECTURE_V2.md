@@ -220,7 +220,38 @@ flowchart TD
 자동 배포는 DB migration·초기화·코퍼스 수집·임베딩·AI 호출을 실행하지 않는다.
 빌드 성공과 실제 동작 성공은 구분한다. 마지막 확인에서는 동일 커밋의 두 배포 READY와 브라우저의 `/health`·`/ready` HTTP 200, DB 성공 표시까지 확인했다.
 
-## 6. 검증 근거와 현재 미구현 영역
+## 6. 질문·근거·답변 계약 (HTTP 연결 전)
+
+[contracts.py](apps/api/src/law_rag_api/contracts.py)는 독립적인 Pydantic 계약이다. 현재 `/health`·`/ready`만 공개되어 있으며 이 계약으로 질문을 처리하는 HTTP·모델·검색 경로는 아직 없다.
+
+```mermaid
+flowchart TD
+    Input["QuestionRequest 검증"] --> Question{"질문 1~4000자 / 공백만은 거부 / 알 수 없는 필드 거부"}
+    Question -->|성공| Preserve["입력 공백 보존 / 기준일·사건일·용도·지역 선택 필드"]
+    Question -->|실패| Reject["ValidationError / 입력값을 예외 문자열에 숨김"]
+    Result["answer_adapter로 결과 검증"] --> Kind{"status로 분기"}
+    Kind -->|answered| Evidence["주장과 근거 각각 1~30개 / 주장별 근거 ID 1~20개"]
+    Evidence --> Provenance["공식 공개 문서 URL / 버전·원문 ID / 조문·인용 구간 / 시행 기간"]
+    Provenance --> Check{"근거 ID 중복 없음 / 모든 참조와 근거 일치 / 기준일 포함 / 인용 길이 일치"}
+    Check -->|성공| Accepted["구조 검증 통과 / 의미·실제 원문 일치는 후속 검증"]
+    Check -->|실패| Reject
+    Kind -->|needs_clarification| Clarify["비어 있지 않은 추가 질문 1~5개"]
+    Kind -->|insufficient_evidence| Abstain["검색 결과 없음 / 출처 충돌 / 시점 미지원"]
+    Kind -->|out_of_scope| Scope["지원 범위 밖 안내"]
+    Clarify --> Accepted
+    Abstain --> Accepted
+    Scope --> Accepted
+    Kind -->|다른 상태·상태별 불필요 필드| Reject
+```
+
+- 요청 ID는 UUID, 기준일은 날짜다. 요청의 기준일 생략은 보존하며 실제 날짜 결정·과거 시점 확인은 후속 실행 로직에서 담당한다.
+- 인용은 저장 원문의 0부터 시작하는 Unicode code point 위치이며 끝 위치는 제외한다. 프론트의 UTF-16 인덱스로 직접 해석하지 않는다. 시행 종료일은 해당 날짜까지 포함한다.
+- 기술적 자원 상한은 법률상 태양광 용량·사업 규모 제한과 무관하다. 원문 전체 대신 필요한 인용만 전달한다.
+- 계약은 변경 불가 모델과 tuple을 사용한다. 질문·지역·주장·인용은 `repr`에서 제외한다. 원문·요청·모델 dump·원본 오류 목록을 일반 로그에 기록하지 않는다. `hide_input_in_errors`는 구조화된 `errors()` 결과를 비식별화하지 않으므로 HTTP 오류 매핑에서는 원본 오류를 전달하면 안 된다.
+- URL은 law.go.kr 공개 문서와 문서 식별용 query만 허용한다. OC·키가 포함된 인증 API URL은 거부한다. 이 검사는 실제 URL 접근·법령 진위·주장의 의미를 검증하지 않는다.
+- 시스템 실패는 법률상 근거 부족 상태와 구분한다. 실제 법령이 아닌 정상·빈 결과·사건 시점 확인·충돌·과거 미지원 예시는 [test_contracts.py](apps/api/tests/test_contracts.py)에 있으며 평가 정답으로 사용하지 않는다.
+
+## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -229,6 +260,7 @@ flowchart TD
 | 설정 우선순위·안전 기본값·Preview 거부·CORS origin 검증 | [test_settings.py](apps/api/tests/test_settings.py)                                    |
 | 생존·준비 상태·404·CORS 허용과 거부                     | [test_health.py](apps/api/tests/test_health.py)                                        |
 | TLS·읽기 전용 SELECT·오류·Engine 정리                   | [test_database.py](apps/api/tests/test_database.py)                                    |
+| 질문·근거·답변 계약·범위·인용 구조 | [test_contracts.py](apps/api/tests/test_contracts.py) |
 | 대표 검사                                               | 루트 `npm run check`, `npm run format:check`; 명령 정본은 [package.json](package.json) |
 
 검사 목록과 테스트 수는 구현 변화에 따라 갱신한다. 수동 브라우저·배포 확인을 자동화된 테스트라고 표시하지 않는다.
