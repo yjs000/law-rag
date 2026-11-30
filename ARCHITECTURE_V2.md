@@ -43,15 +43,15 @@ flowchart LR
 | 경계            | 실제 책임                                           | 근거                                                                                                                                |
 | --------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | React 진입점    | StrictMode와 단일 QueryClientProvider 구성          | [main.tsx](apps/web/src/main.tsx)                                                                                                   |
-| 화면            | 연결 버튼·로딩·전체/부분 성공·오류 표시             | [App.tsx](apps/web/src/App.tsx)                                                                                                     |
-| HTTP 클라이언트 | API 주소에 요청, 시간 초과·취소 신호·응답 계약 검사 | [health.ts](apps/web/src/api/health.ts)                                                                                             |
+| 화면            | App shell과 연결 버튼·조회 상태 책임 분리             | [App.tsx](apps/web/src/App.tsx), [ConnectionPanel.tsx](apps/web/src/components/ConnectionPanel.tsx)                                                                                                     |
+| HTTP 클라이언트 | API 주소에 요청, 시간 초과·취소 신호·응답 계약 검사 | [health.ts](apps/web/src/api/health.ts), [http.ts](apps/web/src/api/http.ts) |
 | 웹 설정         | 빌드 시와 브라우저 시작 시 공개 설정 형식 검사      | [env.ts](apps/web/src/config/env.ts), [public-env.ts](apps/web/src/config/public-env.ts), [vite.config.ts](apps/web/vite.config.ts) |
 | FastAPI 진입점  | 설정·CORS·상태/질문/출처 라우트 구성           | [main.py](apps/api/src/law_rag_api/main.py)                                                                                         |
 | 서버 설정       | 앱별 dotenv·프로세스 환경·비밀값 타입·Preview 격리  | [settings.py](apps/api/src/law_rag_api/settings.py)                                                                                 |
 | DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
 
 브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
-질문·출처 엔드포인트는 구현했다. 웹의 질문 UI·인증·요청 빈도 제한은 아직 없다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
+질문·출처 엔드포인트는 구현했다. 웹의 질문 UI·인증은 아직 없다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
 
 ## 2. 설정 로드와 초기화
 
@@ -164,6 +164,35 @@ sequenceDiagram
 
 요청의 AbortSignal과 단계별 시간 초과 신호를 합친다. 클라이언트 중단이 서버 SQL을 직접 취소하는 별도 프로토콜은 없다.
 5초는 HTTP 생존 확인, 8초는 HTTP 준비 상태 확인의 제한이며 전체 두 단계에 공유되는 하나의 deadline은 아니다.
+
+### 웹 HTTP 전송 경계
+
+[http.ts](apps/web/src/api/http.ts)의 `fetchApiJson`은 현재 health·ready 조회가 공유한다.
+질문 입력·실행 스트림은 아직 이 클라이언트에 연결하지 않았으며 React 상태로 관리할 후속 화면 작업이다.
+
+```mermaid
+flowchart TD
+    Query["ConnectionPanel / useQuery / AbortSignal / 고정 endpoint"] --> Request["fetchApiJson / 요청 신호+단계 timeout / credentials omit·no-store·redirect error"]
+    Request -->|호출자 취소| Cancel["원래 abort reason 전파 / 자동 재요청 없음"]
+    Request -->|네트워크·시간 초과| Network["고정 ApiError upstream_unavailable 또는 timeout"]
+    Request --> Parse["response.json을 unknown으로 수신"]
+    Parse -->|정상 또는 명시 허용503| Contract["health/ready 상태 조합 검사 / 준비 DB unavailable은 false"]
+    Contract -->|성공| Result["TanStack Query 조회 데이터 / React 렌더"]
+    Contract -->|불일치| Invalid["고정 응답 계약 오류 / 원문 비공개"]
+    Parse -->|오류 상태| Envelope{"알려진 code·bool retryable·UUID / message 또는 failed sequence"}
+    Envelope -->|유효| Metadata["허용 metadata만 ApiError로 복사 / 메시지는 로컬 고정 문구 / rate 대기 양의 안전 정수"]
+    Envelope -->|유효하지 않음| Fallback["플랫폼413 입력 오류·429 요청 제한 / 그 외 invalid_response / 원문 비공개"]
+    Parse -->|JSON 오류| JSONError["HTTP 오류면 고정 상태 fallback / 성공 HTTP면 invalid_response"]
+    Metadata --> Error["조회 실패 / 입력·기존 자료를 변경하는 동작 없음"]
+    Fallback --> Error
+    JSONError --> Error
+    Network --> Error
+    Invalid --> Error
+```
+
+- 조회는 TanStack Query가 소유하고 UI 구성은 App/ConnectionPanel로 나눈다. 입력·진행 스트림·법률 근거를 조회 cache에 섞지 않는다. API 자동 재시도는 없다.
+- [Playwright 설정](apps/web/playwright.config.ts)의 `npm run test:screen --workspace @law-rag/web`은 로컬 Vite4173을 시작·종료하고 실제 Chromium에서 화면을 검증한다. 기존 서버를 재사용하거나 운영 API에 연결하지 않는다. trace·영상·스크린샷은 기본 비활성이고 생성 결과는 gitignore다.
+- [화면 검증](apps/web/tests/screen/foundation.spec.ts)의 합성 API 응답은 테스트 파일에만 있으며 배포 UI의 예시/실제 결과로 저장하지 않는다. 자동 호출 없음·본문 이동 초점·모바일 넘침·진행 중 중복 방지·정상/실패/수동 재시도를 검사한다. 서버·모델·법률 정확성 실제 검증을 이 모형 화면 검사로 대체하지 않는다.
 
 ### 화면 상태와 재시도
 

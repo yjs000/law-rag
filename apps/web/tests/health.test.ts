@@ -18,7 +18,7 @@ test('rejects HTTP failures and invalid response contracts', async (context) => 
   )
   await assert.rejects(
     checkHealth('http://localhost:8000'),
-    /연결하지 못했습니다/,
+    /응답을 확인하지 못했습니다/,
   )
   fetch.mock.mockImplementation(async () =>
     Response.json({ status: 'unexpected' }),
