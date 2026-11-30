@@ -15,7 +15,7 @@
 
 ## 문서를 둘 위치
 
-- 사용자에게 약속하는 동작은 [제품 명세](product-specs/index.md)에, 구현 결정과 이유는 [설계 문서](design-docs/index.md)에 둡니다. 설계 도구의 별도 산출물은 `superpowers/specs/`에 있으며, 관련 실행계획에서 참조합니다.
+- 사용자에게 약속하는 동작은 [제품 명세](product-specs/index.md)에, 구현 결정과 이유는 [설계 문서](design-docs/index.md)에 둡니다. 관련 실행계획에서 해당 문서를 참조합니다.
 - 실행 순서와 작업 기록은 [실행계획 운영법](PLANS.md)에 따라 `exec-plans/`의 상태별 폴더에 둡니다. 우선순위와 상태의 원본은 계획 상단 메타데이터입니다.
 - 현재 구현을 읽는 데 필요한 그림은 [다이어그램](diagrams/README.md)에 둡니다. 학습용 그림은 [학습 코스](learning/index.md)에서 안내합니다.
 - 운영 절차와 기술 조사 자료는 [참고 자료 색인](references/README.md)에서 구분합니다. 운영 중에 쌓인 사건 기록은 `operations/`에 둡니다.

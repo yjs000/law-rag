@@ -108,5 +108,5 @@ finalize → 상세/보정·검증 → 대기 또는 완료 상태 반영
 | PostgreSQL/memory 선택·case 1일 TTL | [bootstrap.py](../../apps/api/app/bootstrap.py) |
 | execution 상태 전이용 작은 타입 | [question_execution.py](../../apps/api/app/domain/question_execution.py) |
 | Context 격리·case 복원 테스트 | [test_clarification_workflow.py](../../apps/api/tests/test_clarification_workflow.py) |
-| 새 Context를 채택한 승인 근거 | [2026-09-23 상태 계약 설계](../superpowers/specs/2026-09-23-clarification-context-state-contract-design.md) |
+| 새 Context를 채택한 승인 근거 | [2026-09-23 상태 계약 설계](../design-docs/2026-09-23-clarification-context-state-contract-design.md) |
 | 원 질문·누적 fact 입력 후속 작업 | [B-016](../exec-plans/todo/0087-clarification-case-grounded-answer-input.md) |

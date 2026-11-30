@@ -1,7 +1,6 @@
 # 실행 계획 운영법
 
-실행 계획 생성 여부, 작성 절차 및 implementation workflow는 설치된 Superpowers의 현재 planning 관련
-skill을 따른다. 이 문서는 plan이 필요한지 다시 판단하지 않는다.
+실행 계획 작성과 implementation workflow는 [SDD 운영 규칙](SDD.md)을 따른다.
 
 ## 로드맵 정본과 최소 읽기
 
@@ -10,8 +9,8 @@ skill을 따른다. 이 문서는 plan이 필요한지 다시 판단하지 않�
 재생성한다. `docs/exec-plans/{todo,active,completed,dropped}/README.md`는 artifact 위치를 안내하는 lifecycle README
 navigation일 뿐 상태 정본이 아니다.
 
-시작·재개·상태 전이 시 project-scoped [`roadmap-operator`](../.codex/skills/roadmap-operator/SKILL.md)의 네 가지
-순서를 따른다: `docs/CURRENT_STATE.md` L1-L28과 생성된 roadmap의 마지막 비완료 행, 선택한 계획의 상단
+시작·재개·상태 전이 시 다음 최소 읽기 순서를 따른다: `docs/CURRENT_STATE.md` L1-L28과
+생성된 roadmap의 시작부터 마지막 비완료 행, 선택한 계획의 상단
 메타데이터, 그 헤더의 명시된 참고 범위. 다른 계획 본문·완료 계획·전체 아키텍처는 기본적으로 읽지 않는다.
 범위 밖 문맥이 반드시 필요하면 읽기 전에 경로, 시작줄, 끝줄, 이유를 선언하고 사용자에게 알리거나 작업 기록에
 남긴다. 상태 전이 전후에는 읽은 범위를 같은 형식으로 간결하게 보고한다.
@@ -19,8 +18,8 @@ navigation일 뿐 상태 정본이 아니다.
 이 문서의 역할은 law-rag repository 안에서 실행 계획의 저장 위치, 상태 lifecycle,
 repository-specific metadata를 정의하는 것이다.
 
-일반 구현 workflow는 Superpowers가, 이 저장소의 작업 선택·상태 전이는 `roadmap-operator`가 각각
-단독 소유한다. 별도 개인 skill이나 hook이 다음 계획을 자동 선택·실행하거나 상태를 전이하지 않는다.
+일반 구현 workflow는 `docs/SDD.md`, 이 저장소의 작업 선택·상태 전이는 이 문서를 따른다.
+별도 개인 skill이나 hook이 다음 계획을 자동 선택·실행하거나 상태를 전이하지 않는다.
 
 ## 작업 위치
 

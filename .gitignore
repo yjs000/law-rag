@@ -44,7 +44,6 @@ coverage/
 /graphify-out/[0-9]*/
 
 # Personal Claude Code overrides
-.claude/settings.local.json
 
 # OS / editors
 .DS_Store

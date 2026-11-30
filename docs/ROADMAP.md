@@ -1,4 +1,4 @@
-<!-- 생성 명령: python scripts/render_roadmap.py; 입력 메타데이터 digest: cd0acf020a7477eb5d26962f3e2becbf9b52dbb669a14f8666f4a8b291aa87e7 -->
+<!-- 생성 명령: python scripts/render_roadmap.py; 입력 메타데이터 digest: d4d4cff1bcee67f4bd1ee579dd5f09403cbd76bf127f1520e0d98e1eef7252c4 -->
 
 # 프로젝트 로드맵
 

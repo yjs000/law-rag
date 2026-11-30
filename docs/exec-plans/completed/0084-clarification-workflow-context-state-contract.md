@@ -7,7 +7,7 @@
 > 참고 범위:
 > - `apps/api/app/adapters/llamaindex_clarification_workflow.py` L25-L203 — run별 `Context.store` 상태
 > - `apps/api/tests/test_clarification_workflow.py` L102-L319 — workflow 이벤트·상태 전이 회귀 테스트
-> - `docs/superpowers/specs/2026-09-23-clarification-context-state-contract-design.md` L1-L60 — 승인된 Context·case·phase 경계 설계
+> - `docs/design-docs/2026-09-23-clarification-context-state-contract-design.md` L1-L60 — 승인된 Context·case·phase 경계 설계
 
 # LlamaIndex Clarification Context State Contract Implementation Plan
 
@@ -19,7 +19,7 @@
 
 **Tech Stack:** Python 3.14, LlamaIndex Workflow, pytest, PostgreSQL clarification case repository.
 
-**Spec:** `docs/superpowers/specs/2026-09-23-clarification-context-state-contract-design.md`
+**Spec:** `docs/design-docs/2026-09-23-clarification-context-state-contract-design.md`
 
 ## 전역 제약
 

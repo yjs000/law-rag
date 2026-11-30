@@ -2,7 +2,7 @@
 > 상태: `Done`
 > 유형: `Feature`
 > 보조 라벨: `Reliability`, `Security`, `UX`
-> 선행 조건: [승인된 설계](../../superpowers/specs/2026-09-03-conversational-clarification-workflow-design.md)
+> 선행 조건: [승인된 설계](../../design-docs/2026-09-03-conversational-clarification-workflow-design.md)
 > 다음 행동: 완료되어 잔여 작업이 없습니다.
 > 참고 범위:
 > - `apps/api/app/application/v2/phase_service.py` L46-L104 — v2 prepare/core/finalize 정본 흐름
@@ -19,7 +19,7 @@
 
 **Tech Stack:** Python 3.14, Pydantic, FastAPI, SQLAlchemy async/Alembic, LlamaIndex Workflows, NVIDIA NIM, pytest, Next.js/TypeScript, Vitest.
 
-**Spec:** `docs/superpowers/specs/2026-09-03-conversational-clarification-workflow-design.md`
+**Spec:** `docs/design-docs/2026-09-03-conversational-clarification-workflow-design.md`
 
 ## Global Constraints
 

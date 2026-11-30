@@ -1,6 +1,6 @@
 # 에이전트 제어면 단순화
 
-상태: 승인
+상태: 과거 승인 — workflow·skill 구성은 2026-11-30 결정으로 대체됨
 
 ## 문제
 
@@ -100,6 +100,8 @@ branch는 자동 삭제하지 않는다. 나머지는 보존하고 이유를 기
 - worktree branch는 삭제하지 않으므로 같은 branch에서 worktree를 다시 만들 수 있다.
 
 ## 결정 기록
+
+- 2026-11-30: 사용자 요청으로 Claude·Codex 저장소 설정, `roadmap-operator`, Superpowers 작업 보고서와 사용 의무를 제거했다. 개발 절차는 `docs/SDD.md`, 계획 lifecycle과 최소 읽기는 `docs/PLANS.md`를 따른다. 승인된 제품 설계는 `docs/design-docs/`로 이동해 참조를 유지한다. 현재 호스트에 활성 Git hook이나 전역 사용자 제작 skill·Superpowers 설치본은 없었다. 외부 plugin 목록과 과거 기록은 설치 상태와 구분한다.
 
 - 2026-09-17: 사용자가 비핵심 선택을 일괄 승인했다. 일반 구현 workflow는 Superpowers,
   프로젝트 상태 adapter는 `roadmap-operator`, Graphify는 명시 실행으로 단일화한다. 자동 hook은

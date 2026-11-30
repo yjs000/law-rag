@@ -5,7 +5,7 @@
 > 선행 조건: 로드맵 정본·컨텍스트 절약 설계가 승인되어야 한다.
 > 다음 행동: 완료 검증 기록을 유지하고 후속 변경에서 roadmap checker를 실행
 > 참고 범위:
-> - `docs/superpowers/specs/2026-09-03-roadmap-registry-and-context-diet-design.md` L1-L104 — 정본·생성·검사·최소 읽기 요구사항
+> - `docs/design-docs/2026-09-03-roadmap-registry-and-context-diet-design.md` L1-L104 — 정본·생성·검사·최소 읽기 요구사항
 > - `docs/PLANS.md` L16-L68 — 계획 위치와 상태 lifecycle의 기존 계약
 > - `scripts/check_docs.py` L1-L283 — 현재 문서 검사 진입점과 출력 관례
 
@@ -21,7 +21,7 @@
 
 **Tech Stack:** Python 3.14 standard library, `unittest`, Git hooks, GitHub Actions, Markdown.
 
-**Spec:** `docs/superpowers/specs/2026-09-03-roadmap-registry-and-context-diet-design.md`
+**Spec:** `docs/design-docs/2026-09-03-roadmap-registry-and-context-diet-design.md`
 
 ## Global Constraints
 
