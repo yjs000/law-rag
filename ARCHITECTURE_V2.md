@@ -859,6 +859,46 @@ flowchart TD
 - 키·외부 예외 본문을 반환하지 않고 SDK에 남은 입력·응답 참조를 시도 종료 시 정리한다. 로컬 취소와 원격 연산 중단은 구분하며 원격 중단을 보장하지 않는다. 모델 오류를 법률 근거 부족으로 바꾸지 않는다.
 - [test_nvidia_embeddings.py](apps/api/tests/test_nvidia_embeddings.py)는 실제 SDK 전송에 합성 정상·429·인증·요청 거부·장애·202·timeout·취소를 주입한다. query/passage·원문 보존·차원·truncate·시도 상한·index 검증·세션 정리를 확인한다. 실제 NVIDIA API에서도 공개 예시8건의 passage 배치와 query1건이 각각4096차원으로 성공했다. 이는 법률 정확성 평가가 아니다.
 
+### 임베딩 배치 적재와 부분 실패 재처리
+
+[embedding_jobs.py](apps/api/src/law_rag_api/embedding_jobs.py)의 `embed_and_store`는
+Document·임베딩 어댑터·벡터 writer를 주입받는다. 기본 호출40회·전체300초,
+배치8개 이하·항목당 누적3시도를 적용한다. 입력과 기존 보고서가 일치하는 재시도를 지원한다.
+
+```mermaid
+flowchart TD
+    Args["Documents / embedder / writer / 이전 보고서 선택"] --> Validate["입력1~20000 / 중복·빈 ID 금지 / 호출0~100·시간최대600초 / 동일 모델 규격"]
+    Validate --> Fingerprint["내용·메타데이터 SHA256 / 기존 ID·fingerprint·시도·상태·cooldown·vector 검증"]
+    Fingerprint --> Existing{"기존 항목 상태"}
+    Existing -->|stored| Keep["성공 결과 유지 / 모델·DB 재호출 없음"]
+    Existing -->|embedded| Reuse["이미 만든 vector를 최대8개씩 DB 저장 재시도 / 모델 호출 없음"]
+    Existing -->|failed 또는 새 항목| Eligible["누적3시도 미만 / cooldown 만료 항목만 선택"]
+    Eligible --> Budget{"호출·전체 시간 예산이 남았는가"}
+    Budget -->|아니요| Unstarted["고정 예산 실패 / 입력·기존 상태 유지 / 새 호출 없음"]
+    Budget -->|예| Embed["최대8 passage / 남은 호출 수·항목 시도 수로 attempt_limit 축소 / 남은 시간 전달"]
+    Embed -->|모델 실패| Failure["실제 시도 수·고정 오류·cooldown 보존 / 다른 배치 계속"]
+    Embed -->|성공| Vectors["embedded / 실제 시도 수·생성 vector 보존"]
+    Vectors --> Write["남은 전체 시간 내 PGVectorStore put"]
+    Reuse --> Write
+    Write -->|요청 ID 전부 성공| Stored["stored / vector 참조 제거 / 오류 해제"]
+    Write -->|실패·timeout| Readback["남은 시간 내 ID 재조회 / 내용·모든 metadata 일치 확인"]
+    Readback -->|실제 저장 확인| Stored
+    Readback -->|미확인·불일치·재조회 실패| Embedded["embedded 유지 / vector·실패 보존 / 성공으로 표시하지 않음"]
+    Keep --> Report["EmbeddingReport / 항목별 상태·이번 실제 모델 호출 수·고정 모델 규격"]
+    Stored --> Report
+    Embedded --> Report
+    Failure --> Report
+    Unstarted --> Report
+    Fingerprint -->|불일치·잘못된 checkpoint| Reject["고정 EmbeddingError / 호출 전 종료"]
+    Embed -->|취소| Cancel["CancelledError 전파 / 완료 보고서 생성 안 함"]
+    Write -->|취소| Cancel
+```
+
+- 입력·청크를 자르거나 과거 성공을 버리지 않는다. DB 저장만 실패하면 vector를 유지하고 다음 재시도에서 API를 다시 호출하지 않는다. SDK 행별 commit 뒤의 prefix는 재조회 내용·메타데이터가 모두 일치한 항목만 저장 성공으로 인정한다.
+- 이 보고서는 **메모리 checkpoint**다. 프로세스 종료 후의 영속 복구·동시 적재 멱등성·공개 완료 전환은 아직 제공하지 않으며 RAG-51/52에서 연결한다. 결과를 반환해도 `LawVersion.search_state`를 바꾸지 않는다.
+- [test_embedding_jobs.py](apps/api/tests/test_embedding_jobs.py)는 배치·성공 재사용·실패만 재임베딩·DB 실패 vector 재사용·미확인 prefix 거부·누적 시도·cooldown·호출/시간 예산·원문/모델 변경·취소를 검증한다. 실제 PostgreSQL에서 부분 저장 후 재임베딩 없이 남은 vector를 저장하는 통합 검사도 수행한다.
+- 실제 수집 원문의 청크3건을 NVIDIA로 임베딩해 로컬 pgvector에 저장하고 query 임베딩→정확 검색→원문·인용 메타데이터 재조회를 확인했다. 같은 보고서 재실행의 추가 모델 호출은0회였다. 운영 DB 적용·검색 공개나 법률 답변 정확성 평가로 표시하지 않는다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -880,7 +920,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
-- 벡터 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore 저장·NVIDIA 임베딩 계약은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- 영속 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore·NVIDIA 임베딩·메모리 checkpoint 배치 실행은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 

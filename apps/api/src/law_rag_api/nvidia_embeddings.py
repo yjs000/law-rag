@@ -161,7 +161,12 @@ class BoundedNVIDIAEmbeddings(Embeddings):
         return EmbeddingError("embedding_unavailable", attempts=attempts)
 
     async def run_batch(
-        self, texts: list[str], *, kind: Literal["passage", "query"] = "passage"
+        self,
+        texts: list[str],
+        *,
+        kind: Literal["passage", "query"] = "passage",
+        attempt_limit: int | None = None,
+        total_seconds: float | None = None,
     ) -> EmbeddingBatch:
         if (
             kind not in {"passage", "query"}
@@ -172,12 +177,24 @@ class BoundedNVIDIAEmbeddings(Embeddings):
             )
         ):
             raise EmbeddingError("invalid_embedding_input")
+        limit = self._max_attempts if attempt_limit is None else attempt_limit
+        seconds = self._total_seconds if total_seconds is None else total_seconds
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= 2
+            or type(seconds) not in {int, float}
+            or not math.isfinite(seconds)
+            or not 0 < seconds <= 120
+        ):
+            raise EmbeddingError("invalid_embedding_limits")
+        limit = min(limit, self._max_attempts)
+        seconds = min(seconds, self._total_seconds)
         attempts = 0
         cooldown: datetime | None = None
-        deadline = time.monotonic() + self._total_seconds
+        deadline = time.monotonic() + seconds
         try:
-            async with asyncio.timeout(self._total_seconds), self._lock:
-                while attempts < self._max_attempts:
+            async with asyncio.timeout(seconds), self._lock:
+                while attempts < limit:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise EmbeddingError("embedding_budget_exceeded", attempts=attempts)
@@ -204,7 +221,7 @@ class BoundedNVIDIAEmbeddings(Embeddings):
                         if (
                             failure.code
                             in {"embedding_authentication_failed", "embedding_request_rejected"}
-                            or attempts >= self._max_attempts
+                            or attempts >= limit
                         ):
                             raise failure from None
                         delay = (

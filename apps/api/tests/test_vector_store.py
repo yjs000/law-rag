@@ -169,6 +169,40 @@ def test_database_rejects_mismatched_snapshot_version_without_publication(seeded
         )
 
 
+def test_embedding_job_retries_real_partial_write_without_reembedding(seeded):
+    from law_rag_api.embedding_jobs import embed_and_store
+    from law_rag_api.nvidia_embeddings import EmbeddingBatch
+
+    documents, url = seeded
+
+    class Model:
+        calls = 0
+
+        async def run_batch(self, texts, **kwargs):
+            self.calls += 1
+            return EmbeddingBatch([vector(i) for i in range(len(texts))], 1)
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+
+            class InterruptedWriter:
+                async def put(self, docs, vectors):
+                    await store.put(docs[:1], vectors[:1])
+                    raise VectorStoreError("vector_write_failed")
+
+                async def get(self, ids):
+                    return await store.get(ids)
+
+            model = Model()
+            first = await embed_and_store(documents, model, InterruptedWriter())
+            assert [item.status for item in first.items] == ["stored", "embedded", "embedded"]
+            retry = await embed_and_store(documents, model, store, previous=first, max_calls=0)
+            assert retry.stored == 3 and retry.model_calls == 0 and model.calls == 1
+            assert len(await store.get([doc.id for doc in documents])) == 3
+
+    asyncio.run(scenario())
+
+
 def test_private_table_and_vector_dimension_constraints(connection):
     connection.execute(text("SET LOCAL ROLE anon"))
     with pytest.raises(ProgrammingError), connection.begin_nested():
