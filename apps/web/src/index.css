@@ -158,7 +158,7 @@ main:focus {
   list-style: none;
   padding: 0;
 }
-.citation-links a {
+.citation-links button {
   display: inline-block;
   padding-block: var(--space-small);
   min-height: 44px;
@@ -200,4 +200,63 @@ summary {
   background: transparent;
   color: var(--color-action);
   border-color: var(--color-action);
+}
+
+.citation-button {
+  background: transparent;
+  border: 0;
+  color: var(--color-action);
+  padding-inline: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.source-dialog {
+  width: min(48rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0 var(--space-medium) var(--space-medium);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.source-dialog::backdrop {
+  background: rgb(24 42 37 / 45%);
+}
+.source-dialog-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-medium);
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+  padding-top: var(--space-medium);
+  padding-bottom: var(--space-small);
+}
+.source-dialog-header h2 {
+  margin-block: var(--space-small);
+}
+.source-quote {
+  margin: var(--space-medium) 0;
+  padding-left: var(--space-medium);
+  border-left: 3px solid var(--color-border);
+}
+.source-info {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-small) var(--space-medium);
+}
+.source-info dt {
+  font-weight: 600;
+}
+.source-info dd {
+  margin: 0;
+}
+.source-official-link {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: var(--space-small);
 }

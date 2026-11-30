@@ -1,0 +1,173 @@
+import { useEffect, useId, useRef } from 'react'
+import type { KeyboardEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError } from '../api/http.ts'
+import { lookupSource } from '../api/sources.ts'
+import type { SourceSelection } from '../api/sources.ts'
+
+export function SourceDialog({
+  selection,
+  baseUrl,
+  onClose,
+}: {
+  selection: SourceSelection
+  baseUrl: string | undefined
+  onClose: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useId()
+  const query = useQuery({
+    queryKey: [
+      'source',
+      baseUrl,
+      selection.evidence.evidence_id,
+      selection.asOf,
+    ],
+    queryFn: ({ signal }) => {
+      if (!baseUrl)
+        throw new ApiError('upstream_unavailable', { retryable: true })
+      return lookupSource(baseUrl, selection, signal)
+    },
+    enabled: Boolean(baseUrl),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  useEffect(() => {
+    const element = dialog.current
+    if (element && !element.open) element.showModal()
+    return () => {
+      if (element?.open) element.close()
+    }
+  }, [])
+  function cycleFocus(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== 'Tab') return
+    const nodes = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), a[href], summary',
+      ),
+    ].filter((node) => node.getClientRects().length > 0)
+    const first = nodes[0]
+    const last = nodes.at(-1)
+    if (!first || !last) return
+    const outside = !event.currentTarget.contains(document.activeElement)
+    if (
+      outside ||
+      (event.shiftKey
+        ? document.activeElement === first
+        : document.activeElement === last)
+    ) {
+      event.preventDefault()
+      const target = event.shiftKey ? last : first
+      target.focus()
+    }
+  }
+  const evidence = selection.evidence
+  const checked = query.data?.item.source_checked_at
+  const error = query.error instanceof ApiError ? query.error : null
+
+  return (
+    <dialog
+      ref={dialog}
+      className="source-dialog"
+      aria-labelledby={heading}
+      onKeyDown={cycleFocus}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div className="source-dialog-header">
+        <h2 id={heading}>인용한 원문</h2>
+        <button
+          className="button-secondary"
+          type="button"
+          aria-label="원문 닫기"
+          onClick={onClose}
+        >
+          닫기
+        </button>
+      </div>
+      <h3>
+        {evidence.title} · {evidence.location.article}
+      </h3>
+      <p className="muted">
+        답변에 인용한 부분입니다. 전체 조문은 공식 원문에서 확인할 수 있습니다.
+      </p>
+      <blockquote className="source-quote preserve-lines">
+        {evidence.quote}
+      </blockquote>
+      <dl className="source-info">
+        <dt>답변 기준일</dt>
+        <dd>
+          <time dateTime={selection.asOf}>{selection.asOf}</time>
+        </dd>
+        <dt>자료 시행일</dt>
+        <dd>
+          <time dateTime={evidence.effective_from}>
+            {evidence.effective_from}
+          </time>
+        </dd>
+        {evidence.effective_until ? (
+          <>
+            <dt>자료 적용 종료일</dt>
+            <dd>{evidence.effective_until}</dd>
+          </>
+        ) : null}
+      </dl>
+      <a
+        className="source-official-link"
+        href={evidence.source_url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        공식 법령 원문 보기 (새 탭)
+      </a>
+      {!baseUrl ? (
+        <p role="status">원문 정보 연결을 준비하고 있습니다.</p>
+      ) : query.isFetching ? (
+        <p role="status">인용과 원문 정보를 확인하고 있습니다.</p>
+      ) : query.isError ? (
+        <p role="alert" className="field-error">
+          {error?.message ?? '추가 원문 정보를 확인하지 못했습니다.'} 답변에
+          포함된 인용과 공식 링크는 그대로 남아 있습니다.
+        </p>
+      ) : query.isSuccess ? (
+        <p role="status">보관된 공식 자료의 인용과 버전을 확인했습니다.</p>
+      ) : null}
+      {checked ? (
+        <p className="muted">
+          {query.isError || query.isFetching
+            ? '이전에 확인한 자료 정보'
+            : '자료 확인일'}{' '}
+          (한국 시간):{' '}
+          <time dateTime={checked}>
+            {new Intl.DateTimeFormat('ko-KR', {
+              timeZone: 'Asia/Seoul',
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(new Date(checked))}
+          </time>
+        </p>
+      ) : null}
+      {query.isError && error?.retryable ? (
+        <button
+          type="button"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          원문 정보 다시 확인
+        </button>
+      ) : null}
+      <details>
+        <summary>자료 정보 더보기</summary>
+        <dl className="source-info">
+          <dt>자료 버전 번호</dt>
+          <dd>{evidence.version}</dd>
+          <dt>공식 법령 번호</dt>
+          <dd>{evidence.source_id}</dd>
+        </dl>
+      </details>
+    </dialog>
+  )
+}

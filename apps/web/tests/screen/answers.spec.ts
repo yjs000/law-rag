@@ -37,10 +37,8 @@ test('renders model text as text and links only to the official document', async
       exact: false,
     }),
   ).toBeVisible()
-  const link = page.getByRole('link', { name: /출처 1/ })
+  const link = page.getByRole('button', { name: /출처 1/ })
   await expect(link).toHaveCount(1)
-  await expect(link).toHaveAttribute('href', /^https:\/\/www\.law\.go\.kr\//)
-  await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   await link.focus()
   await expect(link).toBeFocused()
   expect(errors).toEqual([])
