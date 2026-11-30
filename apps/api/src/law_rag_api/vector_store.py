@@ -12,7 +12,6 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_postgres import PGEngine, PGVectorStore
 from pydantic import SecretStr
-from sqlalchemy import Connection, event
 from sqlalchemy.exc import SQLAlchemyError
 
 from .database import create_async_database_engine
@@ -29,7 +28,7 @@ class VectorStoreError(Exception):
     pass
 
 
-class _PrecomputedOnly(Embeddings):
+class PrecomputedEmbeddingsOnly(Embeddings):
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         raise VectorStoreError("explicit_embedding_required")
 
@@ -48,7 +47,7 @@ def validate_vector(vector: Sequence[float]) -> None:
         raise VectorStoreError("invalid_embedding")
 
 
-def _document_with_string_ids(document: Document) -> Document:
+def document_with_string_ids(document: Document) -> Document:
     metadata = dict(document.metadata)
     for key in ("version_id", "snapshot_id"):
         metadata[key] = str(metadata[key])
@@ -103,7 +102,7 @@ class VectorStore:
         try:
             normalized = [str(UUID(identifier)) for identifier in ids]
             result = await self._store.aget_by_ids(normalized)
-            return [_document_with_string_ids(doc) for doc in result]
+            return [document_with_string_ids(doc) for doc in result]
         except (SQLAlchemyError, ValueError):
             raise VectorStoreError("vector_read_failed") from None
 
@@ -115,7 +114,7 @@ class VectorStore:
             result = await self._store.asimilarity_search_by_vector(
                 vector, k=k, filter={"embedding_spec": {"$eq": EMBEDDING_SPEC}}
             )
-            return [_document_with_string_ids(doc) for doc in result]
+            return [document_with_string_ids(doc) for doc in result]
         except (SQLAlchemyError, ValueError):
             raise VectorStoreError("vector_search_failed") from None
 
@@ -128,18 +127,12 @@ async def open_vector_store(database_url: SecretStr) -> AsyncIterator[VectorStor
     except (SQLAlchemyError, ValueError):
         raise VectorStoreError("vector_store_unavailable") from None
 
-    @event.listens_for(engine.sync_engine, "begin")
-    def local_settings(connection: Connection) -> None:
-        # Transaction-local settings also work through Supabase Transaction Pooler.
-        connection.exec_driver_sql("SET LOCAL search_path = pg_catalog, public, extensions")
-        connection.exec_driver_sql("SET LOCAL statement_timeout = '10s'")
-
     pg_engine = PGEngine.from_engine(engine)
     try:
         try:
             store = await PGVectorStore.create(
                 engine=pg_engine,
-                embedding_service=_PrecomputedOnly(),
+                embedding_service=PrecomputedEmbeddingsOnly(),
                 table_name="chunks",
                 schema_name="retrieval",
                 metadata_columns=["embedding_spec", "version_id", "snapshot_id"],

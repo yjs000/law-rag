@@ -1,5 +1,5 @@
 from pydantic import SecretStr
-from sqlalchemy import create_engine, text
+from sqlalchemy import Connection, create_engine, event, text
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -26,12 +26,20 @@ def create_database_engine(database_url: SecretStr) -> Engine:
 
 
 def create_async_database_engine(database_url: SecretStr) -> AsyncEngine:
-    return create_async_engine(
+    engine = create_async_engine(
         postgresql_url(database_url),
         connect_args={"connect_timeout": 5, "prepare_threshold": None},
         poolclass=NullPool,
         hide_parameters=True,
     )
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def local_settings(connection: Connection) -> None:
+        # Transaction Pooler does not preserve a backend session between transactions.
+        connection.exec_driver_sql("SET LOCAL search_path = pg_catalog, public, extensions")
+        connection.exec_driver_sql("SET LOCAL statement_timeout = '10s'")
+
+    return engine
 
 
 def check_database(database_url: SecretStr | None) -> bool:
