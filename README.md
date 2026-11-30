@@ -94,3 +94,20 @@ npm run format:check
 - [TypeScript](https://www.typescriptlang.org/docs/handbook/2/everyday-types.html)
 - [Python 가상환경](https://docs.python.org/3.12/tutorial/venv.html), [uv 프로젝트](https://docs.astral.sh/uv/guides/projects/)
 - [FastAPI 설정](https://fastapi.tiangolo.com/advanced/settings/), [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi)
+
+## 법령 저장 스키마
+
+API 시작·Git 배포는 DB migration을 실행하지 않는다. `DATABASE_URL`이 가리키는 DB를 확인한 뒤 명시적으로 실행한다.
+
+```bash
+uv run --directory apps/api alembic upgrade head
+uv run --directory apps/api alembic check
+uv run --directory apps/api alembic upgrade head --sql
+```
+
+`ENVIRONMENT=production`에서는 `alembic -x allow_production=true upgrade head`처럼 명시해야 실행된다.
+개발·검증을 마친 migration만 운영에 적용한다. `downgrade`는 데이터를 제거할 수 있으므로 격리된 테스트 DB에서만 왕복 검증한다.
+DB URL·비밀번호는 명령 인자나 저장소에 쓰지 않고 API 환경 파일·프로세스 환경으로 전달한다.
+
+PostgreSQL 통합 검사는 별도 `TEST_DATABASE_URL` 환경변수가 있을 때 실행한다. 이 값은 TLS 연결 가능한 localhost의 `law_rag_test` DB여야 하며 운영 URL은 거부한다.
+미설정 시 해당 테스트는 skip되고 나머지 API 검사는 실행된다. 법령 원문·버전·스냅샷은 private `legal` 스키마에 저장하며 브라우저 공개 키로 읽을 수 없다.
