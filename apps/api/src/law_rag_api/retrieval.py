@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .contracts import calendar_date
-from .database import create_async_database_engine
+from .database import create_async_database_engine, schema_is_missing
 from .embedding_jobs import BatchEmbedder
 from .law_chunks import CHUNK_SCHEMA
 from .nvidia_embeddings import EmbeddingError
@@ -377,7 +377,11 @@ async def retrieve_published(
         raise RetrievalError(
             "retrieval_timeout", model_calls=None if model_active else calls
         ) from None
-    except (SQLAlchemyError, ValueError, KeyError, TypeError, VectorStoreError):
+    except SQLAlchemyError as error:
+        if schema_is_missing(error):
+            return result("not_ready", "corpus_not_ready")
+        raise RetrievalError("retrieval_unavailable", model_calls=calls) from None
+    except (ValueError, KeyError, TypeError, VectorStoreError):
         raise RetrievalError("retrieval_unavailable", model_calls=calls) from None
     finally:
         try:

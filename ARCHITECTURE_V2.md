@@ -1,7 +1,7 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `e3f27bf`.
+확인일: 2026-12-01 KST. 코드 기준: 현재 작업 트리. 최근 READY Production 커밋: `bce1a8c`(API·웹). 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
 
 실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
@@ -16,12 +16,26 @@ flowchart LR
     Health --> Ready["성공 후 GET /ready / DB 준비 상태"]
     Ready --> Factory["create_app에서 구성한 DB 검사 함수"]
     Factory --> DBCheck["SQLAlchemy / psycopg / TLS / 읽기 전용"]
-    DBCheck --> DB[("Supabase PostgreSQL / SELECT 1")]
+    DBCheck --> DB[("PostgreSQL / 설정한 DATABASE_URL")]
     DBCheck --> Result["성공 또는 사용 불가"]
     Result --> ReadyResponse["200 ready 또는 503 unavailable"]
     ReadyResponse --> Query
     Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
     View --> User
+    APIClient["HTTP 클라이언트 / 웹 질문 UI는 아직 미연결"] --> Post["POST /questions / 입력·서버 UUID"]
+    Post --> Mode{"AI_MODE live"}
+    Mode -->|아니요| Disabled["503 ai_disabled / 외부 연결 없음"]
+    Disabled --> APIClient
+    Mode -->|예| Run["run_question / LangGraph·실행 한도·단일 종료"]
+    Run --> Legal["검색·보관 원문 인용·정책 검사"]
+    Legal --> DB
+    Run --> NIM["NVIDIA / query 임베딩1회·Ultra 생성1회 / 공유40RPM"]
+    Legal --> Terminal["검증된 Completed 또는 고정 Failed·Cancelled / no-store"]
+    Terminal --> APIClient
+    APIClient --> GetSource["GET /sources/e:UUID / 명시 as_of"]
+    GetSource --> Source["published exact ID·snapshot·원문 재검사 / 모델 호출 없음"]
+    Source --> DB
+    Source --> APIClient
 ```
 
 | 경계            | 실제 책임                                           | 근거                                                                                                                                |
@@ -30,12 +44,12 @@ flowchart LR
 | 화면            | 연결 버튼·로딩·전체/부분 성공·오류 표시             | [App.tsx](apps/web/src/App.tsx)                                                                                                     |
 | HTTP 클라이언트 | API 주소에 요청, 시간 초과·취소 신호·응답 계약 검사 | [health.ts](apps/web/src/api/health.ts)                                                                                             |
 | 웹 설정         | 빌드 시와 브라우저 시작 시 공개 설정 형식 검사      | [env.ts](apps/web/src/config/env.ts), [public-env.ts](apps/web/src/config/public-env.ts), [vite.config.ts](apps/web/vite.config.ts) |
-| FastAPI 진입점  | 설정 로드·CORS·생존/준비 상태 라우트 구성           | [main.py](apps/api/src/law_rag_api/main.py)                                                                                         |
+| FastAPI 진입점  | 설정·CORS·상태/질문/출처 라우트 구성           | [main.py](apps/api/src/law_rag_api/main.py)                                                                                         |
 | 서버 설정       | 앱별 dotenv·프로세스 환경·비밀값 타입·Preview 격리  | [settings.py](apps/api/src/law_rag_api/settings.py)                                                                                 |
 | DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
 
 브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
-인증·요청 빈도 제한·법률 질의응답 엔드포인트는 아직 구현되지 않았다.
+질문·출처 엔드포인트는 구현했다. 웹의 질문 UI·인증·요청 빈도 제한은 아직 없다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
 
 ## 2. 설정 로드와 초기화
 
@@ -104,7 +118,7 @@ flowchart TD
 
 - 오류 본문은 request_id·code·고정된 한국어 안내만 포함한다. 요청 본문·검증 오류 목록·외부 서비스 오류·예외 문자열을 응답이나 애플리케이션 로그에 기록하지 않는다. 처리된 오류는 원래 예외를 서버 로거로 다시 전달하지 않는다.
 - 취소 등 BaseException은 일반 내부 오류로 삼키지 않는다. 응답 시작 뒤에는 이미 보낸 데이터를 되돌릴 수 없으며, SSE 단위 오류·취소·자원 정리는 후속 전송 이슈에서 구현한다.
-- `/ready`의 DB 불가 503은 기존 ReadinessResponse 계약을 유지한다. 모든 비정상 상태를 동일 오류로 바꾸지 않는다. 현재 CORS 허용 메서드는 GET이며, 질문 POST는 아직 없다.
+- `/ready`의 DB 불가 503은 기존 ReadinessResponse 계약을 유지한다. 모든 비정상 상태를 동일 오류로 바꾸지 않는다. CORS는 GET·POST와 Content-Type만 허용하고 X-Request-ID·Retry-After를 브라우저에 노출한다. 질문/출처의 자료 미준비·AI 비활성 등 고정 오류는 아래 라우트 계약으로 구분한다.
 
 ## 3. 연결 확인의 호출 순서와 응답 검사
 
@@ -177,8 +191,8 @@ stateDiagram-v2
 `/ready`는 동기 핸들러로, 기본 검사 함수 또는 주입한 함수를 호출한다. 준비되면 200, 사용 불가면 503이다.
 FastAPI 기본 명세·문서 경로 `/openapi.json`, `/docs`, `/redoc`도 제공한다. 등록하지 않은 경로는 404다.
 
-CORS는 허용 origin을 명시하고 credentials를 허용하지 않는다. 허용 method는 GET, 추가 허용 header는 Content-Type이다.
-허용하지 않는 origin/method의 preflight는 400이다. 실제 GET에서 CORS는 브라우저의 응답 읽기를 제어하며 인증·호출 제한을 대신하지 않는다.
+CORS는 허용 origin을 명시하고 credentials를 허용하지 않는다. 허용 method는 GET·POST, 추가 허용 header는 Content-Type이다. X-Request-ID·Retry-After를 expose한다.
+허용하지 않는 origin/method의 preflight는 400이다. 실제 요청에서 CORS는 브라우저의 응답 읽기를 제어하며 인증·호출 제한을 대신하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -248,7 +262,7 @@ flowchart TD
 
 ## 6. 질문·근거·답변 계약 (HTTP 연결 전)
 
-[contracts.py](apps/api/src/law_rag_api/contracts.py)는 독립적인 Pydantic 계약이다. 현재 `/health`·`/ready`만 공개되어 있으며 이 계약으로 질문을 처리하는 HTTP·모델·검색 경로는 아직 없다.
+[contracts.py](apps/api/src/law_rag_api/contracts.py)는 독립적인 Pydantic 계약이다. 이 계약으로 질문 HTTP·검색·생성·검증과 최종 결과를 연결한다. 웹 질문 화면은 아직 구현하지 않았다.
 
 ```mermaid
 flowchart TD
@@ -305,7 +319,7 @@ flowchart TD
 
 - `failed` 코드는 잘못된 요청·요청 한도·예산·시간 초과·외부 서비스 불가·잘못된 응답·내부 오류다. 법률상 근거 부족과 분리한다.
 - 종료 이벤트는 completed·failed·cancelled 중 하나만 수락한다. 빈 결과나 추가 질문도 성공적으로 검증된 실행 결과이면 completed의 Answer에 담긴다.
-- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. HTTP 전송·연결 해제 감지·실행 취소·영속 재개·소유권·멱등성·의미 검증은 아직 구현하지 않았다. 실제 전송 시 이 검증기를 거치고 인용·의미 검증 후에만 completed를 발행해야 한다.
+- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. 실행 취소·단일 종료와 최종 HTTP 전송은 아래에 연결했다. SSE·HTTP 연결 해제 감지·영속 재개·소유권·멱등성은 아직 없으며 의미 검증은 별도 평가 대상이다. completed에는 검증 게이트를 거친 최종 결과만 담는다.
 - 두 union adapter에도 입력값 숨김을 명시한다. raw `ValidationError.errors()`를 로그·응답에 내보내지 않는 경계는 동일하다. 종료 뒤 진행·중복 종료·누락 sequence·다른 요청 혼입·중간 EOF는 [test_events.py](apps/api/tests/test_events.py)로 검증한다.
 
 ### 공식 법령 API 전송 (수집·파싱·HTTP 질문 경로 연결 전)
@@ -819,7 +833,7 @@ flowchart TD
 
 [nvidia_embeddings.py](apps/api/src/law_rag_api/nvidia_embeddings.py)는 LangChain `Embeddings`
 계약으로 query·passage를 호출한다. SDK 1.5.0을 고정하고 원형 4096차원을 사용한다.
-임베딩 배치와 인덱싱 CLI에서 사용하며 질문 HTTP에는 아직 노출하지 않았다.
+임베딩 배치와 인덱싱 CLI에서 사용하며 내부 질문 HTTP 실행에서 사용한다.
 
 ```mermaid
 flowchart TD
@@ -1011,7 +1025,7 @@ flowchart TD
 ### 기준일·과거 사건의 검색 조건
 
 [search_policy.py](apps/api/src/law_rag_api/search_policy.py)의 `plan_search`와
-`version_covers_date`는 DB·모델을 호출하지 않는 순수 정책이다. 아래 그래프의 plan_search 노드가 호출하며 질문 HTTP에는 아직 노출하지 않았다.
+`version_covers_date`는 DB·모델을 호출하지 않는 순수 정책이다. 아래 그래프의 plan_search 노드가 호출하며 내부 질문 HTTP 실행에서 사용한다.
 질문·답변·근거의 날짜 계약은 [contracts.py](apps/api/src/law_rag_api/contracts.py)의
 `CalendarDate`로 검사하며 ISO 날짜 또는 Python date만 받고 timestamp·datetime을 거부한다.
 
@@ -1051,7 +1065,7 @@ flowchart TD
 ### 완성된 snapshot의 기준일 검색
 
 [retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 `retrieve_published`는 읽기 전용
-LangChain `PGVectorStore` 검색기다. 질문 HTTP에는 노출하지 않았다. 아래 그래프는 검색 의존성에서 EvidencePack을 전달받으며 run_question이 실제 어댑터를 조립한다.
+LangChain `PGVectorStore` 검색기다. 질문 HTTP 실행에서 사용한다. 아래 그래프는 검색 의존성에서 EvidencePack을 전달받으며 run_question이 실제 어댑터를 조립한다.
 
 ```mermaid
 flowchart TD
@@ -1130,7 +1144,7 @@ flowchart TD
 
 [nvidia_generation.py](apps/api/src/law_rag_api/nvidia_generation.py)의 `BoundedNVIDIAGeneration`은
 선정 `ChatNVIDIA` SDK 1.5.0과 Pydantic `AnswerDraft`를 사용한다. 결과는 검증 전 초안이며
-아래 그래프가 주입받은 생성 의존성을 호출하며 run_question이 실제 인용 검사·정책과 조립하며 질문 HTTP 노출은 아직 없다.
+아래 그래프가 주입받은 생성 의존성을 호출하며 run_question이 실제 인용 검사·정책과 조립하며 최종 결과는 아래 질문 HTTP가 반환한다.
 
 ```mermaid
 flowchart TD
@@ -1170,7 +1184,7 @@ flowchart TD
 
 [rag_graph.py](apps/api/src/law_rag_api/rag_graph.py)의 `RAGWorkflow`는 LangGraph 1.2.24의
 `StateGraph`를 compile한다. 검색·생성·검증은 작은 비동기 함수 의존성으로 주입받으며
-검증기는 필수다. 허용하는 기본 검증기는 없고 원문 인용 검증기는 아래에 구현했다. 아래 run_question에서 답변 공개 정책과 조립하며 질문 HTTP는 아직 없다.
+검증기는 필수다. 허용하는 기본 검증기는 없고 원문 인용 검증기는 아래에 구현했다. 아래 run_question에서 답변 공개 정책과 조립하며 최종 결과 HTTP는 아래에 연결했다.
 
 ```mermaid
 flowchart TD
@@ -1209,7 +1223,7 @@ flowchart TD
 ### 전체 실행 예산·취소·단일 종료
 
 [execution.py](apps/api/src/law_rag_api/execution.py)의 `execute`는 요청마다 `RAGWorkflow`와
-`EventSequence`를 만들고 한 번만 종료한다. HTTP/SSE 전송은 아직 연결하지 않았다.
+`EventSequence`를 만들고 한 번만 종료한다. 최종 HTTP 응답은 아래 라우트가 반환하며 SSE 전송은 아직 없다.
 
 ```mermaid
 flowchart TD
@@ -1328,7 +1342,7 @@ flowchart TD
 - 시스템 장애·자료 미준비는 법률 근거 부족으로 바꾸지 않는다. 인용 구조 실패는 초안을 공개하지 않는 고정 실패로 처리한다. 같은 source의 다른 버전이 근거에 섞였거나 모델이 근거 충돌을 보고하면 결론을 유보한다. 실제 주장의 원문 함의·법률 적용 타당성 평가는 별도이며 이 게이트가 구조 통과를 의미 정확성 보장으로 바꾸지 않는다.
 
 [question_service.py](apps/api/src/law_rag_api/question_service.py)의 `run_question`이 실제 검색·생성·인용 검사·정책을
-아래처럼 조립한다. 질문 HTTP는 아직 없으며 내부 호출의 `Settings(ai_mode=live)`를 명시해야 한다.
+아래처럼 조립한다. 아래 질문 HTTP가 호출하며 실제 실행에는 `AI_MODE=live`가 필요하다.
 
 ```mermaid
 flowchart TD
@@ -1354,6 +1368,68 @@ flowchart TD
 [answering.py](apps/api/src/law_rag_api/answering.py)다. 생성·그래프 어댑터가 이 타입을
 사용하며 법률 정책이 모델/그래프/DB SDK의 클래스를 소유하거나 import할 필요가 없다.
 
+### 질문·최종 결과 HTTP
+
+[question_routes.py](apps/api/src/law_rag_api/question_routes.py)는 FastAPI 요청을
+`run_question`에 연결한다. HTTP는 최종 결과만 반환하고 SSE는 아직 없다.
+
+```mermaid
+flowchart TD
+    Input["POST /questions / 서버 UUID / JSON QuestionRequest"] --> Validate["FastAPI·Pydantic / 길이·공백·날짜·unknown field 검사"]
+    Validate -->|잘못된 입력| Invalid["422 ErrorResponse invalid_request / 입력·오류 목록 숨김"]
+    Validate --> Service["run_question / 실제 검색·생성·원문·정책 / Progress는 HTTP 본문으로 먼저 보내지 않음"]
+    Service -->|AI disabled/mock| Disabled["Failed ai_disabled / sequence1 / HTTP503 / 외부 연결 없음"]
+    Service -->|어댑터 초기 설정·DB gate 오류| Init["Failed upstream_unavailable / HTTP503 / 비밀값 제외"]
+    Service --> Final{"ExecutionReport terminal"}
+    Final -->|Completed| Complete["HTTP200 / answered 또는 명시적 추가 확인·유보·범위 밖 Answer"]
+    Final -->|Cancelled| Cancel["HTTP409 / 검증된 Cancelled 계약"]
+    Final -->|Failed| Failure["invalid_request·budget_exceeded422 / rate_limited429 / timeout504 / invalid_response502 / corpus_not_ready·upstream_unavailable·ai_disabled503 / 기타500"]
+    Complete --> Return["Terminal response_model / UUID header와 동일 / 내부 상태·모델 측정값 제외 / Cache-Control no-store"]
+    Cancel --> Return
+    Failure --> Return
+    Disabled --> Return
+    Init --> Return
+```
+
+- 입력 오류는 기존 ErrorResponse, 실행 뒤 실패는 Failed terminal이다. 두 계약 모두 고정 코드·서버 UUID를 사용한다. `corpus_not_ready`는 자료 미적재/미확인, `upstream_unavailable`은 DB/모델 연결 실패, `ai_disabled`는 기능 비활성으로 구분하며 법률적 근거 부족과 섞지 않는다.
+- `database.schema_is_missing`은 PostgreSQL의 undefined-table/schema SQLSTATE만 구분한다. 연결은 성공했어도 앱 스키마가 없으면 검색·출처는 준비되지 않은 상태다. 해당 확인을 자동 migration으로 대신하지 않는다. 요청 ID는 임의의 클라이언트 header를 신뢰하지 않고 서버가 정한다.
+- 정상/오류 응답은 no-store이며 키·DSN·원문 전문·제공자 오류를 응답하지 않는다. 출처 quote는 사용자가 확인할 선택된 조문 범위이며 실제 보관 원문과 대조했다. CORS는 명시 origin·GET/POST·Content-Type, credentials 없음, X-Request-ID·Retry-After 노출이다. CORS를 인증·호출 제한으로 취급하지 않는다.
+
+### 보관 원문과 연결된 출처 HTTP
+
+[source_lookup.py](apps/api/src/law_rag_api/source_lookup.py)는 모델을 호출하지 않고
+공개된 청크 ID를 조회한다. 현재 publication만 읽으며 오래된 ID가 교체되면 404로 처리한다.
+
+```mermaid
+flowchart TD
+    Input["GET /sources/e:UUID?as_of=YYYY-MM-DD / 명시한 인용 기준일"] --> InputCheck["CalendarDate·정규 UUID 검사 / 미래 등 미지원 계획은 조회 성공으로 대체하지 않음"]
+    InputCheck -->|잘못된 날짜| Invalid["422 invalid_request"]
+    InputCheck -->|ID·조회 날짜 미지원| Missing["404 not_found"]
+    InputCheck --> Config{"DATABASE_URL 존재"}
+    Config -->|아니요| Unready["503 corpus_not_ready"]
+    Config -->|예| Select["전체15초 / resolve_published_sources / 날짜·허용 source·최신 ready manifest"]
+    Select -->|자료 미준비·스키마 없음| Unready
+    Select -->|ID가 현재 exact manifest에 없음| Missing
+    Select --> Row["published_chunks의 정확한 ID / 본문·metadata / DB 연결 종료"]
+    Row --> Pack["단일 SourceEvidence 표현 / quote·snapshot·version·위치 / 모델 호출 없음"]
+    Pack --> Verify["verify_evidence / 생성 주장 없이 같은 원문 재구성·manifest·출처 재검사 경계 재사용"]
+    Verify -->|변경·불일치| Unready
+    Verify -->|성공| Detail["200 SourceDetail / 기준일·canonical evidence·snapshot·버전·raw hash·원본 필드 위치·확인 시각 / 검색 순위·거리 제외"]
+    Select -->|DB 장애| Error["503 upstream_unavailable / 고정 안내"]
+    Input -. 시간 초과 .-> Timeout["504 timeout"]
+    Input -. 취소 .-> Cancel["CancelledError 전파"]
+    Detail --> Close["finally AsyncEngine dispose / 인용 검사 엔진도 별도 정리"]
+    Missing --> Close
+    Unready --> Close
+    Error --> Close
+    Timeout --> Close
+    Cancel --> Close
+```
+
+- `verify_citations`의 원문 검사를 `verify_evidence`로 재사용해 조회용 가짜 주장을 만들지 않는다. `SourceEvidence`는 `PackedEvidence`의 출처 정보만 표현하며 원문 조회에 검색 순위·거리·모델 호출 성공을 꾸며 넣지 않는다.
+- 출처 응답은 한 청크(최대4000자)와 원본 필드 위치를 제공하고 전체 raw JSON/XML·vector·비밀값을 노출하지 않는다. archive 조회·과거 publication 이력 API는 없다. 기존 답변에 포함된 quote/버전/공식 링크는 클라이언트에 남길 수 있으며, API가 교체된 ID를 새 버전으로 조용히 바꾸지 않는다.
+- [test_question_routes.py](apps/api/tests/test_question_routes.py), [test_source_lookup.py](apps/api/tests/test_source_lookup.py), [test_api_integration.py](apps/api/tests/test_api_integration.py)는 입력/고정 오류·상태·서버 ID·CORS·비활성·실제 DB source 일치·잘못된/교체 ID·미지원 날짜·스키마 없는 연결 DB·모델 없는 source 조회를 검사한다. 실제 공식 개발 DB+NVIDIA를 TestClient HTTP로 실행해 질문200·source200·동일 quote·snapshot·UUID 일치를 별도 확인했다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1373,8 +1449,8 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- 고정 평가셋의 검색/인용/의미적 품질 기준선과 실제 질문 HTTP 연결. 보관 원문 인용·공개 정책·LangGraph·실행 경계·실제 검색/생성 조립은 구현했다.
-- 검증된 최종 결과의 질문 API/SSE 전송. 선정 Ultra 단일 구조화 생성·NVIDIA 임베딩·공유 호출 게이트는 내부 run_question으로 연결했다.
+- 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
+- SSE 진행 전송과 HTTP 연결 종료 시 중단·정리. 선정 Ultra·임베딩·공유 호출 게이트·run_question과 최종 HTTP는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.

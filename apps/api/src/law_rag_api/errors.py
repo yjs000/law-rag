@@ -10,26 +10,50 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .contracts import Contract
+from .events import FailureCode
+
+type PublicErrorCode = Literal["not_found", "http_error"] | FailureCode
+
+_MESSAGES: dict[PublicErrorCode, str] = {
+    "invalid_request": "입력 내용을 확인해 주세요.",
+    "not_found": "요청한 자료를 찾을 수 없습니다.",
+    "http_error": "요청을 처리할 수 없습니다.",
+    "internal_error": "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    "ai_disabled": "현재 답변 기능을 사용할 수 없습니다.",
+    "corpus_not_ready": "법률자료가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+    "upstream_unavailable": "연결에 문제가 있습니다. 잠시 후 다시 시도해 주세요.",
+    "timeout": "처리 시간이 초과됐습니다. 다시 시도해 주세요.",
+    "rate_limited": "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
+    "budget_exceeded": "처리 한도를 초과했습니다. 질문을 나누어 다시 시도해 주세요.",
+    "invalid_response": "답변 검증을 마치지 못했습니다. 다시 시도해 주세요.",
+}
 
 
 class ErrorResponse(Contract):
     request_id: UUID
-    code: Literal["invalid_request", "not_found", "http_error", "internal_error"]
+    code: PublicErrorCode
     message: str
 
 
-def error_response(scope: Scope, status: int) -> JSONResponse:
-    code: Literal["invalid_request", "not_found", "http_error", "internal_error"]
-    if status == 422:
-        code, message = "invalid_request", "입력 내용을 확인해 주세요."
-    elif status == 404:
-        code, message = "not_found", "요청한 주소를 찾을 수 없습니다."
-    elif status >= 500:
-        code, message = "internal_error", "처리하지 못했습니다. 잠시 후 다시 시도해 주세요."
-    else:
-        code, message = "http_error", "요청을 처리할 수 없습니다."
-    body = ErrorResponse(request_id=scope["state"]["request_id"], code=code, message=message)
-    return JSONResponse(body.model_dump(mode="json"), status_code=status)
+def error_response(
+    scope: Scope, status: int, *, code: PublicErrorCode | None = None
+) -> JSONResponse:
+    if code is None:
+        code = (
+            "invalid_request"
+            if status == 422
+            else "not_found"
+            if status == 404
+            else "internal_error"
+            if status >= 500
+            else "http_error"
+        )
+    body = ErrorResponse(
+        request_id=scope["state"]["request_id"], code=code, message=_MESSAGES[code]
+    )
+    return JSONResponse(
+        body.model_dump(mode="json"), status_code=status, headers={"Cache-Control": "no-store"}
+    )
 
 
 class ErrorBoundary:

@@ -29,18 +29,23 @@ class Completed(EventContext):
         return self
 
 
+type FailureCode = Literal[
+    "invalid_request",
+    "rate_limited",
+    "budget_exceeded",
+    "timeout",
+    "upstream_unavailable",
+    "invalid_response",
+    "internal_error",
+    "corpus_not_ready",
+    "ai_disabled",
+]
+
+
 class Failed(EventContext):
     event: Literal["failed"]
     # No free-form provider errors, request bodies, or credentials in the wire contract.
-    code: Literal[
-        "invalid_request",
-        "rate_limited",
-        "budget_exceeded",
-        "timeout",
-        "upstream_unavailable",
-        "invalid_response",
-        "internal_error",
-    ]
+    code: FailureCode
 
 
 class Cancelled(EventContext):

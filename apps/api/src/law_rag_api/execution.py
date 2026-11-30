@@ -14,7 +14,7 @@ from pydantic import Field, ValidationError
 from .answering import AnswerDraft, GenerationResult, GraphError, ValidationDecision
 from .citations import CitationError
 from .contracts import Contract, QuestionRequest
-from .events import Cancelled, Completed, Event, EventSequence, Failed, Progress
+from .events import Cancelled, Completed, Event, EventSequence, Failed, FailureCode, Progress
 from .evidence_pack import EvidencePack, EvidencePackError
 from .nvidia_generation import GenerationError
 from .rag_graph import RAGWorkflow, RunResult, Validate
@@ -64,16 +64,7 @@ class _UserCancelled(Exception):
     pass
 
 
-def _failure_code(
-    error: Exception,
-) -> Literal[
-    "rate_limited",
-    "budget_exceeded",
-    "timeout",
-    "upstream_unavailable",
-    "invalid_response",
-    "internal_error",
-]:
+def _failure_code(error: Exception) -> FailureCode:
     if isinstance(error, _BudgetExceeded):
         return "budget_exceeded"
     if isinstance(error, TimeoutError):
@@ -81,6 +72,8 @@ def _failure_code(
     if isinstance(error, (EvidencePackError, ValidationError)):
         return "invalid_response"
     if isinstance(error, CitationError):
+        if str(error) == "citation_sources_not_ready":
+            return "corpus_not_ready"
         return "timeout" if str(error) == "citation_timeout" else "upstream_unavailable"
     if isinstance(error, (RetrievalError, GenerationError)):
         if "rate_limited" in error.code:
@@ -93,7 +86,7 @@ def _failure_code(
             return "invalid_response"
         return "upstream_unavailable"
     if isinstance(error, GraphError):
-        return "upstream_unavailable" if str(error) == "corpus_not_ready" else "invalid_response"
+        return "corpus_not_ready" if str(error) == "corpus_not_ready" else "invalid_response"
     return "internal_error"
 
 

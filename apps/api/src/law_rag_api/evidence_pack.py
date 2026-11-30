@@ -39,7 +39,7 @@ class SourceLocation(Contract):
     hierarchy: tuple[ProvisionLabel, ...] = Field(min_length=1, max_length=4)
 
 
-class PackedEvidence(Contract):
+class SourceEvidence(Contract):
     evidence: Evidence = Field(repr=False)
     version_id: UUID
     snapshot_id: UUID
@@ -50,6 +50,9 @@ class PackedEvidence(Contract):
     locations: tuple[SourceLocation, ...] = Field(min_length=1, repr=False)
     source_checked_at: datetime
     verified_current_on: CalendarDate | None
+
+
+class PackedEvidence(SourceEvidence):
     rank: int = Field(gt=0, strict=True)
     cosine_distance: float = Field(allow_inf_nan=False)
 

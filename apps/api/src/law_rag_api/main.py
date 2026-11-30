@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from .database import check_database
 from .errors import install_error_handlers
+from .question_routes import question_router
 from .settings import Settings, get_settings
 
 
@@ -34,8 +35,9 @@ def create_app(
         CORSMiddleware,
         allow_origins=config.allowed_origins,
         allow_credentials=False,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
 
     @application.get("/health", response_model=HealthResponse)
@@ -50,6 +52,7 @@ def create_app(
         response.status_code = 503
         return ReadinessResponse(status="unavailable", database="unavailable")
 
+    application.include_router(question_router(config))
     return application
 
 

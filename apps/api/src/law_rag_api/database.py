@@ -6,6 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 
+def schema_is_missing(error: SQLAlchemyError) -> bool:
+    return getattr(getattr(error, "orig", None), "sqlstate", None) in {"42P01", "3F000"}
+
+
 def postgresql_url(database_url: SecretStr) -> URL:
     url = make_url(database_url.get_secret_value())
     if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
