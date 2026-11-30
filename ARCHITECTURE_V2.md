@@ -693,6 +693,37 @@ flowchart TD
 - 부칙의 공포일을 시행일로 간주하지 않는다. 조문 시행일이 없으면 미확인으로 유지한다. 부칙의 적용 판단과 별표·첨부 해석은 이 함수의 결과만으로 확정하지 않는다.
 - 별표·첨부·개정문·이유와 새 최상위 절은 스냅샷에 그대로 보존하고 `unprocessed`에 위치·이유를 남긴다. 지원하지 않는 자료를 검색 가능한 근거라고 표시하지 않는다. `test_law_normalization.py`는 JSON/XML 역추적, 계층·가지번호, 중복 문장, 한글·emoji·공백, 긴 조문, 부칙·빈 단위, 미처리 표시와 실패 경계를 검증한다.
 
+### LangChain 청크와 근거 메타데이터
+
+[law_chunks.py](apps/api/src/law_rag_api/law_chunks.py)의 `chunk_law`는 법령 원문과
+버전·스냅샷 UUID·MST를 받아 LangChain `Document`를 반환한다. DB 저장·임베딩 호출은 하지 않는다.
+
+```mermaid
+flowchart TD
+    Args["LawDocument / version_id·snapshot_id·master_id / 크기·overlap·개수 상한"] --> Config{"정수·UUID·숫자 MST / 크기32~4000 / overlap은 절반 미만 / 최대20000개"}
+    Config -->|실패| Fail["고정 ChunkingError / 부분 결과 반환 없음"]
+    Config -->|성공| Normalize["normalize_law / 단위·원문 span·미처리 절"]
+    Normalize --> Units["조문 또는 부칙 단위별 처리 / 단위 경계를 넘지 않음"]
+    Units --> Blank{"빈 단위·공백 구간인가"}
+    Blank -->|예| Skip["SkippedText / 단위 path·구간·이유 보존"]
+    Blank -->|아니요| Range["크기 내 원문 필드 끝 우선 / 줄바꿈 / 긴 필드만 고정 길이 분할"]
+    Range --> Overlap["최대 크기 이하 / 지정 overlap / 끝까지 누락 없이 진행"]
+    Overlap --> Limit{"Document와 skipped 합계가 상한 이내"}
+    Limit -->|아니요| Fail
+    Limit -->|예| Clip["원문 span과 교차 / chunk 구간·원문 필드 구간·법률 계층 연결"]
+    Clip --> ID["스키마·버전·스냅샷·원문 hash·단위·범위·분할설정으로 UUID5"]
+    ID --> Document["LangChain Document / 정확한 page_content / 공개 원문 링크·날짜·출처·위치 메타데이터"]
+    Skip --> Result["ChunkResult / documents·skipped·unprocessed"]
+    Document --> Result
+    Normalize -->|검증 오류| SourceFail["LawParseError / 결과 없음"]
+```
+
+- 기본 1,600 Unicode code points·160 overlap은 초기 비용·검색 실험을 위한 설정이며 토큰 수나 검색 품질을 보장하지 않는다. 짧은 조문은 분리하지 않고, 긴 조문은 문장 일부가 단절될 수 있어 원문 계층과 겹침을 보존한다. 실제 검색 평가 후 조정한다.
+- 원문을 trim하지 않고 조문·부칙 단위를 섞지 않는다. 정확한 범위가 필요하므로 문자열을 재검색하는 범용 splitter 대신 원문 필드 경계를 직접 사용한다. 빈 구간은 저장 원문에 남기고 `skipped`로 명시한다. 개수 상한 실패 시 일부 청크만 성공으로 반환하지 않는다.
+- 각 Document에는 법령 ID·MST·버전·snapshot ID·원문 hash·형식·제목·공개 법령 링크·수집 시각·법령 시행일·단위의 확인된 날짜·각 원문 필드 구간을 JSON으로 직렬화 가능한 형태로 담는다. 인증된 API URL을 재사용하지 않고 숫자 MST로 공개 링크를 만든다.
+- 같은 원문·참조·설정의 재실행은 같은 ID를 만든다. 원문·스냅샷·버전·분할 설정 변경은 다른 ID가 된다. 부칙의 적용일 미확인, 별표·첨부 미처리 표시는 모든 청크에도 보존하며 이 메타데이터만으로 날짜 적합성이나 검색 공개를 승인하지 않는다.
+- [test_law_chunks.py](apps/api/tests/test_law_chunks.py)는 JSON/XML 청크와 원문 조각 복원, 겹침·누락 없음, 안정적 ID, 긴 한글·emoji, 빈 구간, 메타데이터 직렬화, 비밀값 없는 링크, 상한 실패를 검증한다. [LangChain Document](https://reference.langchain.com/python/langchain-core/documents/base/Document)는 텍스트·메타데이터 저장 타입으로 사용한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -714,7 +745,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- LangChain 청크 생성·pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화는 순수 함수로 구현됐으며 수집 명령과 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화와 LangChain Document 생성은 순수 함수로 구현됐으며 수집 명령과 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
