@@ -5,8 +5,8 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from law_rag_api.database import check_database
-from law_rag_api.settings import Settings, get_settings
+from .database import check_database
+from .settings import Settings, get_settings
 
 
 class HealthResponse(BaseModel):

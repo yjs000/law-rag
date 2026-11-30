@@ -18,7 +18,8 @@ delete/                      사용자가 보관한 이전 자료; 수정·복�
 ```
 
 현재 사용하지 않는 domain·repository·agent 계층은 만들지 않았다. 기능을 구현할 때 책임에 맞춰 추가한다.
-각 앱은 별도 Vercel 프로젝트이며 웹 출력은 `apps/web/dist`, API 진입점은 `law_rag_api.main:app`이다.
+각 앱은 별도 Vercel 프로젝트이며 웹 출력은 `apps/web/dist`다.
+API의 로컬 실행 모듈은 `law_rag_api.main:app`, Vercel 파일 탐색용 진입점은 `src.law_rag_api.main:app`이다.
 
 ## 설치와 로컬 실행
 

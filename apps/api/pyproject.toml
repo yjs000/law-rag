@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [tool.vercel]
-entrypoint = "law_rag_api.main:app"
+entrypoint = "src.law_rag_api.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
