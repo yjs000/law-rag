@@ -348,6 +348,33 @@ flowchart TD
 - 공식 계약 근거: [현행·연혁 목록 nw](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdListGuide), [ID·MST·시행일 본문](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdInfoGuide). lsHistory 전용 페이지는 HTML 안내이므로 JSON 수집 경로로 사용하지 않는다.
 - [test_law_api.py](apps/api/tests/test_law_api.py)는 식별자·시점·인증·지연·크기·실패·자원 정리를 검증한다. 실제 OC로 현행 목록과 단건 JSON 응답을 확인했으며 원문은 테스트 로그·저장소에 복사하지 않았다.
 
+### 법령 JSON 도메인 변환
+
+[law_documents.py](apps/api/src/law_rag_api/law_documents.py)는 전송·DB·모델 SDK 없이 byte 원문과 timezone이 있는 수집 시각을 받아 변경 불가 LawDocument·Provision을 만든다.
+
+```mermaid
+flowchart TD
+    Input["JSON bytes + collected_at"] --> Time{"수집 시각에 timezone 존재"}
+    Time -->|아니요| Invalid["LawParseError / 원문 없이 고정 코드"]
+    Time -->|예| Root["JSON object / 법령·기본정보·조문 필수"]
+    Root --> Meta["법령 ID 숫자 / 법령키·제목 필수 문자열 / 공포일·시행일 각각 YYYYMMDD 실제 날짜"]
+    Meta --> Rows["조문단위 단일 object 또는 비어 있지 않은 list"]
+    Rows --> Article["조문번호 필수 / 가지번호·제목·조문 시행일 선택"]
+    Article --> Tree["조·항·호·목 재귀 / 각 단위의 번호·정확한 text 조각·자식 순서 유지"]
+    Tree --> Text{"내용은 문자열 또는 문자열 목록 / 내용도 자식도 없는 단위 거부"}
+    Text -->|성공| Document["LawDocument / 공포일·시행일·수집일 구분 / 원본 bytes 그대로 보존"]
+    Text -->|실패| Invalid
+    Root -->|잘못된 형식·누락| Invalid
+    Meta -->|잘못된 타입·날짜| Invalid
+    Rows -->|잘못된 자식 타입| Invalid
+```
+
+- 원문은 공백·개행·조각 순서를 자르거나 바꾸지 않는다. singleton object와 목록은 공식 직렬화 차이로 처리한다. 알 수 없는 추가 필드도 raw_source에 그대로 보존한다.
+- 필수 법령 날짜의 빈 값·0·잘못된 달력 날짜·다른 표기를 추정하지 않고 거부한다. 선택 조문 시행일의 누락·빈 문자열은 미확인(None)이다. 수집일을 시행일로 대신하지 않는다. 소급 적용 가능성이 있으므로 공포일과 시행일의 선후를 임의의 법률 규칙으로 제한하지 않는다.
+- 부칙·별표·개정문·제개정이유 등도 원본 전체에 보존되지만 현재 Provision으로 변환하는 범위는 본칙 조·항·호·목이다. 부칙·별표의 검색용 정규화·청크 처리는 후속 작업이며 현재 검색이 제공된다고 표시하지 않는다.
+- [공식 응답 발췌 fixture](apps/api/tests/fixtures/official_law_excerpt.json)는 필수 메타데이터와 대표 조문만 담은 구조 검사 예시다. 법률 정답·완전한 코퍼스가 아니다. 실제 전체 응답은 임시 환경에서 조문 59개 변환과 원문 보존을 확인했다.
+- [test_law_documents.py](apps/api/tests/test_law_documents.py)는 실제 발췌·단일/복수 구조·필드 누락·날짜·잘못된 자식·가지번호·알 수 없는 필드·입력 미노출을 검증한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
