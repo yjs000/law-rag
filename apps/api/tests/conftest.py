@@ -38,3 +38,10 @@ def connection(engine):
         transaction = connection.begin()
         yield connection
         transaction.rollback()
+
+
+@pytest.fixture
+def collect(engine):
+    from corpus_fixtures import collect_snapshot_factory
+
+    return collect_snapshot_factory(engine)

@@ -777,8 +777,8 @@ flowchart TD
 - 벡터 청크 테이블의 생성·변경·삭제는 [0004 migration](apps/api/migrations/versions/0004_vector_chunks.py)이 소유한다. PGVectorStore는 호환 테이블의 DML만 담당하고, `SourceBase` 자동 생성은 `legal`만 대상으로 삼는다. downgrade는 해당 청크 테이블과 추가한 복합 참조 제약만 제거하며 공유 확장·스키마를 지우지 않는다.
 - [pgvector](https://github.com/pgvector/pgvector)의 저장 가능 차원과 ANN 가능 차원은 다르다. 초기 코퍼스는 원형 4096차원 exact search로 검증하며 HNSW/IVFFlat을 생성하지 않는다. 차원 축소·ANN 도입은 품질·성능 평가 뒤에 결정한다.
 - 모델 규격 `nvidia/nemotron-3.5-embed-8b|4096|passage-query|v1`은 앱의 설정·직렬화 규격이다. 제공자가 고정한 weights digest를 의미하지 않는다. 다른 규격은 앱과 DB가 거부하며 설정 문자열만 바꿔 기존 테이블에 혼합하지 않는다.
-- SDK의 자동 모델 호출은 `_PrecomputedOnly`로 거부한다. 모델 호출·DB 저장을 분리하고, 매 트랜잭션의 설정은 Transaction Pooler에서 세션 설정이 유지된다고 가정하지 않는다. 로컬 PostgreSQL·TLS·pgvector에서 검증했으며 아직 운영 DB 스키마 적용은 하지 않았다.
-- SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 RAG-50~52에서 연결한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 RAG-53/54에서 구현한다.
+- SDK의 자동 모델 호출은 `PrecomputedEmbeddingsOnly`로 거부한다. 모델 호출·DB 저장을 분리하고, 매 트랜잭션의 설정은 Transaction Pooler에서 세션 설정이 유지된다고 가정하지 않는다. 로컬 PostgreSQL·TLS·pgvector에서 검증했으며 아직 운영 DB 스키마 적용은 하지 않았다.
+- SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 RAG-50~52에서 연결한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 아래 `retrieve_published`에서 제공한다.
 - [test_vector_store.py](apps/api/tests/test_vector_store.py)는 합성 4096차원 벡터의 실제 PostgreSQL 저장·재조회·최근접 검색, 인용 메타데이터 보존, 잘못된 차원·NaN·규격·중복 ID, 중간 실패·FK·RLS, 정상·취소·시작 실패의 엔진 정리를 검증한다. 합성 벡터 검색 결과를 실제 법률 검색 품질로 간주하지 않는다.
 
 ### NVIDIA 계정 호출 대기와 공유 cooldown
@@ -1005,7 +1005,7 @@ flowchart TD
 - 성공 수집의 `finished_at`을 원문 최초 `collected_at`과 분리한다. 동일 raw가 재확인돼 기존 snapshot을 재사용해도 최신 검증 시각을 갱신한다. `current_checked_at`은 현행 목록으로 검증한 성공 이력만 모으며 연혁 조회를 현재 법률 확인으로 바꾸지 않는다.
 - 새 raw·버전·분할설정의 일부 청크가 저장됐다는 이유로 이전 snapshot의 `ready`에 섞지 않는다. 기존 pointer는 완전 검증·commit 때에만 교체한다. 다른 법령 버전의 완료 snapshot은 별도 행으로 보존하며 원문·vector를 삭제하지 않는다.
 - manifest와 ready 전환에 DB 행 잠금·트랜잭션만 사용한다. 모델 호출 중 DB를 점유하거나 분산 잠금·별도 서비스·스케줄러·실행 큐를 추가하지 않는다. 실패 시도 수·저장 전 vector까지 영속 복구하는 실행 이력 기능은 없다.
-- `published_chunks`는 SQL view이며 manifest의 전체 행 수가 맞지 않으면 해당 snapshot을 통째로 제외한다. 비공개 raw 저장소의 `VectorStore.search`를 사용자 질의 검색 경계로 재사용하지 않는다. 기준일·관할·미지원 자료 판단과 LangChain 질의 검색기는 RAG-53/54에서 구성한다. `ready`는 법률적 적용 가능성·현재성이나 답변 정확성의 승인이 아니다.
+- `published_chunks`는 SQL view이며 manifest의 전체 행 수가 맞지 않으면 해당 snapshot을 통째로 제외한다. 비공개 raw 저장소의 `VectorStore.search`를 사용자 질의 검색 경계로 재사용하지 않는다. 기준일·지원 source·조문 시행일을 검사하는 LangChain 질의 검색기는 아래에서 구성한다. 지역별 조례와 이미지·부칙 적용일의 해석은 지원하지 않는다. `ready`는 법률적 적용 가능성·현재성이나 답변 정확성의 승인이 아니다.
 - [test_publication.py](apps/api/tests/test_publication.py)는 부분 적재 제외·갱신 실패 시 보존·exact ID membership·과거 버전·재확인 시각·동률/과거 worker 거부·트랜잭션 중 동시 읽기·롤백·불완전 manifest fail-closed·RLS를 검증한다. [test_index_snapshot_cli.py](apps/api/tests/test_index_snapshot_cli.py)는 원격 확인·모드·부분 실패·취소·고정 오류·엔진 종료를 확인한다.
 
 ### 기준일·과거 사건의 검색 조건
@@ -1044,9 +1044,55 @@ flowchart TD
 
 - 명시한 과거 기준일은 그대로 검색 조건에 남긴다. 자료 미확보 여부는 이후 검색 단계에서 판정하고, 현행 자료로 과거 사건을 대신 답하지 않는다. 미래 자료에 대한 기본 지원은 없다.
 - 자연어 표기 탐지는 보수적인 추가 확인 경계이며 완전한 날짜 해석기가 아니다. 모델은 `past/uncertain`으로 추가 질문을 요청할 수 있지만 명시한 날짜를 바꾸거나 빠진 날짜·관할·목적을 사실로 채우지 않는다. 탐지된 과거 표기를 `current` 평가만으로 우회하지 못한다.
-- `effective_until`이 NULL이면 단순히 시작일 이후라는 이유로 통과하지 않는다. 지정 날짜에 공식 현행 자료로 확인했다는 양의 근거가 필요하다. 이 함수만으로 published 상태·조문별 적용일·지역 규정까지 승인하지 않으며 RAG-54에서 저장 상태·자료 범위와 결합한다.
+- `effective_until`이 NULL이면 단순히 시작일 이후라는 이유로 통과하지 않는다. 지정 날짜에 공식 현행 자료로 확인했다는 양의 근거가 필요하다. 이 함수만으로 published 상태·조문별 적용일·지역 규정까지 승인하지 않으며 아래 검색기에서 저장 상태·자료 범위와 결합한다.
 - [test_search_policy.py](apps/api/tests/test_search_policy.py)는 한국 자정 경계·현재 기본값·과거 시점 누락·날짜 충돌·미래·명시 날짜·사실 무추정·종료 미확인·범위 양끝·다른 source 거부를 검사한다. 계약 검사는 요청과 모델 출력에서 timestamp의 조용한 날짜 변환을 거부하고 JSON Schema의 date 형식을 유지하는지 확인한다.
 - 날짜 전처리는 [Pydantic BeforeValidator](https://docs.pydantic.dev/latest/concepts/validators/), 지역 시각은 [Python zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html)를 사용한다. 추가 날짜 추론 라이브러리나 LLM 호출은 없다.
+
+### 완성된 snapshot의 기준일 검색
+
+[retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 `retrieve_published`는 읽기 전용
+LangChain `PGVectorStore` 검색기다. 질문 HTTP·그래프에는 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Input["SearchConditions / k 기본6·최대30 / 전체 기본20초·최대120초"] --> Guard{"허용 source·질문 길이·한도 유효"}
+    Guard -->|아니요| Reject["invalid_retrieval_conditions / 외부 호출 없음"]
+    Guard -->|예| Read["짧은 DB 읽기 / ready manifest·실제 view 행 수 / 요청 날짜의 공식 현행 성공 수집 이력"]
+    Read --> State{"완성·최신 snapshot·버전·날짜 적합"}
+    State -->|미준비·불완전·동률·최신 미적재·현재 날짜 미확인| NotReady["not_ready / 원인 코드 / 모델 호출 없음"]
+    State -->|지원 가능한 날짜 버전 없음| EmptyDate["empty / unsupported_date / 현재 자료 대체 없음"]
+    State -->|예| Release["DB 연결·트랜잭션 종료"]
+    Release --> Embed["질문만 query 임베딩 / 공유 40RPM 게이트 / 1회 상한·남은 시간"]
+    Embed -->|429·거부·실패·형식 오류| ModelError["RetrievalError / 고정 코드·호출 수·재시도 시각 / 검색 빈 결과로 바꾸지 않음"]
+    Embed --> Vector["4096차원·유한·0이 아닌 vector 검증"]
+    Vector --> Search["PGVectorStore / published_chunks만 / 확정 version·snapshot 쌍과 spec·schema / main·조문 시행일 ≤ 기준일 필터 후 top-k"]
+    Search --> Refresh["manifest·당일 확인 이력 다시 읽기 / 선택 source 서명 비교"]
+    Refresh -->|선택 상태 변경| Changed["not_ready / publication_changed / 부분 결과·자동 추가 호출 없음"]
+    Refresh -->|동일| Check["각 ID의 manifest membership / source·version·raw hash·형식·날짜·유한 거리 재검사"]
+    Check -->|불일치| Invalid["invalid_retrieval_result"]
+    Check -->|결과 없음| Empty["empty / no_matching_chunks"]
+    Check -->|통과| Hits["ok / Document·DB의 canonical 출처·검증일·순위·cosine distance / 호출 수·경과 시간"]
+    Read -->|DB 실패| DBError["retrieval_unavailable / 비밀값 없는 오류"]
+    Search -->|DB 실패| DBError
+    Input -. 전체 시간 초과 .-> Timeout["retrieval_timeout / 모델 요청 중 호출 수 미확정이면 null"]
+    Input -. 취소 .-> Cancel["CancelledError 전달 / 결과 생성 없음"]
+    NotReady --> Close["finally PGEngine·AsyncEngine 종료 / 연결 반환"]
+    EmptyDate --> Close
+    ModelError --> Close
+    Changed --> Close
+    Invalid --> Close
+    Empty --> Close
+    Hits --> Close
+    DBError --> Close
+    Timeout --> Close
+    Cancel --> Close
+```
+
+- [database.py](apps/api/src/law_rag_api/database.py)의 공통 비동기 엔진은 TLS·NullPool·연결 5초·prepared statement 비활성에 더해 매 트랜잭션에서 `search_path=public,extensions`와 statement timeout 10초를 적용한다. 모델 요청 중 DB 연결을 점유하지 않는다. SDK의 숨은 임베딩 호출은 `PrecomputedEmbeddingsOnly`가 거부한다.
+- 현행 확인은 요청 날짜의 한국 달력 날짜와 일치하는 성공 수집 이력으로 증명한다. 최신 확인 snapshot이 아직 적재되지 않았거나 동률이면 이전 자료로 대체하지 않는다. 종료일을 모르는 과거 버전은 그 날짜의 공식 현행 확인 없이 허용하지 않는다. 동일 원문 재확인은 snapshot 재사용 상태에서도 새 수집 확인 시각을 반영하므로 재임베딩·재공개가 필요 없다.
+- 본문 조문만 검색한다. 조문 시행일 미확인·미래 조문·부칙·이미지 제외 단위는 검색 전에 제외하며 지역 조례를 추정하지 않는다. `purpose/region`은 사용자 확인 사실로 보존하고, 아직 이를 해석한 지역·용도별 필터를 만들어 넣지 않는다.
+- 결과 출처 URL은 청크의 생성 URL 대신 `LawVersion`의 검증된 canonical URL을 사용한다. 원문 hash·snapshot·manifest·날짜 검증 근거를 보존한다. cosine distance는 낮을수록 가까운 원시 거리이며 정확도·확률로 표시하지 않는다. 의미적 관련성의 승인이나 검색 기준선 평가를 대신하지 않는다.
+- [test_retrieval.py](apps/api/tests/test_retrieval.py)는 실제 TLS PostgreSQL·pgvector에서 미준비·미공개·다른 source 제외·필터 후 top-k·날짜 경계·빈 결과·429·시간 초과·취소·모델 중 DB 비점유·검색 도중 snapshot 교체·동일 원문 날짜 재확인을 검사한다. 로컬 공식 자료 3개 snapshot의 실제 NVIDIA query 임베딩 검색도 별도 확인했다. 운영 DB 마이그레이션·AI 호출 활성화는 하지 않았다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
@@ -1067,9 +1113,9 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
+- LangGraph 기반 실행 흐름·생성·인용 검증·진행 이벤트. LangChain 질의 검색기는 구현했다.
 - 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
-- published snapshot·날짜·지원 범위를 결합한 LangChain 질의 검색기. 기준일 계획과 날짜 적합성 순수 정책은 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환은 구현됐으며 질문 API에는 아직 연결하지 않았다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
+- 검색 결과의 라이브러리 독립 근거 묶음과 질문 API 연결. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
