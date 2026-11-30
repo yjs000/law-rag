@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .contracts import Contract
 from .events import FailureCode
+from .request_lifetime import RequestLifetime
 
 type PublicErrorCode = Literal["not_found", "http_error"] | FailureCode
 
@@ -112,4 +113,5 @@ def install_error_handlers(app: FastAPI) -> None:
             code=error.code if isinstance(error, PublicHTTPError) else None,
         )
 
+    app.add_middleware(RequestLifetime)
     app.add_middleware(ErrorBoundary)

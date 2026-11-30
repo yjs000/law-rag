@@ -117,7 +117,7 @@ flowchart TD
 ```
 
 - 오류 본문은 request_id·code·고정된 한국어 안내만 포함한다. 요청 본문·검증 오류 목록·외부 서비스 오류·예외 문자열을 응답이나 애플리케이션 로그에 기록하지 않는다. 처리된 오류는 원래 예외를 서버 로거로 다시 전달하지 않는다.
-- 취소 등 BaseException은 일반 내부 오류로 삼키지 않는다. 응답 시작 뒤에는 이미 보낸 데이터를 되돌릴 수 없으며, SSE 단위 오류·취소·자원 정리는 후속 전송 이슈에서 구현한다.
+- 취소 등 BaseException은 일반 내부 오류로 삼키지 않는다. 응답 시작 뒤에는 이미 보낸 데이터를 되돌릴 수 없으며, SSE 고정 오류·취소·자원 정리는 아래 전송/연결 수명 경계에서 처리한다.
 - `/ready`의 DB 불가 503은 기존 ReadinessResponse 계약을 유지한다. 모든 비정상 상태를 동일 오류로 바꾸지 않는다. CORS는 GET·POST와 Content-Type만 허용하고 X-Request-ID·Retry-After를 브라우저에 노출한다. 질문/출처의 자료 미준비·AI 비활성 등 고정 오류는 아래 라우트 계약으로 구분한다.
 
 ## 3. 연결 확인의 호출 순서와 응답 검사
@@ -319,7 +319,7 @@ flowchart TD
 
 - `failed` 코드는 잘못된 요청·요청 한도·예산·시간 초과·외부 서비스 불가·잘못된 응답·내부 오류다. 법률상 근거 부족과 분리한다.
 - 종료 이벤트는 completed·failed·cancelled 중 하나만 수락한다. 빈 결과나 추가 질문도 성공적으로 검증된 실행 결과이면 completed의 Answer에 담긴다.
-- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. 실행 취소·단일 종료와 최종 HTTP 전송은 아래에 연결했다. SSE는 아래에 연결했고 명시적 HTTP 연결 해제 감지·영속 재개·소유권·멱등성은 아직 없으며 의미 검증은 별도 평가 대상이다. completed에는 검증 게이트를 거친 최종 결과만 담는다.
+- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. 실행 취소·단일 종료와 최종 HTTP 전송은 아래에 연결했다. SSE는 아래에 연결했고 HTTP 연결 종료는 아래 수명 경계가 취소로 전달하며 영속 재개·소유권·멱등성은 아직 없으며 의미 검증은 별도 평가 대상이다. completed에는 검증 게이트를 거친 최종 결과만 담는다.
 - 두 union adapter에도 입력값 숨김을 명시한다. raw `ValidationError.errors()`를 로그·응답에 내보내지 않는 경계는 동일하다. 종료 뒤 진행·중복 종료·누락 sequence·다른 요청 혼입·중간 EOF는 [test_events.py](apps/api/tests/test_events.py)로 검증한다.
 
 ### 공식 법령 API 전송 (수집·파싱·HTTP 질문 경로 연결 전)
@@ -1466,9 +1466,48 @@ flowchart TD
 - HTTP200 전 입력/AI 비활성은 `PublicHTTPError`와 기존 ErrorResponse로 처리한다. `Last-Event-ID`가 있으면 재실행·replay를 하지 않고 거부한다. 클라이언트는 POST fetch를 사용하며 자동 재연결·자동 모델 재호출은 없다.
 - SSE의 기본 no-cache가 민감한 최종 결과 정책을 덮지 않도록 [errors.py](apps/api/src/law_rag_api/errors.py)의 응답 시작 경계가 **모든 API의 Cache-Control을 단일 no-store로 확정**한다. 요청 UUID도 같은 곳에서 확정한다. FastAPI의 keepalive comment는 도메인 이벤트·순번에 포함하지 않는다.
 - callback 계약을 재검사하고 단계가 되돌아가거나 중복되면 실패하므로 요청별 queue에 최대5개 데이터 이벤트만 들어간다. native SSE의 작은 전송 buffer와 함께 대기 메모리가 제한된다. 전송 consumer가 닫히면 producer를 종료·await하고 정상 terminal 뒤에는 provider 정리를 완료한다.
-- 프레임워크 기본 연결 종료 처리를 사용한다. ASGI 버전과 write/keepalive 시점에 따른 감지 지연을 보완하는 명시적 disconnect 감지와 JSON/출처 요청 정리는 다음 전송 수명 경계에서 연결한다.
+- 프레임워크 기본 연결 종료 처리를 사용한다. ASGI 버전과 write/keepalive 시점에 따른 감지 지연은 아래 단일 receive relay 수명 경계로 보완하고 JSON/출처 요청도 함께 정리한다.
 - [test_question_stream.py](apps/api/tests/test_question_stream.py)는 실제 native SSE 프레임·UUID/id/순서·검증 전 본문 없음·첫 진행이 종료 전 도착·잘못된 producer·추가 terminal 차단·생성기 close·전체 timeout·입력/비활성/재연결 거부를 검사한다. 실제 로컬 Uvicorn→공식 개발DB→NVIDIA 경로에서 첫 진행18.8ms·최종12.5초·진행4개+completed1개·출처200/동일quote를 확인했다. 웹 질문 UI는 아직 없다.
 - 공식 계약: [FastAPI SSE](https://fastapi.tiangolo.com/tutorial/server-sent-events/). 설치된 SDK의 native 직렬화·keepalive·ASGI 정리 경계도 대조했으며 외부 문서의 도구 설치 지시는 실행 권한으로 취급하지 않는다.
+
+### HTTP 연결 수명과 작업·세션·DB 정리
+
+[request_lifetime.py](apps/api/src/law_rag_api/request_lifetime.py)의 ASGI `RequestLifetime`은
+질문 JSON/SSE와 출처 경로에서 연결 종료를 실행 취소로 전달한다. CORS → ErrorBoundary →
+RequestLifetime → FastAPI 순서이며 단일 ASGI reader를 사용한다.
+
+```mermaid
+flowchart TD
+    Input["HTTP scope / 질문·출처 경로"] --> Managed{"관리 대상 경로인가"}
+    Managed -->|아니요| Pass["기존 앱 그대로 / 상태·문서 경로의 불필요한 작업 없음"]
+    Managed -->|예| Tasks["work task·receive relay·disconnect watcher / 메시지 queue 크기1"]
+    Tasks --> Relay["receive는 relay 하나만 읽음 / 본문 bytes·more_body 그대로 전달 / bounded backpressure"]
+    Relay -->|request body| Forward["FastAPI body parser 또는 native SSE listener가 queue로 읽음 / 중복 채널 reader 없음"]
+    Forward --> App["질문 서비스·출처 조회·SSE 실행"]
+    Relay -->|http.disconnect·receive 채널 실패| Disconnected["disconnect Event set"]
+    App --> Send["send 경계 / 종료 관측 뒤 새 write 차단 / OSError는 ClientDisconnect"]
+    Send -->|최종 body 전송 성공| Finished["response_finished true"]
+    Send -->|write 실패| Disconnected
+    Disconnected --> Completed{"최종 body를 정상 전송했는가"}
+    Completed -->|아니요| Cancel["진행 중 work.cancel / await / 닫힌 연결에 별도 오류·terminal 응답 생성 없음"]
+    Completed -->|예| Drain["이미 완료한 응답의 정상 정리 await / 뒤늦은 disconnect로 정리를 취소하지 않음"]
+    App -->|정상 종료| Drain
+    Tasks -. caller task 취소 .-> Parent["자식 취소·await 후 원래 CancelledError 전파"]
+    Cancel --> Model["실행 경계→LangGraph→NVIDIA async HTTP 대기 취소 / SDK session finally close·last inputs 제거"]
+    Cancel --> DB["진행 중 async SQL 취소·rollback/connection close / NullPool·엔진 dispose"]
+    Model --> NoNext["다음 모델 호출·재시도·재생성 시작 없음 / 원격 NVIDIA 연산 중단까지 확정하지 않음"]
+    DB --> NoNext
+    NoNext --> Cleanup["work·relay·watcher 중 남은 task cancel / 모두 gather·await / 요청 내 메모리 해제"]
+    Drain --> Cleanup
+    Parent --> Cleanup
+```
+
+- body를 다른 코드가 읽기 전에 relay가 채널을 중재하며 메시지 1개만 buffer한다. 별도 polling이나 모델·DB 연결을 유지한 watcher가 없다. native SSE의 ASGI 버전에 따른 disconnect listener와도 같은 queue를 사용하므로 채널 reader 경쟁 없이 JSON·출처·SSE를 취소한다.
+- 종료를 관측한 뒤 새 send는 차단하고 `ClientDisconnect`를 정상 연결 종료로 처리한다. 정상 최종 body 전송 직후 서버가 돌려주는 disconnect는 이미 끝난 작업의 정리를 중단시키지 않는다. 원래 호출 task의 취소는 자식들을 정리한 뒤 전파하며 모델 오류/법률적 답변 유보로 바꾸지 않는다.
+- NVIDIA SDK 1.5.0은 로컬 async HTTP 세션을 닫고 응답 대기를 중단한다. 현재 어댑터는 별도 원격 cancel 요청을 전송하지 않는다. 원격 연산·크레딧 소비가 즉시 멈췄다는 보장은 없고, 요청의 출력 토큰·시간·재호출 상한은 유지한다. 이 한계를 가짜 cancel 성공이나 자동 대체 호출로 감추지 않는다.
+- Psycopg는 asyncio 취소를 PostgreSQL 작업 취소로 전달한다. 취소 자체를 임의 쓰기의 미실행 증명으로 취급하지 않는다. 여기서 HTTP 출처/검색은 읽기 전용이고 모델 대기 전에 DB 트랜잭션을 종료한다. 계정 호출 슬롯의 짧은 승인 트랜잭션은 취소를 이유로 역으로 환불하거나 되돌리지 않는다.
+- [test_request_lifetime.py](apps/api/tests/test_request_lifetime.py)는 본문 분할/긴 한글/공백 보존·disconnect·정상 EOF 뒤 정리·caller 취소·write 실패를 검사한다. [test_http_cleanup.py](apps/api/tests/test_http_cleanup.py)는 실제 TLS PostgreSQL과 고정 NVIDIA SDK(가짜 네트워크 세션)로 JSON/SSE ASGI2.3/2.4 종료 시 HTTP 세션 close·추가 생성 없음·모델 대기 중 DB 연결0·timeout 단일 실패·취소한 pg_sleep이 서버에 남지 않음·최종 연결0을 검증한다.
+- DB 취소 계약: [Psycopg async interruption](https://www.psycopg.org/psycopg3/docs/advanced/async.html#interrupting-async-operations). 모델은 기존 [NVIDIA Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference)와 설치된 async SDK의 세션 정리 경계를 확인했다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
@@ -1490,7 +1529,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 명시적 HTTP 연결 종료 감지와 JSON/출처/SSE 중단·정리 보완. 선정 Ultra·임베딩·공유 호출 게이트·run_question·최종 HTTP·진행 SSE는 연결했다.
+- 익명 호출의 요청 크기·빈도·동시 실행 보호와 웹 질문 UI. 선정 Ultra·임베딩·공유 호출 게이트·run_question·HTTP/SSE·연결 종료 정리는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
