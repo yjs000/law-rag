@@ -724,6 +724,56 @@ flowchart TD
 - 같은 원문·참조·설정의 재실행은 같은 ID를 만든다. 원문·스냅샷·버전·분할 설정 변경은 다른 ID가 된다. 부칙의 적용일 미확인, 별표·첨부 미처리 표시는 모든 청크에도 보존하며 이 메타데이터만으로 날짜 적합성이나 검색 공개를 승인하지 않는다.
 - [test_law_chunks.py](apps/api/tests/test_law_chunks.py)는 JSON/XML 청크와 원문 조각 복원, 겹침·누락 없음, 안정적 ID, 긴 한글·emoji, 빈 구간, 메타데이터 직렬화, 비밀값 없는 링크, 상한 실패를 검증한다. [LangChain Document](https://reference.langchain.com/python/langchain-core/documents/base/Document)는 텍스트·메타데이터 저장 타입으로 사용한다.
 
+### PGVectorStore 저장·재조회와 정확 검색
+
+[vector_store.py](apps/api/src/law_rag_api/vector_store.py)는 이미 생성된 벡터를
+비공개 `retrieval.chunks`에 저장하고 재조회하는 비동기 어댑터다. 질문 검색 API나 모델 호출에는 아직 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    Operator["명시적인 Alembic upgrade / 운영은 기존 allow_production 경계"] --> Extension["이미 설치된 vector 확장은 위치 유지 / 없으면 public에 생성"]
+    Extension --> Schema["retrieval.chunks / vector 4096 / JSON metadata / 모델 규격·version·snapshot"]
+    Schema --> FK["snapshot·version 복합 FK / legal 스냅샷 참조 일치"]
+    FK --> Private["RLS / PUBLIC·anon·authenticated 권한 회수 / snapshot B-tree만 생성"]
+    Open["async with open_vector_store"] --> URL["공유 PostgreSQL URL 검증 / TLS require 이상"]
+    URL --> Engine["async psycopg / NullPool / connect5초 / prepared statement 비활성 / parameters 숨김"]
+    Engine --> Tx["매 트랜잭션 SET LOCAL search_path·statement_timeout 10초"]
+    Tx --> Existing["PGEngine.from_engine / 기존 테이블로 PGVectorStore.create / DDL 없음 / 별도 thread 없음"]
+    Existing --> Use["put / get / search"]
+    Use --> Dispose["정상·실패·취소 후 finally / await PGEngine.close / 엔진 dispose"]
+    Existing -->|연결·스키마 실패| Unavailable["고정 vector_store_unavailable / 원래 예외 미노출"]
+    Unavailable --> Dispose
+    Dispose -->|정리 실패| CloseFail["고정 vector_store_close_failed"]
+```
+
+```mermaid
+flowchart TD
+    Put["put Documents + 미리 계산한 vectors"] --> Validate["배치1~100 / 개수 일치 / UUID·스키마·문자열 길이·규격 / 중복 ID 금지"]
+    Validate --> Vector["각 vector 길이4096 / 유한 실수 / bool·전체0 금지"]
+    Vector --> Metadata["고정 embedding_spec / version·snapshot UUID / JSON 직렬화 확인"]
+    Metadata --> Insert["SDK aadd_embeddings / 행마다 upsert·commit / FK와 DB 차원·규격 검사"]
+    Insert -->|성공| IDs["저장 ID 반환 / ready 전환 없음"]
+    Insert -->|중간 실패| Staged["고정 vector_write_failed / 앞 행이 남을 수 있음 / 공개 완료로 취급하지 않음"]
+    Validate -->|실패| Reject["고정 VectorStoreError / 전송 전 종료"]
+    Vector -->|실패| Reject
+    Get["get IDs / 최대100"] --> Empty{"빈 목록인가"}
+    Empty -->|예| NoRows["DB 조회 없이 빈 목록"]
+    Empty -->|아니요| Fetch["UUID 검증 / SDK aget_by_ids"]
+    Search["search query vector / k1~30"] --> QueryCheck["동일4096·유한·nonzero / bool k 거부"]
+    QueryCheck --> Exact["고정 모델 규격 filter / cosine exact search / ANN 없음"]
+    Fetch --> Documents["Document / UUID metadata 문자열 복원 / 출처·인용 구간 유지"]
+    Exact --> Documents
+    Fetch -->|실패| ReadFail["고정 vector_read_failed"]
+    Exact -->|실패| SearchFail["고정 vector_search_failed"]
+```
+
+- 벡터 청크 테이블의 생성·변경·삭제는 [0004 migration](apps/api/migrations/versions/0004_vector_chunks.py)이 소유한다. PGVectorStore는 호환 테이블의 DML만 담당하고, `SourceBase` 자동 생성은 `legal`만 대상으로 삼는다. downgrade는 해당 청크 테이블과 추가한 복합 참조 제약만 제거하며 공유 확장·스키마를 지우지 않는다.
+- [pgvector](https://github.com/pgvector/pgvector)의 저장 가능 차원과 ANN 가능 차원은 다르다. 초기 코퍼스는 원형 4096차원 exact search로 검증하며 HNSW/IVFFlat을 생성하지 않는다. 차원 축소·ANN 도입은 품질·성능 평가 뒤에 결정한다.
+- 모델 규격 `nvidia/nemotron-3.5-embed-8b|4096|passage-query|v1`은 앱의 설정·직렬화 규격이다. 제공자가 고정한 weights digest를 의미하지 않는다. 다른 규격은 앱과 DB가 거부하며 설정 문자열만 바꿔 기존 테이블에 혼합하지 않는다.
+- SDK의 자동 모델 호출은 `_PrecomputedOnly`로 거부한다. 모델 호출·DB 저장을 분리하고, 매 트랜잭션의 설정은 Transaction Pooler에서 세션 설정이 유지된다고 가정하지 않는다. 로컬 PostgreSQL·TLS·pgvector에서 검증했으며 아직 운영 DB 스키마 적용은 하지 않았다.
+- SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 RAG-50~52에서 연결한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 RAG-53/54에서 구현한다.
+- [test_vector_store.py](apps/api/tests/test_vector_store.py)는 합성 4096차원 벡터의 실제 PostgreSQL 저장·재조회·최근접 검색, 인용 메타데이터 보존, 잘못된 차원·NaN·규격·중복 ID, 중간 실패·FK·RLS, 정상·취소·시작 실패의 엔진 정리를 검증한다. 합성 벡터 검색 결과를 실제 법률 검색 품질로 간주하지 않는다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -745,7 +795,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
-- pgvector 벡터 적재·검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화와 LangChain Document 생성은 순수 함수로 구현됐으며 수집 명령과 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
+- 실제 NVIDIA 임베딩 생성과 벡터 적재 실행·기준일/공개 상태 검색·활성 버전 공개와 코퍼스 갱신. 원문 위치 정규화·LangChain Document·PGVectorStore 저장 계약은 구현됐으며 수집 명령·질문 API와 아직 연결하지 않았다. 공식 API 전송·변환·원문/버전 저장·수동 수집은 위에서 설명한 구현 범위다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 

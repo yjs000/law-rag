@@ -75,6 +75,7 @@ class LawVersion(SourceBase):
 class LawSnapshot(SourceBase):
     __tablename__ = "law_snapshots"
     __table_args__ = (
+        UniqueConstraint("snapshot_id", "version_id", name="uq_snapshot_version_reference"),
         UniqueConstraint(
             "version_id", "source_format", "raw_sha256", name="uq_law_snapshot_content"
         ),

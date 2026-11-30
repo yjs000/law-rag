@@ -1,0 +1,244 @@
+import asyncio
+import os
+from copy import deepcopy
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import insert, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DataError, ProgrammingError
+
+from law_rag_api.law_chunks import chunk_law
+from law_rag_api.law_documents import parse_law_json
+from law_rag_api.source_models import LawSnapshot, LawSource, LawVersion
+from law_rag_api.vector_store import (
+    EMBEDDING_DIMENSIONS,
+    EMBEDDING_SPEC,
+    VectorStoreError,
+    open_vector_store,
+    validate_vector,
+)
+
+
+def vector(axis=0):
+    result = [0.0] * EMBEDDING_DIMENSIONS
+    result[axis] = 1.0
+    return result
+
+
+@pytest.fixture
+def seeded(engine):
+    raw = (Path(__file__).parent / "fixtures/official_law_excerpt.json").read_bytes()
+    doc = parse_law_json(raw, collected_at=datetime(2026, 11, 30, tzinfo=UTC))
+    master_id = str(uuid4().int)[:15]
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM retrieval.chunks"))
+        connection.execute(
+            pg_insert(LawSource).values(source_id=doc.law_id).on_conflict_do_nothing()
+        )
+        version_id = connection.execute(
+            insert(LawVersion)
+            .values(
+                source_id=doc.law_id,
+                master_id=master_id,
+                version_key=doc.version_key,
+                title=doc.title,
+                source_url=f"https://www.law.go.kr/법령?lsiSeq={master_id}",
+                promulgated_on=doc.promulgated_on,
+                effective_from=doc.effective_from,
+            )
+            .returning(LawVersion.version_id)
+        ).scalar_one()
+        snapshot_id = connection.execute(
+            insert(LawSnapshot)
+            .values(
+                version_id=version_id,
+                source_format="JSON",
+                raw_source=raw,
+                raw_sha256=sha256(raw).digest(),
+                collected_at=doc.collected_at,
+            )
+            .returning(LawSnapshot.snapshot_id)
+        ).scalar_one()
+    result = chunk_law(doc, version_id=version_id, snapshot_id=snapshot_id, master_id=master_id)
+    return result.documents, SecretStr(os.environ["TEST_DATABASE_URL"])
+
+
+def test_real_pgvector_4096_roundtrip_preserves_ids_and_metadata(seeded, engine):
+    documents, url = seeded
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            ids = await store.put(documents, [vector(i) for i in range(len(documents))])
+            returned = {doc.id: doc for doc in await store.get(ids)}
+            assert set(returned) == set(ids)
+            for original in documents:
+                assert returned[original.id].page_content == original.page_content
+                assert returned[original.id].metadata == original.metadata | {
+                    "embedding_spec": EMBEDDING_SPEC
+                }
+            nearest = await store.search(vector(1), k=1)
+            assert nearest[0].id == documents[1].id
+            assert await store.get([]) == []
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        assert (
+            connection.scalar(text("SELECT vector_dims(embedding) FROM retrieval.chunks LIMIT 1"))
+            == 4096
+        )
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_indexes WHERE schemaname='retrieval' "
+                    "AND (indexdef LIKE '%hnsw%' OR indexdef LIKE '%ivfflat%')"
+                )
+            )
+            == 0
+        )
+        assert (
+            connection.scalar(
+                text("SELECT search_state FROM legal.law_versions ORDER BY version_id LIMIT 1")
+            )
+            == "not_indexed"
+        )
+
+
+def test_invalid_vector_batch_fails_before_any_writes(seeded, engine):
+    documents, url = seeded
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            with pytest.raises(VectorStoreError, match="invalid_embedding"):
+                await store.put(documents[:2], [vector(), [1.0]])
+            with pytest.raises(VectorStoreError, match="invalid_vector_batch"):
+                await store.put(documents[:2], [vector()])
+            with pytest.raises(VectorStoreError, match="duplicate_chunk_id"):
+                await store.put([documents[0], documents[0]], [vector(), vector()])
+            with pytest.raises(VectorStoreError, match="invalid_search_limit"):
+                await store.search(vector(), k=True)
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM retrieval.chunks")) == 0
+
+
+def test_incompatible_model_spec_is_rejected(seeded):
+    documents, url = seeded
+    bad = deepcopy(documents[0])
+    bad.metadata["embedding_spec"] = "different-model|2048"
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            with pytest.raises(VectorStoreError, match="invalid_chunk_metadata"):
+                await store.put([bad], [vector()])
+
+    asyncio.run(scenario())
+
+
+def test_database_rejects_mismatched_snapshot_version_without_publication(seeded, engine):
+    documents, url = seeded
+    bad = deepcopy(documents[1])
+    bad.metadata["version_id"] = str(uuid4())
+
+    async def scenario():
+        async with open_vector_store(url) as store:
+            with pytest.raises(VectorStoreError, match="vector_write_failed") as error:
+                await store.put([documents[0], bad], [vector(), vector(1)])
+            assert error.value.__cause__ is None
+            assert str(error.value) == "vector_write_failed"
+            # SDK per-row commits leave an explicitly staged prefix; never claim batch atomicity.
+            assert len(await store.get([documents[0].id])) == 1
+            assert await store.get([bad.id]) == []
+
+    asyncio.run(scenario())
+    with engine.connect() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT count(*) FROM legal.law_versions WHERE search_state='ready'")
+            )
+            == 0
+        )
+
+
+def test_private_table_and_vector_dimension_constraints(connection):
+    connection.execute(text("SET LOCAL ROLE anon"))
+    with pytest.raises(ProgrammingError), connection.begin_nested():
+        connection.execute(text("SELECT * FROM retrieval.chunks"))
+    connection.execute(text("RESET ROLE"))
+    with pytest.raises(DataError, match="4096"), connection.begin_nested():
+        connection.execute(
+            text(
+                "INSERT INTO retrieval.chunks(langchain_id,content,embedding,"
+                "langchain_metadata,embedding_spec,version_id,snapshot_id) "
+                "VALUES(gen_random_uuid(),'example','[1,2,3]','{}','bad',"
+                "gen_random_uuid(),gen_random_uuid())"
+            )
+        )
+
+
+def test_context_closes_engine_after_normal_use_and_cancellation(seeded, monkeypatch):
+    import law_rag_api.vector_store as module
+
+    _, url = seeded
+    created = []
+    original = module.create_async_engine
+
+    def track(*args, **kwargs):
+        engine = original(*args, **kwargs)
+        created.append(engine)
+        return engine
+
+    monkeypatch.setattr(module, "create_async_engine", track)
+    disposed = []
+
+    async def scenario():
+        from sqlalchemy import event
+
+        async with open_vector_store(url):
+            event.listen(
+                created[-1].sync_engine, "engine_disposed", lambda _: disposed.append(True)
+            )
+        with pytest.raises(asyncio.CancelledError):
+            async with open_vector_store(url):
+                event.listen(
+                    created[-1].sync_engine, "engine_disposed", lambda _: disposed.append(True)
+                )
+                raise asyncio.CancelledError
+
+    asyncio.run(scenario())
+    assert disposed == [True, True]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [[], [0.0] * 4096, [float("nan")] * 4096, [float("inf")] * 4096, [True] * 4096, [1.0] * 2048],
+)
+def test_wrong_dimension_nonfinite_and_zero_vectors_are_rejected(bad):
+    with pytest.raises(VectorStoreError, match="invalid_embedding"):
+        validate_vector(bad)
+
+
+def test_no_database_creation_on_open_failure(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import law_rag_api.vector_store as module
+
+    close = AsyncMock()
+    monkeypatch.setattr(module.PGEngine, "close", close)
+    monkeypatch.setattr(
+        module.PGVectorStore, "create", AsyncMock(side_effect=ValueError("private error"))
+    )
+
+    async def scenario():
+        with pytest.raises(VectorStoreError, match="vector_store_unavailable") as error:
+            async with open_vector_store(SecretStr("postgresql://localhost/law_rag_test")):
+                raise AssertionError("must not open")
+        assert "private" not in str(error.value)
+
+    asyncio.run(scenario())
+    close.assert_awaited_once()
