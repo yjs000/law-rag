@@ -58,6 +58,41 @@ class RetrievedSource:
 
 
 @dataclass(frozen=True)
+class PublishedSource:
+    source: RetrievedSource
+    chunk_ids: frozenset[str]
+    max_chars: int
+    overlap: int
+
+    @property
+    def identity(self) -> tuple[object, ...]:
+        source = self.source
+        return (
+            source.source_id,
+            source.version_id,
+            source.snapshot_id,
+            source.version_key,
+            source.manifest_sha256,
+            source.effective_from,
+            source.effective_until,
+            source.title,
+            source.source_url,
+            source.raw_sha256,
+            source.source_format,
+            self.chunk_ids,
+            self.max_chars,
+            self.overlap,
+        )
+
+
+@dataclass(frozen=True)
+class SourceSelection:
+    status: Literal["ready", "empty", "not_ready"]
+    reason: str | None
+    sources: tuple[PublishedSource, ...]
+
+
+@dataclass(frozen=True)
 class SearchHit:
     document: Document = field(repr=False)
     source: RetrievedSource
@@ -165,6 +200,41 @@ async def _read_state(
     return rows, observed
 
 
+async def resolve_published_sources(
+    engine: AsyncEngine, conditions: SearchConditions
+) -> SourceSelection:
+    """Shared manifest/date boundary for retrieval and raw-source citation checks."""
+    if not conditions.source_ids or not set(conditions.source_ids) <= set(SOLAR_SOURCE_IDS):
+        raise RetrievalError("invalid_retrieval_conditions")
+    rows, observed = await _read_state(engine, conditions)
+    chosen, status, reason = _choose_sources(rows, observed, conditions)
+    if status is not None:
+        return SourceSelection(status, reason, ())
+    proofs = {(row.version_id, row.snapshot_id): row.checked_at for row in observed}
+    sources = []
+    for row in chosen:
+        proof = proofs.get((row.version_id, row.snapshot_id))
+        source = RetrievedSource(
+            row.source_id,
+            row.version_id,
+            row.snapshot_id,
+            row.version_key,
+            row.title,
+            row.source_url,
+            row.effective_from,
+            row.effective_until,
+            max(row.source_checked_at, proof or row.source_checked_at),
+            conditions.as_of if proof is not None else None,
+            bytes(row.raw_sha256).hex(),
+            row.source_format,
+            row.manifest_sha256,
+        )
+        sources.append(
+            PublishedSource(source, frozenset(map(str, row.chunk_ids)), row.max_chars, row.overlap)
+        )
+    return SourceSelection("ready", None, tuple(sources))
+
+
 async def retrieve_published(
     conditions: SearchConditions,
     *,
@@ -203,11 +273,11 @@ async def retrieve_published(
     pg_engine = PGEngine.from_engine(engine)
     try:
         async with asyncio.timeout(timeout_seconds):
-            rows, observed = await _read_state(engine, conditions)
+            selection = await resolve_published_sources(engine, conditions)
             # The DB connection/transaction is closed before any model request.
-            candidates, status, reason = _choose_sources(rows, observed, conditions)
-            if status is not None:
-                return result(status, reason)
+            candidates = selection.sources
+            if selection.status != "ready":
+                return result(selection.status, selection.reason)
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
                 raise RetrievalError("retrieval_timeout")
@@ -249,8 +319,8 @@ async def retrieve_published(
             pairs = [
                 {
                     "$and": [
-                        {"version_id": {"$eq": str(row.version_id)}},
-                        {"snapshot_id": {"$eq": str(row.snapshot_id)}},
+                        {"version_id": {"$eq": str(row.source.version_id)}},
+                        {"snapshot_id": {"$eq": str(row.source.snapshot_id)}},
                     ]
                 }
                 for row in candidates
@@ -268,47 +338,28 @@ async def retrieve_published(
                     ]
                 },
             )
-            fresh_rows, fresh_observed = await _read_state(engine, conditions)
-            fresh, fresh_status, _ = _choose_sources(fresh_rows, fresh_observed, conditions)
-
-            def signature(row: Any) -> tuple[Any, ...]:
-                return (
-                    row.source_id,
-                    row.version_id,
-                    row.snapshot_id,
-                    row.manifest_sha256,
-                    row.effective_from,
-                    row.effective_until,
-                    row.title,
-                    row.source_url,
-                    bytes(row.raw_sha256),
-                    row.source_format,
-                )
-
-            if fresh_status is not None or {signature(row) for row in fresh} != {
-                signature(row) for row in candidates
+            fresh = await resolve_published_sources(engine, conditions)
+            if fresh.status != "ready" or {row.identity for row in fresh.sources} != {
+                row.identity for row in candidates
             }:
                 return result("not_ready", "publication_changed")
-            by_reference = {(str(row.version_id), str(row.snapshot_id)): row for row in candidates}
-            members = {
-                str(row.snapshot_id): {str(identifier) for identifier in row.chunk_ids}
-                for row in candidates
-            }
-            verified_at = {
-                (str(row.version_id), str(row.snapshot_id)): row.checked_at for row in observed
+            by_reference = {
+                (str(row.source.version_id), str(row.source.snapshot_id)): row for row in candidates
             }
             hits: list[SearchHit] = []
             for rank, (original, distance) in enumerate(documents, 1):
                 doc = document_with_string_ids(original)
                 metadata = doc.metadata
-                row = by_reference.get((metadata["version_id"], metadata["snapshot_id"]))
+                selected = by_reference.get((metadata["version_id"], metadata["snapshot_id"]))
+                row = selected.source if selected is not None else None
                 if (
                     row is None
                     or not math.isfinite(distance)
-                    or doc.id not in members[metadata["snapshot_id"]]
+                    or selected is None
+                    or doc.id not in selected.chunk_ids
                     or metadata.get("source_id") != row.source_id
                     or metadata.get("source_version") != row.version_key
-                    or metadata.get("source_sha256") != bytes(row.raw_sha256).hex()
+                    or metadata.get("source_sha256") != row.raw_sha256
                     or metadata.get("source_format") != row.source_format
                     or metadata.get("embedding_spec") != EMBEDDING_SPEC
                     or metadata.get("chunk_schema") != CHUNK_SCHEMA
@@ -316,23 +367,7 @@ async def retrieve_published(
                     or calendar_date(metadata.get("unit_effective_from")) > conditions.as_of
                 ):
                     raise RetrievalError("invalid_retrieval_result", model_calls=calls)
-                proof = verified_at.get((str(row.version_id), str(row.snapshot_id)))
-                source = RetrievedSource(
-                    source_id=row.source_id,
-                    version_id=row.version_id,
-                    snapshot_id=row.snapshot_id,
-                    version_key=row.version_key,
-                    title=row.title,
-                    source_url=row.source_url,
-                    effective_from=row.effective_from,
-                    effective_until=row.effective_until,
-                    source_checked_at=max(row.source_checked_at, proof or row.source_checked_at),
-                    verified_current_on=conditions.as_of if proof is not None else None,
-                    raw_sha256=bytes(row.raw_sha256).hex(),
-                    source_format=row.source_format,
-                    manifest_sha256=row.manifest_sha256,
-                )
-                hits.append(SearchHit(doc, source, rank, float(distance)))
+                hits.append(SearchHit(doc, row, rank, float(distance)))
             if len(hits) > k:
                 raise RetrievalError("invalid_retrieval_result", model_calls=calls)
             return result(
