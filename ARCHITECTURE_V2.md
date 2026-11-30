@@ -251,6 +251,37 @@ flowchart TD
 - URL은 law.go.kr 공개 문서와 문서 식별용 query만 허용한다. OC·키가 포함된 인증 API URL은 거부한다. 이 검사는 실제 URL 접근·법령 진위·주장의 의미를 검증하지 않는다.
 - 시스템 실패는 법률상 근거 부족 상태와 구분한다. 실제 법령이 아닌 정상·빈 결과·사건 시점 확인·충돌·과거 미지원 예시는 [test_contracts.py](apps/api/tests/test_contracts.py)에 있으며 평가 정답으로 사용하지 않는다.
 
+### 진행·종료 이벤트 계약 (HTTP/SSE 연결 전)
+
+[events.py](apps/api/src/law_rag_api/events.py)는 요청 UUID·1부터 시작하는 sequence·event로 wire 계약을 정의한다. 진행 이벤트는 단계 이름만 포함하며 모델의 미확정 답변 조각을 받지 않는다.
+
+```mermaid
+flowchart TD
+    Event["event_adapter / 알 수 없는 필드·타입 거부"] --> Kind{"progress / completed / failed / cancelled"}
+    Kind -->|progress| Phase["accepted / retrieving / generating / validating"]
+    Kind -->|completed| Answer["Answer 계약 + 이벤트와 답변 UUID 일치"]
+    Kind -->|failed| Error["고정 오류 코드 / 외부 오류 상세 없음"]
+    Kind -->|cancelled| Cancel["사용자 취소 / 연결 해제"]
+    Phase --> Guard
+    Answer --> Guard
+    Error --> Guard
+    Cancel --> Guard
+    Guard{"EventSequence.accept / 종료 전·동일 UUID·연속 sequence"} -->|실패| Reject["ValueError / 기존 상태 보존"]
+    Guard -->|성공| Advance["last_sequence 갱신"]
+    Advance --> Terminal{"종료 이벤트인가"}
+    Terminal -->|아니요| Wait["다음 이벤트 대기"]
+    Wait --> Event
+    Terminal -->|예| Closed["terminated / 이후 모든 이벤트 거부"]
+    EOF["EventSequence.finish / 스트림 끝 확인"] --> End{"종료 이벤트 수신 여부"}
+    End -->|예| Done["완전한 스트림"]
+    End -->|아니요| Incomplete["ValueError / 중간 종료"]
+```
+
+- `failed` 코드는 잘못된 요청·요청 한도·예산·시간 초과·외부 서비스 불가·잘못된 응답·내부 오류다. 법률상 근거 부족과 분리한다.
+- 종료 이벤트는 completed·failed·cancelled 중 하나만 수락한다. 빈 결과나 추가 질문도 성공적으로 검증된 실행 결과이면 completed의 Answer에 담긴다.
+- EventSequence는 호출자가 직렬로 사용하는 요청 내 메모리 검증기다. HTTP 전송·연결 해제 감지·실행 취소·영속 재개·소유권·멱등성·의미 검증은 아직 구현하지 않았다. 실제 전송 시 이 검증기를 거치고 인용·의미 검증 후에만 completed를 발행해야 한다.
+- 두 union adapter에도 입력값 숨김을 명시한다. raw `ValidationError.errors()`를 로그·응답에 내보내지 않는 경계는 동일하다. 종료 뒤 진행·중복 종료·누락 sequence·다른 요청 혼입·중간 EOF는 [test_events.py](apps/api/tests/test_events.py)로 검증한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |

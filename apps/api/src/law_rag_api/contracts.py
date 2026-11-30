@@ -133,4 +133,6 @@ Answer = Annotated[
     Answered | NeedsClarification | InsufficientEvidence | OutOfScope,
     Field(discriminator="status"),
 ]
-answer_adapter: TypeAdapter[Answer] = TypeAdapter(Answer)
+answer_adapter: TypeAdapter[Answer] = TypeAdapter(
+    Answer, config=ConfigDict(hide_input_in_errors=True)
+)
