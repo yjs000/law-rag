@@ -2,6 +2,7 @@ from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 
@@ -17,6 +18,15 @@ def postgresql_url(database_url: SecretStr) -> URL:
 
 def create_database_engine(database_url: SecretStr) -> Engine:
     return create_engine(
+        postgresql_url(database_url),
+        connect_args={"connect_timeout": 5, "prepare_threshold": None},
+        poolclass=NullPool,
+        hide_parameters=True,
+    )
+
+
+def create_async_database_engine(database_url: SecretStr) -> AsyncEngine:
+    return create_async_engine(
         postgresql_url(database_url),
         connect_args={"connect_timeout": 5, "prepare_threshold": None},
         poolclass=NullPool,

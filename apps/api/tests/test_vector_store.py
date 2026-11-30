@@ -186,14 +186,14 @@ def test_context_closes_engine_after_normal_use_and_cancellation(seeded, monkeyp
 
     _, url = seeded
     created = []
-    original = module.create_async_engine
+    original = module.create_async_database_engine
 
     def track(*args, **kwargs):
         engine = original(*args, **kwargs)
         created.append(engine)
         return engine
 
-    monkeypatch.setattr(module, "create_async_engine", track)
+    monkeypatch.setattr(module, "create_async_database_engine", track)
     disposed = []
 
     async def scenario():

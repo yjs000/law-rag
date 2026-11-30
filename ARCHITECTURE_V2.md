@@ -774,6 +774,40 @@ flowchart TD
 - SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 RAG-50~52에서 연결한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 RAG-53/54에서 구현한다.
 - [test_vector_store.py](apps/api/tests/test_vector_store.py)는 합성 4096차원 벡터의 실제 PostgreSQL 저장·재조회·최근접 검색, 인용 메타데이터 보존, 잘못된 차원·NaN·규격·중복 ID, 중간 실패·FK·RLS, 정상·취소·시작 실패의 엔진 정리를 검증한다. 합성 벡터 검색 결과를 실제 법률 검색 품질로 간주하지 않는다.
 
+### NVIDIA 계정 호출 대기와 공유 cooldown
+
+[provider_budget.py](apps/api/src/law_rag_api/provider_budget.py)의 비동기 게이트는
+동일 DB를 사용하는 NVIDIA 임베딩·생성 호출의 공통 진입점으로 구현했다. 아직 모델 호출과 연결하지 않았다.
+사용자가 확인한 40 RPM을 바탕으로 1.5초 간격을 적용하며, 실제 서버가 더 엄격하면 그 오류를 따른다.
+
+```mermaid
+flowchart TD
+    Open["open_provider_budget / 비밀 DB URL"] --> Engine["공유 async DB factory / TLS·NullPool·connect5초·prepared 비활성"]
+    Engine --> Acquire["acquire / 유한한 양수·최대120초 대기 예산"]
+    Acquire --> Timeout["asyncio.timeout / 대기 전체 상한"]
+    Timeout --> Transaction["짧은 DB 트랜잭션 / statement timeout5초"]
+    Transaction --> Row["고정 nvidia-nim 행 생성 또는 유지 / FOR UPDATE 잠금"]
+    Row --> Clock["잠금 확보 뒤 DB clock_timestamp로 현재 시각 확인"]
+    Clock --> Due{"next_allowed_at에 도달했는가"}
+    Due -->|예| Take["현재 DB 시각 + 1.5초로 갱신 / commit / 허용 반환"]
+    Due -->|아니요| Wait["남은 초 계산 / 트랜잭션 종료 / sleep"]
+    Wait -->|깨어난 뒤 재검사| Transaction
+    Timeout -->|상한 초과| Limit["고정 provider_wait_exceeded / 호출 허용 안 함"]
+    Transaction -->|DB 오류| Fail["고정 provider_budget_unavailable / 로컬 우회 없음"]
+    Defer["defer / timezone 있는 절대 대기 시각"] --> Backoff["짧은 upsert / 기존·새 시각 중 더 늦은 값 / commit"]
+    Backoff --> Row
+    Take --> Close["사용 범위 종료 또는 취소 / finally await engine.dispose"]
+    Limit --> Close
+    Fail --> Close
+    Backoff --> Close
+    Close -->|정리 실패| CloseFail["고정 provider_budget_close_failed"]
+```
+
+- [0005 migration](apps/api/migrations/versions/0005_nvidia_admission.py)이 비공개 `retrieval.provider_budget` 한 행을 관리한다. 키·질문·응답·사용자 정보를 저장하지 않는다. SDK별·프로세스별 limiter로 한도를 각각 소비하지 않고 같은 DB의 계정 슬롯을 공유한다. 서로 다른 DB의 호출까지 합산하는 서비스는 구현하지 않았다.
+- 대기 전에 연결과 트랜잭션을 반환하고 깨어나면 다시 잠금·DB 시각을 확인한다. 여러 worker가 같은 대기 시각에 깨어나도 하나만 다음 호출을 허용받는다. 취소·한도 초과는 추가 슬롯을 예약하지 않는다. 허용 직후 취소한 슬롯은 보수적으로 소비된 채 남을 수 있다.
+- timezone 없는 cooldown을 거부하고, 더 짧은 cooldown이 기존 제한을 해제하지 못하게 한다. 40 RPM은 계정 표시값이며 서버 보장이나 실제 부하 측정값으로 취급하지 않는다. 실제 429 처리는 다음 임베딩 어댑터 연결에서 수행한다.
+- [test_provider_budget.py](apps/api/tests/test_provider_budget.py)는 실제 PostgreSQL에서 독립 worker의 동시 경쟁·대기 중 연결 해제·공유 cooldown·만료·취소·RLS를 확인한다. 잘못된 대기 인수는 DB 연결 전에 거부한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
