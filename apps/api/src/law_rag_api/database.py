@@ -1,20 +1,23 @@
 from pydantic import SecretStr
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 
-def create_database_engine(database_url: SecretStr) -> Engine:
+def postgresql_url(database_url: SecretStr) -> URL:
     url = make_url(database_url.get_secret_value())
     if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
         raise ValueError("only PostgreSQL database URLs are supported")
     sslmode = url.query.get("sslmode", "require")
     if sslmode not in {"require", "verify-ca", "verify-full"}:
         sslmode = "require"
-    url = url.set(drivername="postgresql+psycopg").update_query_dict({"sslmode": sslmode})
+    return url.set(drivername="postgresql+psycopg").update_query_dict({"sslmode": sslmode})
+
+
+def create_database_engine(database_url: SecretStr) -> Engine:
     return create_engine(
-        url,
+        postgresql_url(database_url),
         connect_args={"connect_timeout": 5, "prepare_threshold": None},
         poolclass=NullPool,
         hide_parameters=True,
