@@ -126,9 +126,11 @@ main:focus {
   padding: var(--space-small) var(--space-medium);
   background: var(--color-surface);
   transform: translateY(-200%);
+  clip-path: inset(50%);
 }
 .skip-link:focus {
   transform: none;
+  clip-path: none;
 }
 @media (max-width: 480px) {
   main {
@@ -187,4 +189,15 @@ summary {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.run-state,
+.answered-question {
+  margin-block: var(--space-medium);
+  overflow-wrap: anywhere;
+}
+.button-secondary {
+  background: transparent;
+  color: var(--color-action);
+  border-color: var(--color-action);
 }
