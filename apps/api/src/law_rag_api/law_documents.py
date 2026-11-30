@@ -32,6 +32,7 @@ class LawDocument:
     collected_at: datetime
     provisions: tuple[Provision, ...] = field(repr=False)
     raw_source: bytes = field(repr=False)
+    source_format: Literal["JSON", "XML"] = "JSON"
 
 
 def law_date(value: object) -> date:

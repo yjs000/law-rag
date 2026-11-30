@@ -375,6 +375,36 @@ flowchart TD
 - [공식 응답 발췌 fixture](apps/api/tests/fixtures/official_law_excerpt.json)는 필수 메타데이터와 대표 조문만 담은 구조 검사 예시다. 법률 정답·완전한 코퍼스가 아니다. 실제 전체 응답은 임시 환경에서 조문 59개 변환과 원문 보존을 확인했다.
 - [test_law_documents.py](apps/api/tests/test_law_documents.py)는 실제 발췌·단일/복수 구조·필드 누락·날짜·잘못된 자식·가지번호·알 수 없는 필드·입력 미노출을 검증한다.
 
+### JSON 우선·XML 스키마 폴백 (수집 상태 저장 전)
+
+[law_loading.py](apps/api/src/law_rag_api/law_loading.py)의 load_law는 같은 ID 또는 MST·시행일을 유지하면서 최대 2번 요청한다. 인증·네트워크 실패를 다른 형식으로 우회하지 않는다.
+
+```mermaid
+flowchart TD
+    Start["load_law / 참조·수집 시각"] --> JSON["get_law JSON 1회"]
+    JSON -->|전송 오류| Transport["LawLoadError / json_transport·고정 코드"]
+    JSON --> Parse["parse_law_json / 도메인 스키마 검증"]
+    Parse -->|성공| Identity["요청한 법령 ID·시행일과 일치 확인"]
+    Identity -->|일치| Result["LoadedLaw / format JSON / fallback_reason 없음"]
+    Parse -->|LawParseError| Reason["json_schema 오류 코드 보존"]
+    Identity -->|불일치| Reason
+    Reason --> XML["같은 참조로 get_law XML 1회"]
+    XML -->|전송 오류| XTransport["LawLoadError / xml_transport·폴백 사유"]
+    XML --> Security["8MiB / defusedxml / DTD·엔티티·외부 참조 금지"]
+    Security --> Convert["속성·반복 태그·정확한 leaf text 보존 / 깊이 32 / 혼합 본문·속성 충돌 거부"]
+    Convert --> Schema["같은 JSON 도메인 검증·ID·시행일 확인"]
+    Schema -->|성공| XResult["LoadedLaw / format XML / 원래 XML bytes·폴백 사유"]
+    Security -->|실패| Failure["LawLoadError / xml_schema·폴백 사유 / 성공으로 처리 안 함"]
+    Convert -->|실패| Failure
+    Schema -->|실패| Failure
+```
+
+- JSON/XML 모두 같은 LawDocument·Provision을 만족한다. 원문은 source_format과 raw_source로 구분한다. 공식 응답의 형식별 공백 차이를 강제로 덮어쓰지 않는다. 검색용 정규화와 원문 위치 매핑은 후속 작업이다.
+- load_law의 도메인 스키마 오류와 공식 API의 호스트 도메인 검증 오류는 다르다. API의 authentication_failed·domain_validation_failed·timeout·잘못된 HTTP 응답은 즉시 실패하며 XML로 재요청하지 않는다.
+- XML 단건 파서는 법령 root만 허용한다. defusedxml은 외부 XML의 DTD·엔티티 확장을 차단하기 위한 의존성이다. [Python XML 보안](https://docs.python.org/3/library/xml.html#xml-vulnerabilities), [defusedxml](https://github.com/tiran/defusedxml)을 근거로 선택했다.
+- LawLoadError의 stage·code·fallback_reason은 고정된 내부 사유이며 인증값·원문을 포함하지 않는다. 실제 DB 수집 상태 기록은 RAG-43 범위다. 실패 시 HTML·PDF·다른 출처로 자동 우회하지 않는다.
+- 실제 공식 JSON/XML 전체 응답에서 ID·버전·시행일 일치와 XML 원문 보존을 확인했다. [test_law_loading.py](apps/api/tests/test_law_loading.py)는 실제 발췌·형식별 계층·두 형식 실패·다른 법령 혼입·인증 비우회·DTD 차단을 검증한다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
