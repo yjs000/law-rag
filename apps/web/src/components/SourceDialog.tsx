@@ -17,6 +17,7 @@ export function SourceDialog({
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const heading = useId()
   const query = useQuery({
     queryKey: [
@@ -83,6 +84,7 @@ export function SourceDialog({
       <div className="source-dialog-header">
         <h2 id={heading}>인용한 원문</h2>
         <button
+          ref={closeButton}
           className="button-secondary"
           type="button"
           aria-label="원문 닫기"
@@ -158,7 +160,10 @@ export function SourceDialog({
         <button
           type="button"
           disabled={query.isFetching || waitSeconds > 0}
-          onClick={() => void query.refetch({ cancelRefetch: false })}
+          onClick={() => {
+            closeButton.current?.focus()
+            void query.refetch({ cancelRefetch: false })
+          }}
         >
           원문 정보 다시 확인
         </button>

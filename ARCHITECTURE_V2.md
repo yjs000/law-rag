@@ -316,6 +316,8 @@ flowchart TD
 - [프로토콜 검사](apps/web/tests/question-stream.test.ts)는 분할 UTF8·CRLF·multi-data·heartbeat·요청/순서/ID/단계 오류·초안/추가 필드 거부·EOF·429·timeout·취소·2MiB 상한을 확인한다. [실제 화면 검사](apps/web/tests/screen/stream.spec.ts)는 한 POST·진행/완료·실패 시 이전 결과/입력 유지·취소 후 늦은 결과 격리를 합성 응답으로 검증한다.
 - 실제 Chromium에서 공개 예시 질문 한 건을 로컬 API·로컬 개발 PostgreSQL·선정 NVIDIA 모델에 연결했다. POST1회, SSE200, 약13.9초, 표시 인용3개, 입력 보존, page error0·모바일 가로 넘침0을 확인했다. 합성 데이터가 아닌 이 연동 검증도 고정 법률 평가셋의 의미 정확도 점수를 대신하지 않는다. 임시 API/웹 서버는 확인 후 종료했다.
 
+- [접근성 화면 검사](apps/web/tests/screen/accessibility.spec.ts)는 재시도로 버튼이 사라지는 동안 닫기 초점을 유지하고 Escape로 인용 버튼에 복귀하는지 확인한다. 280×320 터치 화면에서 긴 질문·한글·URL·조문, 자료 정보 펼치기·고정 닫기, 44px 조작 영역과 가로 넘침을 확인한다.
+
 ### 실패 안내·재시도 대기와 입력 보존
 
 ```mermaid
@@ -382,14 +384,14 @@ flowchart TD
     Match -->|예| Success["검증된 SourceDetail / 인용·버전 재확인 상태 / 한국 시간 자료 확인일"]
     Get -->|404·준비 안 됨·연결·시간 초과| Failure["고정 실패 이유 / 기존 인용·공식 링크 보존 / retryable만 수동 다시 확인"]
     Query --> Cached["재조회 중/실패 시 cache의 이전 확인일은 이전 정보로 표시 / 인용 본문을 새 값으로 대체하지 않음"]
-    Failure -->|대기 종료 후 사용자 수동 재확인 / cancelRefetch false로 진행 중 GET 공유| Query
+    Failure -->|대기 종료 후 사용자 수동 재확인 / 닫기 버튼 focus / cancelRefetch false로 진행 중 GET 공유| Query
     Invalid --> Failure
     Original --> Meaning["인용한 일부라고 명시 / 자료 버전 번호는 공식 법령키 / snapshot·raw hash·JSON 경로·순위는 UI에 표시하지 않음"]
 ```
 
 ```mermaid
 flowchart TD
-    Open["native dialog showModal / 배경 inert / 첫 조작은 닫기 버튼"] --> Tab["Tab·Shift+Tab / 현재 보이는 button·공식 link·summary 다시 조회"]
+    Open["native dialog showModal / 배경 inert / 첫 조작은 닫기 버튼 / 재시도 버튼 제거 전 닫기로 초점 이동"] --> Tab["Tab·Shift+Tab / 현재 보이는 button·공식 link·summary 다시 조회"]
     Tab --> Boundary{"첫/마지막 또는 외부 초점"}
     Boundary -->|예| Wrap["preventDefault / 반대 끝으로 focus / 브라우저 chrome으로 이탈 방지"]
     Boundary -->|아니요| Native["기본 키보드 조작"]
