@@ -36,6 +36,11 @@ class CitationCheck(Contract):
     kind: Literal["structural"] = "structural"
 
 
+def _validate_timeout(seconds: float) -> None:
+    if type(seconds) not in {int, float} or not math.isfinite(seconds) or not 0 < seconds <= 30:
+        raise CitationError("invalid_citation_limits")
+
+
 async def verify_citations(
     conditions: SearchConditions,
     pack: EvidencePack,
@@ -44,27 +49,40 @@ async def verify_citations(
     database_url: SecretStr,
     timeout_seconds: float = 10,
 ) -> CitationCheck:
-    if (
-        type(timeout_seconds) not in {int, float}
-        or not math.isfinite(timeout_seconds)
-        or not 0 < timeout_seconds <= 30
-    ):
-        raise CitationError("invalid_citation_limits")
+    _validate_timeout(timeout_seconds)
     if pack.status != "ready" or pack.as_of != conditions.as_of or not 1 <= len(pack.items) <= 30:
         return CitationCheck(code="invalid_provenance")
     if draft.status != "answered":
-        # No legal claims are being published. The answer gate handles abstention.
-        return CitationCheck(code="valid")
+        return CitationCheck(code="valid")  # No legal claims to publish.
     if not draft.claims or any(not claim.evidence_ids for claim in draft.claims):
+        return CitationCheck(code="missing_citation")
+    if any(len(set(claim.evidence_ids)) != len(claim.evidence_ids) for claim in draft.claims):
+        return CitationCheck(code="invalid_provenance")
+    cited = {identifier for claim in draft.claims for identifier in claim.evidence_ids}
+    return await verify_evidence(
+        conditions, pack, cited, database_url=database_url, timeout_seconds=timeout_seconds
+    )
+
+
+async def verify_evidence(
+    conditions: SearchConditions,
+    pack: EvidencePack,
+    cited: set[str],
+    *,
+    database_url: SecretStr,
+    timeout_seconds: float = 10,
+) -> CitationCheck:
+    """Shared raw-source check for generated citations and read-only source lookup."""
+    _validate_timeout(timeout_seconds)
+    if pack.status != "ready" or pack.as_of != conditions.as_of or not 1 <= len(pack.items) <= 30:
+        return CitationCheck(code="invalid_provenance")
+    if not cited:
         return CitationCheck(code="missing_citation")
     available = {item.evidence.evidence_id: item for item in pack.items}
     if len(available) != len(pack.items):
         return CitationCheck(code="invalid_provenance")
-    cited = {identifier for claim in draft.claims for identifier in claim.evidence_ids}
     if not cited <= available.keys():
         return CitationCheck(code="unknown_evidence")
-    if any(len(set(claim.evidence_ids)) != len(claim.evidence_ids) for claim in draft.claims):
-        return CitationCheck(code="invalid_provenance")
     selected_items = tuple(item for item in pack.items if item.evidence.evidence_id in cited)
     try:
         engine = create_async_database_engine(database_url)

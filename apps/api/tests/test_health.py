@@ -17,7 +17,7 @@ def test_health_needs_no_database_or_model() -> None:
 
 def test_unknown_route_is_not_a_fake_success() -> None:
     with client() as api:
-        assert api.get("/questions").status_code == 404
+        assert api.get("/missing-route").status_code == 404
 
 
 def test_readiness_success() -> None:

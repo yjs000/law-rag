@@ -110,7 +110,7 @@ def test_unprepared_corpus_stops_before_models_and_remains_system_failure(
     result = asyncio.run(
         run_question(uuid4(), QuestionRequest(question="태양광 정의"), settings(), now=NOW)
     )
-    assert isinstance(result.terminal, Failed) and result.terminal.code == "upstream_unavailable"
+    assert isinstance(result.terminal, Failed) and result.terminal.code == "corpus_not_ready"
     assert not calls and result.model_calls == 0
 
 
