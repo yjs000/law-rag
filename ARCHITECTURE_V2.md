@@ -1,0 +1,244 @@
+# Architecture V2 — law-rag-web
+
+현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
+확인일: 2026-11-30 KST. 코드 기준: 현재 작업 트리. 최근 실행 코드 배포 검증: `53067ce`.
+
+실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
+비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
+
+## 1. 실행 구조와 책임
+
+```mermaid
+flowchart LR
+    User["일반 사용자"] --> Web["React App / Vercel 정적 웹"]
+    Web --> Query["TanStack Query / 수동 연결 확인"]
+    Query --> Health["GET /health / API 생존 확인"]
+    Health --> Ready["성공 후 GET /ready / DB 준비 상태"]
+    Ready --> Factory["create_app에서 구성한 DB 검사 함수"]
+    Factory --> DBCheck["SQLAlchemy / psycopg / TLS / 읽기 전용"]
+    DBCheck --> DB[("Supabase PostgreSQL / SELECT 1")]
+    DBCheck --> Result["성공 또는 사용 불가"]
+    Result --> ReadyResponse["200 ready 또는 503 unavailable"]
+    ReadyResponse --> Query
+    Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
+    View --> User
+```
+
+| 경계            | 실제 책임                                           | 근거                                                                                                                                |
+| --------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| React 진입점    | StrictMode와 단일 QueryClientProvider 구성          | [main.tsx](apps/web/src/main.tsx)                                                                                                   |
+| 화면            | 연결 버튼·로딩·전체/부분 성공·오류 표시             | [App.tsx](apps/web/src/App.tsx)                                                                                                     |
+| HTTP 클라이언트 | API 주소에 요청, 시간 초과·취소 신호·응답 계약 검사 | [health.ts](apps/web/src/api/health.ts)                                                                                             |
+| 웹 설정         | 빌드 시와 브라우저 시작 시 공개 설정 형식 검사      | [env.ts](apps/web/src/config/env.ts), [public-env.ts](apps/web/src/config/public-env.ts), [vite.config.ts](apps/web/vite.config.ts) |
+| FastAPI 진입점  | 설정 로드·CORS·생존/준비 상태 라우트 구성           | [main.py](apps/api/src/law_rag_api/main.py)                                                                                         |
+| 서버 설정       | 앱별 dotenv·프로세스 환경·비밀값 타입·Preview 격리  | [settings.py](apps/api/src/law_rag_api/settings.py)                                                                                 |
+| DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
+
+브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
+인증·요청 빈도 제한·법률 질의응답 엔드포인트는 아직 구현되지 않았다.
+
+## 2. 설정 로드와 초기화
+
+```mermaid
+flowchart TD
+    Start["웹 빌드 또는 앱 시작"] --> Side{"웹 / API"}
+    Side -->|웹| BuildEnv["Vite loadEnv와 프로세스 환경 병합"]
+    BuildEnv --> BuildCheck["parsePublicEnv 형식 검사"]
+    BuildCheck -->|실패| BuildFail["빌드 실패 / 설정값을 오류에 출력하지 않음"]
+    BuildCheck -->|성공| Bundle["VITE 공개 설정을 빌드에 반영"]
+    Bundle --> BrowserCheck["브라우저가 공개 설정 세 필드를 다시 검사"]
+    BrowserCheck -->|실패| WebFail["초기화 예외 / 전용 복구 화면 미구현"]
+    BrowserCheck -->|성공| WebReady["QueryClient와 연결 확인 화면 구성"]
+    Side -->|API| Import["모듈 import 시 app = create_app 실행"]
+    Import --> Settings["주입한 Settings 또는 캐시된 get_settings"]
+    Settings --> Load["앱 경로 .env.local / 프로세스 환경 우선"]
+    Load --> Validate["타입과 WEB_ORIGIN 검증"]
+    Validate --> Preview{"VERCEL_ENV가 preview인가"}
+    Preview -->|예| Secrets{"live 모드 또는 DB·모델 비밀값 존재"}
+    Secrets -->|예| APIFail["ValidationError / 앱 시작 거부"]
+    Secrets -->|아니요| Configure["명시적 CORS와 라우트 구성"]
+    Preview -->|아니요| Configure
+    Validate -->|실패| APIFail
+    Configure --> APIReady["API 준비 / 이 단계에서는 DB·모델 접속 없음"]
+```
+
+### 웹 설정의 세부 규칙
+
+- 알려진 공개 필드: `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
+- HTTP(S) 주소는 공백·끝 슬래시를 정리하며 인증정보·query·fragment가 있거나 주소가 잘못되면 거부한다. 경로가 있는 API base URL은 허용한다.
+- API 주소가 없으면 브라우저 개발 모드에서만 `http://localhost:8000`을 사용한다. 그 외에는 연결 버튼을 비활성화한다.
+- Supabase 주소와 공개 키는 둘 다 없거나 둘 다 있어야 한다. `sb_publishable_` 형식 또는 JWT payload의 `role=anon`을 허용한다. 이는 형식 검사이며 인증이나 서명 검증이 아니다.
+- `VITE_*`는 브라우저 공개용이다. 서버 비밀값을 이 접두사로 만들지 않는다. TypeScript 타입 검사는 런타임 설정 검사를 대신하지 않는다.
+
+### 서버 설정의 세부 규칙
+
+- `.env.local`은 `settings.py` 위치에서 계산한 API 프로젝트 경로로 읽는다. 빈 값은 무시하고 알 수 없는 키는 무시한다.
+- 기본값은 `ENVIRONMENT=development`, `AI_MODE=disabled`, `ERROR_LOG_MODE=redacted`, `WEB_ORIGIN=http://localhost:5173`이다.
+- `WEB_ORIGIN`은 쉼표로 여러 origin을 받는다. 와일드카드·경로·인증정보·query·fragment를 거부한다.
+- `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY`는 SecretStr로 취급하고 설정 검증 오류에 입력값을 숨긴다.
+- Preview에서는 `AI_MODE=live`, `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `NVIDIA_API_KEY` 중 하나라도 있으면 시작을 거부한다. `ENVIRONMENT` 값과 별개로 적용한다.
+- `get_settings`는 프로세스 내에서 캐시된다. `create_app(settings, database_probe)`에 설정과 검사 함수를 주입할 수 있다.
+- AI 모드·모델 이름·오류 로그 모드는 현재 설정 필드다. 이 필드만으로 모델 호출이나 범용 로그 비식별화 기능이 실행되지는 않는다.
+
+## 3. 연결 확인의 호출 순서와 응답 검사
+
+```mermaid
+sequenceDiagram
+    actor User as 사용자
+    participant UI as React App
+    participant Query as TanStack Query
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    User->>UI: 연결 확인 클릭
+    UI->>Query: refetch
+    Note over UI,Query: 실행 중 버튼 비활성화
+    Query->>API: GET /health, 제한 시간 5초
+    API-->>Query: 200, status=ok
+    alt HTTP 실패 또는 응답 계약 오류
+        Query-->>UI: isError
+    else 생존 확인 성공
+        Query->>API: GET /ready, 제한 시간 8초
+        API->>DB: TLS 연결, 읽기 전용 SELECT 1
+        alt DB 검사 성공
+            DB-->>API: 1
+            API-->>Query: 200, status=ready, database=ok
+            Query-->>UI: isSuccess, data=true
+        else DB 설정 없음 또는 예상된 검사 실패
+            API-->>Query: 503, status=unavailable, database=unavailable
+            Query-->>UI: isSuccess, data=false
+        else 다른 HTTP 상태 또는 응답 계약 오류
+            Query-->>UI: isError
+        end
+    end
+    UI-->>User: 성공·부분 성공·실패 안내
+```
+
+| 단계               | 검사                                                        | 실패 결과                                              |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------------------------ |
+| `/health`          | HTTP 성공과 JSON 객체의 `status=ok`                         | 예외 → 화면의 일반 연결 오류. `/ready`를 호출하지 않음 |
+| `/ready` 성공      | HTTP 성공, `status=ready`, `database=ok`                    | 조합이 다르면 응답 계약 오류                           |
+| `/ready` 사용 불가 | HTTP 503, `status=unavailable`, `database=unavailable`      | 정상적인 준비 상태 결과 `false`. API 자체 실패와 구분  |
+| 그 외              | 503 이외 HTTP 실패, JSON 파싱 오류, 네트워크·취소·시간 초과 | 예외 → 일반 연결 오류                                  |
+
+요청의 AbortSignal과 단계별 시간 초과 신호를 합친다. 클라이언트 중단이 서버 SQL을 직접 취소하는 별도 프로토콜은 없다.
+5초는 HTTP 생존 확인, 8초는 HTTP 준비 상태 확인의 제한이며 전체 두 단계에 공유되는 하나의 deadline은 아니다.
+
+### 화면 상태와 재시도
+
+```mermaid
+stateDiagram-v2
+    [*] --> ConfigCheck
+    ConfigCheck --> Disabled: API 주소 없음
+    ConfigCheck --> Idle: API 주소 있음
+    Idle --> Checking: 사용자가 연결 확인
+    Checking --> Ready: API 정상, DB 정상
+    Checking --> ApiOnly: API 정상, DB unavailable
+    Checking --> Failed: HTTP·JSON·네트워크·시간 초과 오류
+    Ready --> Checking: 수동 재확인
+    ApiOnly --> Checking: 수동 재확인
+    Failed --> Checking: 수동 재시도
+```
+
+- query key는 `['health', apiBaseUrl]`이다. 자동 실행·자동 재시도·창 초점 복귀 시 재조회는 꺼져 있다.
+- 화면 우선순위는 주소 미설정 → 실행 중 → 오류 → 성공 결과 → 초기 안내다. 기존 데이터가 있어도 새 요청 중에는 진행 상태가 먼저 보인다.
+- DB 사용 불가 응답은 query 오류가 아니라 성공 결과 `false`다. 화면은 API만 연결되었다고 표시한다.
+- 진행 중과 주소 미설정 상태에서 버튼을 비활성화하며, 종료 뒤 수동 재확인이 가능하다.
+- 상태 문구는 live region으로 알리고 버튼의 키보드 초점을 표시한다. 현재 화면에는 질문 입력·대화·사용자 취소 버튼이 없다.
+
+## 4. FastAPI 경계와 DB 검사
+
+`/health`는 비동기 핸들러이며 외부 연결 없이 `{"status":"ok"}`를 반환한다.
+`/ready`는 동기 핸들러로, 기본 검사 함수 또는 주입한 함수를 호출한다. 준비되면 200, 사용 불가면 503이다.
+FastAPI 기본 명세·문서 경로 `/openapi.json`, `/docs`, `/redoc`도 제공한다. 등록하지 않은 경로는 404다.
+
+CORS는 허용 origin을 명시하고 credentials를 허용하지 않는다. 허용 method는 GET, 추가 허용 header는 Content-Type이다.
+허용하지 않는 origin/method의 preflight는 400이다. 실제 GET에서 CORS는 브라우저의 응답 읽기를 제어하며 인증·호출 제한을 대신하지 않는다.
+
+```mermaid
+flowchart TD
+    Request["readiness에서 DB 검사 호출"] --> Configured{"DATABASE_URL 존재"}
+    Configured -->|아니요| Unavailable["false 반환"]
+    Configured -->|예| Parse["URL 파싱"]
+    Parse --> Driver{"postgres / postgresql / postgresql+psycopg"}
+    Driver -->|아니요| Unavailable
+    Driver -->|예| TLS["psycopg로 정규화 / require 이상 TLS 유지"]
+    TLS --> Engine["Engine 생성 / NullPool / 연결 제한 5초 / prepare 비활성"]
+    Engine --> Connect["연결 후 postgresql_readonly=True"]
+    Connect --> Select["SELECT 1"]
+    Select --> Compare{"반환값이 1인가"}
+    Compare -->|예| True["true 반환"]
+    Compare -->|아니요| Unavailable
+    Parse -->|SQLAlchemyError 또는 ValueError| Unavailable
+    Engine -->|SQLAlchemyError 또는 ValueError| Unavailable
+    Connect -->|SQLAlchemyError 또는 ValueError| Unavailable
+    Select -->|SQLAlchemyError 또는 ValueError| Unavailable
+    True --> Cleanup["컨텍스트 종료 / 생성한 Engine dispose"]
+    Unavailable --> Cleanup
+    Cleanup --> Return["readiness가 결과를 HTTP 상태로 변환"]
+```
+
+- DB URL이 없거나 PostgreSQL 계열 드라이버가 아니면 접속하지 않는다. 드라이버는 `postgresql+psycopg`로 맞춘다.
+- `sslmode=require`, `verify-ca`, `verify-full`은 유지하고 그 외 값은 `require`로 바꾼다.
+- `connect_timeout=5`는 접속 단계의 제한이다. SQL 실행 전체에 대한 별도 statement timeout은 아직 없다.
+- `prepare_threshold=None`으로 서버 prepared statement 자동 생성을 끄고 NullPool을 사용한다.
+- `SELECT 1`의 비교 결과를 bool로 반환한다. 테이블 조회·생성·migration·데이터 쓰기는 하지 않는다.
+- 예상된 파싱·SQLAlchemy 오류는 상세 메시지를 기록하지 않고 `false`로 바꾼다. 비밀번호·DSN을 응답에 포함하지 않는다.
+- 생성한 Engine은 성공·실패 모두 finally에서 dispose한다. 생성 전 실패에는 해제할 Engine이 없다. 명시적으로 잡지 않은 예외는 전파되고, Engine이 있으면 동일하게 정리한다.
+
+## 5. Git 기반 자동 배포와 환경 경계
+
+```mermaid
+flowchart TD
+    Git["GitHub yjs000/law-rag / main 푸시"] --> Integration["Vercel Git 연동 / 해당 커밋으로 배포 생성"]
+    Integration --> WebBuild["law-rag-web / apps/web / Node 24 / npm 잠금 파일"]
+    Integration --> APIBuild["law-rag-api / apps/api / Python 3.12 / uv 잠금 파일"]
+    WebBuild --> ViteBuild["npm run build / strict TS 검사 후 Vite / dist"]
+    APIBuild --> Entrypoint["src.law_rag_api.main:app 파일 탐색 및 의존성 구성"]
+    ViteBuild --> WebSuccess{"빌드 성공"}
+    Entrypoint --> APISuccess{"빌드 성공"}
+    WebSuccess -->|예| CDN["Production 웹 주소 / VITE 공개 설정"]
+    APISuccess -->|예| Function["Production FastAPI / 서울 icn1 / 서버 환경"]
+    WebSuccess -->|아니요| FailedBuild["배포 실패 / 로그 확인 후 수정 커밋"]
+    APISuccess -->|아니요| FailedBuild
+    CDN --> Browser["브라우저에서 연결 확인"]
+    Browser --> Function
+    Function --> DB[("기존 DATABASE_URL로 DB 읽기 전용 검사")]
+```
+
+| 설정            | 적용 범위와 현재 연결                                                                |
+| --------------- | ------------------------------------------------------------------------------------ |
+| 웹 주소         | `https://law-rag-web.vercel.app`                                                     |
+| API 주소        | `https://law-rag-api-opal.vercel.app`                                                |
+| 로컬 API 모듈   | `law_rag_api.main:app`; uv가 설치한 패키지 경로 사용                                 |
+| Vercel API 모듈 | `src.law_rag_api.main:app`; 실제 파일 위치로 탐색. 패키지 내부는 상대 import         |
+| 브라우저 설정   | Vite 빌드 시 확정. 변경하면 다시 빌드해야 함                                         |
+| 서버 설정       | API 환경에서 읽음. 키·DB URL을 브라우저에 전달하지 않음                              |
+| Preview         | 별도 환경. 운영 DB·모델 비밀값과 live AI 모드를 거부. DB 미설정 시 `/ready`는 503    |
+| 로컬 실행       | `npm run dev:web`, `npm run dev:api`. 로컬 API access log 비활성                     |
+| 저장소 경계     | `.env.local`, `.vercel/`, 가상환경·빌드 산출물·`delete/` 제외. 예시 환경 파일만 추적 |
+
+자동 배포는 DB migration·초기화·코퍼스 수집·임베딩·AI 호출을 실행하지 않는다.
+빌드 성공과 실제 동작 성공은 구분한다. 마지막 확인에서는 동일 커밋의 두 배포 READY와 브라우저의 `/health`·`/ready` HTTP 200, DB 성공 표시까지 확인했다.
+
+## 6. 검증 근거와 현재 미구현 영역
+
+| 검증                                                    | 근거                                                                                   |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 공개 URL·Supabase 키 형식·비밀값 제외                   | [env.test.ts](apps/web/tests/env.test.ts)                                              |
+| HTTP 실패·계약 오류·취소·DB 상태 구분                   | [health.test.ts](apps/web/tests/health.test.ts)                                        |
+| 설정 우선순위·안전 기본값·Preview 거부·CORS origin 검증 | [test_settings.py](apps/api/tests/test_settings.py)                                    |
+| 생존·준비 상태·404·CORS 허용과 거부                     | [test_health.py](apps/api/tests/test_health.py)                                        |
+| TLS·읽기 전용 SELECT·오류·Engine 정리                   | [test_database.py](apps/api/tests/test_database.py)                                    |
+| 대표 검사                                               | 루트 `npm run check`, `npm run format:check`; 명령 정본은 [package.json](package.json) |
+
+검사 목록과 테스트 수는 구현 변화에 따라 갱신한다. 수동 브라우저·배포 확인을 자동화된 테스트라고 표시하지 않는다.
+
+아래 항목은 **선정 또는 계획 상태이며 실행 흐름에 아직 없다**.
+
+- LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
+- NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
+- 공식 법률 API 수집, 원문·청크·버전 저장, pgvector 벡터 적재·검색과 코퍼스 갱신.
+- 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
+- 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
+
+이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.
