@@ -1,5 +1,5 @@
 from copy import deepcopy
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -39,6 +39,33 @@ def test_question_preserves_input_and_accepts_explicit_dates() -> None:
     assert "태양광" not in repr(request)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        1795996800,
+        1795996800.0,
+        True,
+        "20261130",
+        "2026-11-30T00:00:00Z",
+        "2026-02-30",
+        datetime(2026, 11, 30),
+        datetime(2026, 11, 30, tzinfo=UTC),
+    ],
+)
+def test_dates_are_not_coerced_from_timestamps_or_datetime_values(value):
+    for field in ("as_of", "event_date"):
+        with pytest.raises(ValidationError):
+            QuestionRequest.model_validate({"question": "날짜 확인", field: value})
+
+
+def test_calendar_date_accepts_iso_json_and_preserves_schema_date_format():
+    request = QuestionRequest.model_validate_json('{"question":"날짜 확인","as_of":"2026-11-30"}')
+    assert request.as_of == date(2026, 11, 30)
+    assert (
+        QuestionRequest.model_json_schema()["properties"]["as_of"]["anyOf"][0]["format"] == "date"
+    )
+
+
 @pytest.mark.parametrize("question", ["", "   ", "가" * 4001])
 def test_question_rejects_blank_and_overlong_input(question: str) -> None:
     with pytest.raises(ValidationError):
@@ -55,6 +82,17 @@ def test_answer_round_trip_and_no_quote_in_repr(answered: dict[str, Any]) -> Non
     result = answer_adapter.validate_python(answered)
     assert answer_adapter.validate_json(result.model_dump_json()) == result
     assert "계약 검사" not in repr(result)
+
+
+def test_model_output_dates_also_reject_numeric_timestamps(answered: dict[str, Any]) -> None:
+    bad = deepcopy(answered)
+    bad["as_of"] = 1795996800
+    with pytest.raises(ValidationError):
+        answer_adapter.validate_python(bad)
+    bad = deepcopy(answered)
+    bad["evidence"][0]["effective_from"] = 1795996800
+    with pytest.raises(ValidationError):
+        answer_adapter.validate_python(bad)
 
 
 @pytest.mark.parametrize(

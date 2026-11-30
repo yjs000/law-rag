@@ -1008,6 +1008,46 @@ flowchart TD
 - `published_chunks`는 SQL view이며 manifest의 전체 행 수가 맞지 않으면 해당 snapshot을 통째로 제외한다. 비공개 raw 저장소의 `VectorStore.search`를 사용자 질의 검색 경계로 재사용하지 않는다. 기준일·관할·미지원 자료 판단과 LangChain 질의 검색기는 RAG-53/54에서 구성한다. `ready`는 법률적 적용 가능성·현재성이나 답변 정확성의 승인이 아니다.
 - [test_publication.py](apps/api/tests/test_publication.py)는 부분 적재 제외·갱신 실패 시 보존·exact ID membership·과거 버전·재확인 시각·동률/과거 worker 거부·트랜잭션 중 동시 읽기·롤백·불완전 manifest fail-closed·RLS를 검증한다. [test_index_snapshot_cli.py](apps/api/tests/test_index_snapshot_cli.py)는 원격 확인·모드·부분 실패·취소·고정 오류·엔진 종료를 확인한다.
 
+### 기준일·과거 사건의 검색 조건
+
+[search_policy.py](apps/api/src/law_rag_api/search_policy.py)의 `plan_search`와
+`version_covers_date`는 DB·모델을 호출하지 않는 순수 정책이다. 아직 질문 HTTP/그래프와 연결하지 않았다.
+질문·답변·근거의 날짜 계약은 [contracts.py](apps/api/src/law_rag_api/contracts.py)의
+`CalendarDate`로 검사하며 ISO 날짜 또는 Python date만 받고 timestamp·datetime을 거부한다.
+
+```mermaid
+flowchart TD
+    Input["QuestionRequest / timezone 있는 현재 시각 / temporal_intent 선택"] --> Clock["Asia/Seoul 달력 날짜 / 서버 timezone에 의존하지 않음"]
+    Clock --> Conflict{"기준일·사건 날짜가 모두 있고 서로 다른가"}
+    Conflict -->|예| Clarify["ClarificationPlan / 어느 시점을 확인할지 질문 / 날짜 임의 선택 없음"]
+    Conflict -->|아니요| Explicit{"명시한 기준일 또는 사건 날짜 존재"}
+    Explicit -->|기준일| AsOf["해당 날짜 그대로 / explicit_as_of"]
+    Explicit -->|사건 날짜만| Event["해당 날짜 그대로 / event_date"]
+    Explicit -->|없음| Hints{"과거·시점 불명 평가 또는 보수적 날짜/과거 표기 탐지"}
+    Hints -->|예| Ask["사건 날짜 추가 확인 / 현재 법률로 대체하지 않음"]
+    Hints -->|아니요| Today["현재 한국 날짜 / current_date"]
+    AsOf --> Future{"기준일이 현재 한국 날짜보다 미래인가"}
+    Event --> Future
+    Today --> Future
+    Future -->|예| Unsupported["UnsupportedDatePlan / 현재 자료로 대체 없음"]
+    Future -->|아니요| Conditions["SearchConditions / as_of·current/historical·날짜 선택 이유 / 원래 query·purpose·region"]
+    Conditions --> Scope["검증된 초기 태양광 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
+    Scope --> Version["version_covers_date / 실제 검증한 날짜 정보를 호출자가 전달"]
+    Version --> Bounds{"범위 내 source / effective_from이 기준일 이하"}
+    Bounds -->|아니요| Deny["False / 자료를 근거로 선택하지 않음"]
+    Bounds -->|예| Until{"effective_until이 확인됐는가"}
+    Until -->|예| Range["유효한 닫힌 구간 / 시작·종료 포함 / 기준일 범위 검사"]
+    Until -->|아니요| Proof["요청한 당일의 공식 현행 확인 근거가 있는지 검사 / NULL을 무한대로 해석하지 않음"]
+    Range --> Result["날짜 조건 적합 여부 / 법률 해석의 의미적 승인과 구분"]
+    Proof --> Result
+```
+
+- 명시한 과거 기준일은 그대로 검색 조건에 남긴다. 자료 미확보 여부는 이후 검색 단계에서 판정하고, 현행 자료로 과거 사건을 대신 답하지 않는다. 미래 자료에 대한 기본 지원은 없다.
+- 자연어 표기 탐지는 보수적인 추가 확인 경계이며 완전한 날짜 해석기가 아니다. 모델은 `past/uncertain`으로 추가 질문을 요청할 수 있지만 명시한 날짜를 바꾸거나 빠진 날짜·관할·목적을 사실로 채우지 않는다. 탐지된 과거 표기를 `current` 평가만으로 우회하지 못한다.
+- `effective_until`이 NULL이면 단순히 시작일 이후라는 이유로 통과하지 않는다. 지정 날짜에 공식 현행 자료로 확인했다는 양의 근거가 필요하다. 이 함수만으로 published 상태·조문별 적용일·지역 규정까지 승인하지 않으며 RAG-54에서 저장 상태·자료 범위와 결합한다.
+- [test_search_policy.py](apps/api/tests/test_search_policy.py)는 한국 자정 경계·현재 기본값·과거 시점 누락·날짜 충돌·미래·명시 날짜·사실 무추정·종료 미확인·범위 양끝·다른 source 거부를 검사한다. 계약 검사는 요청과 모델 출력에서 timestamp의 조용한 날짜 변환을 거부하고 JSON Schema의 date 형식을 유지하는지 확인한다.
+- 날짜 전처리는 [Pydantic BeforeValidator](https://docs.pydantic.dev/latest/concepts/validators/), 지역 시각은 [Python zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html)를 사용한다. 추가 날짜 추론 라이브러리나 LLM 호출은 없다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1029,7 +1069,7 @@ flowchart TD
 
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: Settings에 선정 모델을 기록했으며 실제 앱의 생성 어댑터는 아직 없다. NVIDIA 임베딩·공유 호출 게이트는 위의 어댑터로 구현했다.
-- 기준일·지원 범위를 적용한 LangChain 질의 검색기. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·완료 snapshot의 원자적 검색 전환은 구현했다. 질문 API에는 아직 연결하지 않았다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
+- published snapshot·날짜·지원 범위를 결합한 LangChain 질의 검색기. 기준일 계획과 날짜 적합성 순수 정책은 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환은 구현됐으며 질문 API에는 아직 연결하지 않았다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 익명 공개 호출의 예산·요청 빈도·동시 실행 제한. 현재 CORS나 준비 상태 검사를 이 기능으로 간주하지 않는다.
 
