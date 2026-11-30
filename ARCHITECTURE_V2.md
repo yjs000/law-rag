@@ -436,6 +436,60 @@ flowchart TD
 - 페이지 수 상한은 호출 수를 제한하며 전체 작업을 강제로 끊는 wall-clock 취소 장치는 아니다. 요청별 소켓 timeout·크기 상한은 LawAPI가 담당한다. 실패 지점부터 재시작·DB 상태·누적 예산은 후속 수집 이슈에서 연결한다.
 - [test_law_listing.py](apps/api/tests/test_law_listing.py)는 여러 페이지·정상 빈 결과·중복·행 누락·전체 수 변경·잘못된 페이지·중간 지연/429·예산과 호출 간격을 검증한다. 실제 공식 목록도 page_size=1로 순회해 완료를 확인했다.
 
+### 법령 정본 저장 스키마와 수동 마이그레이션
+
+[source_models.py](apps/api/src/law_rag_api/source_models.py)의 SQLAlchemy 모델과 [초기 Alembic migration](apps/api/migrations/versions/0001_source_snapshots.py)은 전용 legal 스키마를 사용한다. 현재 운영 DB에는 적용하지 않았으며 API 시작·배포가 migration이나 수집을 실행하지 않는다.
+
+```mermaid
+erDiagram
+    LAW_SOURCE ||--o{ LAW_VERSION : versions
+    LAW_VERSION ||--o{ LAW_SNAPSHOT : snapshots
+    LAW_SOURCE {
+        text source_id PK "공식 법령 ID"
+    }
+    LAW_VERSION {
+        uuid version_id PK
+        text source_id FK
+        text master_id "공식 MST"
+        text version_key "본문 법령키"
+        text title
+        text source_url "공식 공개 URL / 인증값 금지"
+        date promulgated_on "공포일"
+        date effective_from "시행 시작일"
+        date effective_until "미확인 NULL / 확인된 종료일은 포함"
+    }
+    LAW_SNAPSHOT {
+        uuid snapshot_id PK
+        uuid version_id FK
+        text source_format "JSON 또는 XML"
+        bytea raw_source "1byte 이상 8MiB 이하 / 기본 조회에서 deferred"
+        bytea raw_sha256 "DB sha256 검증"
+        timestamptz collected_at "수집 시각"
+    }
+```
+
+```mermaid
+flowchart TD
+    CLI["명시적 Alembic CLI 실행 / API 시작과 분리"] --> Mode{"offline SQL / online"}
+    Mode -->|offline| SQL["PostgreSQL DDL 출력 / 인증값·DB 연결 없음"]
+    Mode -->|online| Inject["테스트 Connection 주입 또는 Settings DATABASE_URL"]
+    Inject --> Prod{"ENVIRONMENT production인가"}
+    Prod -->|예| Flag{"allow_production=true 명시"}
+    Flag -->|없음| Reject["실행 거부 / DB 접속 전"]
+    Flag -->|있음| Engine
+    Prod -->|아니요| Engine["기존 create_database_engine / TLS·NullPool·준비문 비활성·비밀 인자 숨김"]
+    Engine --> Transaction["트랜잭션 / legal schema·alembic_version / revision 순서 적용"]
+    Transaction --> Constraints["FK RESTRICT / 버전·원문 중복·날짜·URL·형식·크기·해시 제약"]
+    Constraints --> Access["RLS 켜기 / PUBLIC·anon·authenticated 권한 차단 / 스냅샷 UPDATE·DELETE 거부 trigger"]
+    Access --> Commit["성공 commit / 실패 rollback / Engine 정리"]
+```
+
+- 버전은 source_id·MST·시행일로 식별하고, 같은 버전의 형식·내용별 스냅샷을 별도로 보존한다. 원문 변경·삭제는 DB trigger가 거부한다. 참조 삭제가 cascade로 기존 근거를 지우지 않는다.
+- effective_until=NULL은 종료일 미확인이다. 임의로 무기한 유효하다고 판정하지 않는다. 공포일·시행일·수집 시각은 서로 다른 필드이며 수집 시각을 법률 날짜로 대체하지 않는다.
+- PGVectorStore 테이블·벡터·채팅·실행 상태는 이 모델에 중복 정의하지 않는다. 법률 정본을 벡터 메타데이터만으로 보존하지 않는다.
+- autogenerate는 legal 스키마만 확인한다. 다른 스키마의 표나 벡터 라이브러리 관리 영역을 삭제 대상으로 만들지 않는다. Alembic URL은 파일에 저장하지 않고 Settings 또는 테스트 Connection으로 전달한다.
+- [test_source_schema.py](apps/api/tests/test_source_schema.py)는 localhost의 law_rag_test만 허용하며 없으면 명시적으로 skip한다. 임시 PostgreSQL 18에서 실제 제약·원문 덮어쓰기 차단·익명 접근 차단·migration 왕복·다른 스키마 표 보존·ORM 일치를 검증했다. 운영 Supabase PostgreSQL 17은 읽기 전용 메타데이터만 확인했고 migration하지 않았다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |

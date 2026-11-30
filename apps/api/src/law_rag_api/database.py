@@ -5,25 +5,28 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 
+def create_database_engine(database_url: SecretStr) -> Engine:
+    url = make_url(database_url.get_secret_value())
+    if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
+        raise ValueError("only PostgreSQL database URLs are supported")
+    sslmode = url.query.get("sslmode", "require")
+    if sslmode not in {"require", "verify-ca", "verify-full"}:
+        sslmode = "require"
+    url = url.set(drivername="postgresql+psycopg").update_query_dict({"sslmode": sslmode})
+    return create_engine(
+        url,
+        connect_args={"connect_timeout": 5, "prepare_threshold": None},
+        poolclass=NullPool,
+        hide_parameters=True,
+    )
+
+
 def check_database(database_url: SecretStr | None) -> bool:
     if database_url is None:
         return False
-
     engine: Engine | None = None
     try:
-        url = make_url(database_url.get_secret_value())
-        if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
-            return False
-        sslmode = url.query.get("sslmode", "require")
-        if sslmode not in {"require", "verify-ca", "verify-full"}:
-            sslmode = "require"
-        url = url.set(drivername="postgresql+psycopg").update_query_dict({"sslmode": sslmode})
-        engine = create_engine(
-            url,
-            connect_args={"connect_timeout": 5, "prepare_threshold": None},
-            poolclass=NullPool,
-            hide_parameters=True,
-        )
+        engine = create_database_engine(database_url)
         with engine.connect().execution_options(postgresql_readonly=True) as connection:
             return bool(connection.scalar(text("SELECT 1")) == 1)
     except (SQLAlchemyError, ValueError):
