@@ -212,3 +212,17 @@ def test_valid_4000_astral_characters_fit_even_when_json_escaped(path):
             headers={"Content-Type": "application/json"},
         )
     assert response.status_code == 503 and response.json()["code"] == "ai_disabled"
+
+
+def test_reduced_provider_rpm_also_reduces_question_start_frequency(admission_url):
+    async def scenario():
+        engine = create_async_database_engine(admission_url)
+        try:
+            await acquire_question(engine, uuid4(), rpm=20)
+            with pytest.raises(QuestionAdmissionError) as error:
+                await acquire_question(engine, uuid4(), rpm=20)
+            assert 5 <= error.value.retry_after <= 6
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())

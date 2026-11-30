@@ -39,13 +39,36 @@ type FailureCode = Literal[
     "internal_error",
     "corpus_not_ready",
     "ai_disabled",
+    "provider_access_denied",
 ]
+
+
+def can_retry(code: str) -> bool:
+    return code in {
+        "rate_limited",
+        "timeout",
+        "upstream_unavailable",
+        "invalid_response",
+        "internal_error",
+    }
 
 
 class Failed(EventContext):
     event: Literal["failed"]
     # No free-form provider errors, request bodies, or credentials in the wire contract.
     code: FailureCode
+    retryable: bool = Field(default=False, strict=True)
+    retry_after_seconds: int | None = Field(default=None, ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def retry_policy(self) -> Self:
+        expected = can_retry(self.code)
+        if "retryable" in self.model_fields_set and self.retryable != expected:
+            raise ValueError("retry policy must match failure code")
+        object.__setattr__(self, "retryable", expected)
+        if self.retry_after_seconds is not None and self.code != "rate_limited":
+            raise ValueError("retry delay is only valid for rate limiting")
+        return self
 
 
 class Cancelled(EventContext):

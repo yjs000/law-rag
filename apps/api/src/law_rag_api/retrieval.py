@@ -293,6 +293,7 @@ async def retrieve_published(
                 calls, model_active = error.attempts, False
                 code = {
                     "embedding_timeout": "query_provider_timeout",
+                    "embedding_authentication_failed": "query_provider_access_denied",
                     "embedding_budget_exceeded": "query_provider_timeout",
                     "embedding_rate_limited": "query_provider_rate_limited",
                     "invalid_embedding_input": "query_input_rejected",

@@ -5,7 +5,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -76,6 +76,8 @@ def _failure_code(error: Exception) -> FailureCode:
             return "corpus_not_ready"
         return "timeout" if str(error) == "citation_timeout" else "upstream_unavailable"
     if isinstance(error, (RetrievalError, GenerationError)):
+        if "authentication_failed" in error.code or "access_denied" in error.code:
+            return "provider_access_denied"
         if "rate_limited" in error.code:
             return "rate_limited"
         if "timeout" in error.code:
@@ -275,6 +277,16 @@ async def execute(
                     sequence=sequence.last_sequence + 1,
                     event="failed",
                     code=_failure_code(error),
+                    retry_after_seconds=(
+                        max(
+                            1,
+                            math.ceil((error.retry_not_before - datetime.now(UTC)).total_seconds()),
+                        )
+                        if isinstance(error, (RetrievalError, GenerationError))
+                        and _failure_code(error) == "rate_limited"
+                        and error.retry_not_before is not None
+                        else None
+                    ),
                 )
             )
     finally:

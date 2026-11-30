@@ -21,7 +21,7 @@ async def _embed(settings: Settings, snapshot: SnapshotDocuments) -> EmbeddingRe
     if settings.database_url is None:
         raise PublicationError("database_required")
     async with (
-        open_provider_budget(settings.database_url) as budget,
+        open_provider_budget(settings.database_url, rpm=settings.nvidia_rpm) as budget,
         open_vector_store(settings.database_url) as store,
     ):
         model = BoundedNVIDIAEmbeddings(settings, budget)

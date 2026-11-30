@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     nvidia_api_key: SecretStr | None = None
     law_api_oc: SecretStr | None = None
+    nvidia_rpm: int = Field(default=40, ge=1, le=40)
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_embedding_model: str = "nvidia/nemotron-3.5-embed-8b"
     nvidia_generation_model: str = "nvidia/nemotron-3-ultra-550b-a55b"

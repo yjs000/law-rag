@@ -97,3 +97,27 @@ def test_completed_answer_must_belong_to_request() -> None:
 def test_wire_round_trip() -> None:
     original = event("cancelled", 1, reason="user_cancelled")
     assert event_adapter.validate_json(original.model_dump_json()) == original
+
+
+@pytest.mark.parametrize(
+    "code,retryable",
+    [
+        ("rate_limited", True),
+        ("timeout", True),
+        ("upstream_unavailable", True),
+        ("provider_access_denied", False),
+        ("ai_disabled", False),
+        ("corpus_not_ready", False),
+        ("invalid_request", False),
+    ],
+)
+def test_retry_policy_is_enforced_by_contract(code, retryable):
+    from uuid import uuid4
+
+    from law_rag_api.events import Failed
+
+    failure = Failed(request_id=uuid4(), sequence=1, event="failed", code=code)
+    assert failure.retryable is retryable
+    assert event_adapter.validate_json(failure.model_dump_json()) == failure
+    with pytest.raises(ValueError):
+        Failed(request_id=uuid4(), sequence=1, event="failed", code=code, retryable=not retryable)

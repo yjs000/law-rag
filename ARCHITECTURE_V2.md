@@ -29,7 +29,7 @@ flowchart LR
     Mode -->|예| Run["run_question / LangGraph·실행 한도·단일 종료"]
     Run --> Legal["검색·보관 원문 인용·정책 검사"]
     Legal --> DB
-    Run --> NIM["NVIDIA / query 임베딩1회·Ultra 생성1회 / 공유40RPM"]
+    Run --> NIM["NVIDIA / query 임베딩1회·Ultra 생성1회 / 공유 NVIDIA_RPM 기본40"]
     Legal --> Terminal["검증된 Completed 또는 고정 Failed·Cancelled / no-store"]
     Terminal --> APIClient
     APIClient --> GetSource["GET /sources/e:UUID / 명시 as_of"]
@@ -300,7 +300,7 @@ flowchart TD
     Event["event_adapter / 알 수 없는 필드·타입 거부"] --> Kind{"progress / completed / failed / cancelled"}
     Kind -->|progress| Phase["accepted / retrieving / generating / validating"]
     Kind -->|completed| Answer["Answer 계약 + 이벤트와 답변 UUID 일치"]
-    Kind -->|failed| Error["고정 오류 코드 / 외부 오류 상세 없음"]
+    Kind -->|failed| Error["고정 오류 코드·retryable·선택 retry_after_seconds / 외부 오류 상세 없음"]
     Kind -->|cancelled| Cancel["사용자 취소 / 연결 해제"]
     Phase --> Guard
     Answer --> Guard
@@ -799,7 +799,7 @@ flowchart TD
 
 [provider_budget.py](apps/api/src/law_rag_api/provider_budget.py)의 비동기 게이트는
 동일 DB를 사용하는 NVIDIA 임베딩·생성 호출의 공통 진입점으로 구현했다. 위 임베딩 어댑터와 Ultra 생성 어댑터가 호출 전 이 게이트에 진입한다.
-사용자가 확인한 40 RPM을 바탕으로 1.5초 간격을 적용하며, 실제 서버가 더 엄격하면 그 오류를 따른다.
+`Settings.nvidia_rpm`(`NVIDIA_RPM`, 기본40·1~40)를 사용한다. 사용자가 확인한40RPM을 상한으로60/RPM초 간격을 적용하며, 실제 서버가 더 엄격하면 그 오류를 따른다. 계정 표시가 변하면 더 낮게 설정하고, 상향은 실제 한도 재확인과 코드 검증 후에만 허용한다. 질문 서비스와 수동 인덱싱이 같은 설정을 전달한다. 여러 worker의 환경 설정은 동일하게 배포해야 한다.
 
 ```mermaid
 flowchart TD
@@ -810,7 +810,7 @@ flowchart TD
     Transaction --> Row["고정 nvidia-nim 행 생성 또는 유지 / FOR UPDATE 잠금"]
     Row --> Clock["잠금 확보 뒤 DB clock_timestamp로 현재 시각 확인"]
     Clock --> Due{"next_allowed_at에 도달했는가"}
-    Due -->|예| Take["현재 DB 시각 + 1.5초로 갱신 / commit / 허용 반환"]
+    Due -->|예| Take["현재 DB 시각 + 60/NVIDIA_RPM초로 갱신 / commit / 허용 반환"]
     Due -->|아니요| Wait["남은 초 계산 / 트랜잭션 종료 / sleep"]
     Wait -->|깨어난 뒤 재검사| Transaction
     Timeout -->|상한 초과| Limit["고정 provider_wait_exceeded / 호출 허용 안 함"]
@@ -852,7 +852,7 @@ flowchart TD
     HTTP --> Parse["JSON data·모델·개수 / index0..N-1·중복/타입 검증 / SDK 정렬"]
     Parse --> Vector["각4096차원·유한 실수·nonzero / 결과와 실제 시도 수 반환"]
     Parse -->|실패| BadResponse["고정 invalid_embedding_response / 재시도 없음"]
-    HTTP -->|401·403| Auth["고정 인증 실패 / 재시도 없음"]
+    HTTP -->|401·402·403| Auth["고정 접근 실패 / 재시도 없음"]
     HTTP -->|400·404·413·422| Reject["고정 요청 거부 / 자르기·다른 모델 전환 없음"]
     HTTP -->|429| Cooldown["공유 Retry-After 해석 / 없으면60초 / provider gate에 절대시각 저장"]
     HTTP -->|timeout·그 외 장애| Transient["고정 timeout 또는 unavailable"]
@@ -1076,7 +1076,7 @@ flowchart TD
     State -->|미준비·불완전·동률·최신 미적재·현재 날짜 미확인| NotReady["not_ready / 원인 코드 / 모델 호출 없음"]
     State -->|지원 가능한 날짜 버전 없음| EmptyDate["empty / unsupported_date / 현재 자료 대체 없음"]
     State -->|예| Release["DB 연결·트랜잭션 종료"]
-    Release --> Embed["질문만 query 임베딩 / 공유 40RPM 게이트 / 1회 상한·남은 시간"]
+    Release --> Embed["질문만 query 임베딩 / 공유 NVIDIA_RPM 기본40 게이트 / 1회 상한·남은 시간"]
     Embed -->|429·거부·실패·형식 오류| ModelError["RetrievalError / 고정 코드·호출 수·재시도 시각 / 검색 빈 결과로 바꾸지 않음"]
     Embed --> Vector["4096차원·유한·0이 아닌 vector 검증"]
     Vector --> Search["PGVectorStore / published_chunks만 / 확정 version·snapshot 쌍과 spec·schema / main·조문 시행일 ≤ 기준일 필터 후 top-k"]
@@ -1174,7 +1174,7 @@ flowchart TD
 ```
 
 - SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
-- SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 40 RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
+- SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 NVIDIA_RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
 - `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 인용 검사 이후의 답변 정책 게이트 책임이다.
 - 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
 - [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
@@ -1350,7 +1350,7 @@ flowchart TD
     Enabled -->|아니요| Disabled["QuestionServiceError ai_disabled 또는 not_configured / 외부 어댑터·DB 생성 전 거부"]
     Enabled -->|예| Admission["question_slot / 전체 질문 시작 간격3초·동시2개 / 승인 전 모델 없음"]
     Admission -->|거부| Limited["QuestionAdmissionError / rate_limited 또는 admission_unavailable"]
-    Admission -->|승인| Budget["open_provider_budget / 공유40RPM 엔진 context"]
+    Admission -->|승인| Budget["open_provider_budget / 공유 NVIDIA_RPM 기본40 엔진 context"]
     Budget --> Models["BoundedNVIDIAEmbeddings max_attempts1 / BoundedNVIDIAGeneration / 고정 모델·설정 확인"]
     Models --> Execute["execute / 전체 deadline·슬롯2 / LangGraph / 확정 날짜 또는 현재 UTC→KST 기준일"]
     Execute --> Search["search closure / retrieve_published 남은 시간과20초 중 작은 값 / pack_evidence"]
@@ -1385,21 +1385,45 @@ flowchart TD
     Mode -->|아니요| Disabled["고정 실패 / admission DB·모델 생성 없음"]
     Mode -->|예| Open["admission engine / 승인 대기 최대5초"]
     Open --> Lock["짧은 TX / singleton 행 잠금 / DB clock / 만료 lease 삭제"]
-    Lock --> Check{"동일 UUID 없음 / 동시2개 미만 / 이전 시작 후3초"}
+    Lock --> Check{"동일 UUID 없음 / 동시2개 미만 / 이전 시작 후 max 3초 또는120/RPM초"}
     Check -->|아니요| Reject["즉시 rate_limited / 대기열 없음 / 모델0회 / JSON429 Retry-After 또는 SSE Failed"]
-    Check -->|예| Lease["UUID lease150초 / 다음 시작3초 뒤 / commit·DB 연결 반환"]
+    Check -->|예| Lease["UUID lease150초 / 다음 시작 max 3초 또는120/RPM초 뒤 / commit·DB 연결 반환"]
     Lock -->|DB 오류·5초 초과| Unavailable["admission_unavailable 또는 schema 미준비 corpus_not_ready / 모델 없음"]
-    Lease --> Work["외부 어댑터와 실행 / outer125초 / graph 최대120초 / 모델별 공유40RPM 별도"]
+    Lease --> Work["외부 어댑터와 실행 / outer125초 / graph 최대120초 / 모델별 공유 NVIDIA_RPM 기본40 별도"]
     Work -->|성공·실패·취소| Release["finally 자신의 lease만 DELETE / 정리 최대5초 / 엔진 dispose"]
     Release -->|DB 해제 실패| TTL["원래 결과 보존 / 150초 만료 후 다음 승인에서 회수"]
 ```
 
 - 질문 본문64KiB와 `QuestionRequest.question` 최대4000 code points는 별도 제한이다. FastAPI 네이티브 byte 제한은 Content-Length가 없어도 본문 조각을 합산한다. 선언한 길이 초과에서는 프레임워크의 고정413 본문이 반환될 수도 있으며 비밀값·입력은 반사하지 않는다. CORS는 호출 제한이 아니다.
-- 시작 간격3초(전체20회/분 상당)와 동시2개는 모델의40RPM과 다른 제어다. 질문당 최대2모델 호출이며 실제 임베딩·생성·배치·재시도는 기존 provider_budget 계정 게이트를 따로 공유한다. 모델 호출 없는 날짜 확인도 질문 시작 예산을 소비한다. 취소·실패 후 시작 간격을 환불하지 않는다.
+- 시작 간격 max(3,120/NVIDIA_RPM)초(기본 전체20회/분 상당)와 동시2개는 모델의40RPM과 다른 제어다. 질문당 최대2모델 호출이며 실제 임베딩·생성·배치·재시도는 기존 provider_budget 계정 게이트를 따로 공유한다. 모델 호출 없는 날짜 확인도 질문 시작 예산을 소비한다. 취소·실패 후 시작 간격을 환불하지 않는다.
 - 모델·사용자 대기 중 DB 연결/트랜잭션을 점유하지 않는다. lease에는 서버가 만든 UUID와 만료 시각만 저장한다. 정상·실패·취소 때 해제하고 worker 강제 종료 때는 만료로 회수한다. 150초 lease보다 실행의125초 외부 상한을 짧게 둔다. 네트워크/제공자의 원격 연산 중단 보장은 아니다.
 - GET 출처·health·ready는 모델 실행 슬롯을 소비하지 않는다. 이 게이트는 질문 실행을 보호하며 모든 HTTP 경로의 DDoS 차단기는 아니다. 운영 migration을 자동 실행하지 않으며 미적용 DB는 fail closed다.
 - 기존 플랫폼 기능을 먼저 확인했다. [Vercel WAF 공식 문서](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)는 Hobby에 규칙1개·IP/JA4 집계·fixed window를 제공한다. 이 기능은 계정 전체 모델 예산과 worker 간 실행 lease를 대신하지 않아 기존 PostgreSQL을 사용한다. 유료 서비스·Redis·큐·새 WAF 운영 규칙은 추가하지 않았다. 본문 제한은 [FastAPI 공식 기능](https://fastapi.tiangolo.com/advanced/request-body-limits/)을 재사용한다.
 - [test_question_admission.py](apps/api/tests/test_question_admission.py)는 독립 엔진 경쟁·동시2개·다른 UUID 해제 금지·중복·만료·실패/취소 정리·모델 대기 중 연결0개·익명 DB 접근 거부·길이 없는 분할 본문413·JSON/SSE 거절 상태를 검증한다.
+
+### 제공자 실패와 재시도 계약
+
+```mermaid
+flowchart TD
+    Call["임베딩·Ultra / 질문당 각1회 / 공유 RPM·전체 deadline"] --> Result{"NVIDIA HTTP·네트워크 결과"}
+    Result -->|429| Rate["Retry-After 초 또는 HTTP-date / 없거나 무효면60초 / 더 늦은 DB cooldown 공유"]
+    Rate --> Failed["Failed rate_limited / retryable true / retry_after_seconds / 추가 모델 호출 없음"]
+    Result -->|401·402·403| Access["고정 provider_access_denied / retryable false / 사용자 재전송보다 운영 이용 설정 확인"]
+    Result -->|시간 초과| Timeout["Failed timeout / retryable true / SDK 세션 종료·후속 단계 없음"]
+    Result -->|통신·5xx| Down["Failed upstream_unavailable / retryable true / 질문 내 무한 재시도 없음"]
+    Result -->|잘못된 결과| Invalid["Failed invalid_response / 초안 비공개"]
+    Failed --> Wire["JSON429와 Retry-After 헤더 또는 SSE200의 단일 Failed"]
+    Access --> Wire
+    Timeout --> Wire
+    Down --> Wire
+    Invalid --> Wire
+    Wire --> Client["입력·기존 결과를 덮어쓰지 않는 실패 계약 / 새 요청은 별도 UUID·동일 제한 재검사"]
+```
+
+- [events.py](apps/api/src/law_rag_api/events.py)의 `Failed`와 [errors.py](apps/api/src/law_rag_api/errors.py)의 `ErrorResponse`는 코드에 맞는 `retryable`을 강제한다. rate_limited·timeout·upstream_unavailable·invalid_response·internal_error만 재시도 대상으로 표시하며 재시도를 자동 실행하지 않는다. 잘못된 입력·예산 초과·자료 미준비·AI disabled·provider_access_denied는 입력 수정/운영 조치가 먼저다. 실패 응답은 질문·기존 답변·출처 데이터를 삭제하거나 반사하지 않는다.
+- [execution.py](apps/api/src/law_rag_api/execution.py)는 검색·생성 오류의 cooldown 절대 시각을 남은 양의 정수 초로 바꾼다. JSON은429와 `Retry-After`, SSE는 이미 시작한200 안의 `Failed.retry_after_seconds`로 전달한다. 대기 시간은 성공 보장이나 계정 reset 조회 결과가 아니며 재요청도 서버 게이트를 통과해야 한다.
+- 무료 크레딧 잔량·정확한 quota 소진 원인을 제공자 오류 본문에서 추정하지 않는다. 429는 일시 제한으로 공유하고,401/402/403은 접근 불가로 중단한다. 잔여 크레딧·reset을 조회하는 기능은 없다. 긴 cooldown도 자르지 않으며 요청의 유한한 대기 예산을 초과하면 실패한다. 모델 변경·유료 fallback·OpenCode 자동 전환은 없다.
+- 고정 모델·공식 URL·서버 키 경계와 Preview 격리를 유지한다. `NVIDIA_RPM`은 비밀값이 아니며 기본40이 코드/예제에 있으므로 운영 변수를 추가하거나 AI를 활성화할 필요가 없다. 실제 서버의 더 낮은 제한은 오류와 cooldown으로 존중한다.
 
 ### 질문·최종 결과 HTTP
 
@@ -1565,6 +1589,6 @@ flowchart TD
 - 웹 질문 UI. 선정 Ultra·임베딩·공유 호출 게이트·run_question·HTTP/SSE·연결 종료 정리·익명 질문의 본문/빈도/동시 실행 보호는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
-- 제공자 한도의 설정화·오류별 재시도 안내 확장. 현재 제공자 게이트는 확인된40RPM을 보수적으로 공유하며 자동 모델/유료 fallback은 없다.
+- 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.
 
 이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.

@@ -109,6 +109,7 @@ def test_actual_sdk_payload_modes_dimensions_no_truncation_and_session_cleanup()
     "status,code",
     [
         (401, "embedding_authentication_failed"),
+        (402, "embedding_authentication_failed"),
         (403, "embedding_authentication_failed"),
         (400, "embedding_request_rejected"),
         (413, "embedding_request_rejected"),

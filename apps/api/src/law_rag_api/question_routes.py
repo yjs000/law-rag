@@ -29,6 +29,7 @@ def failure_status(code: FailureCode) -> int:
         "upstream_unavailable": 503,
         "corpus_not_ready": 503,
         "ai_disabled": 503,
+        "provider_access_denied": 503,
         "invalid_response": 502,
         "internal_error": 500,
     }[code]
@@ -68,6 +69,7 @@ def question_router(settings: Settings) -> APIRouter:
                 request_id=request.state.request_id,
                 sequence=1,
                 event="failed",
+                retry_after_seconds=error.retry_after,
                 code="rate_limited"
                 if error.code == "rate_limited"
                 else "corpus_not_ready"
@@ -90,6 +92,8 @@ def question_router(settings: Settings) -> APIRouter:
             )
         if isinstance(terminal, Failed):
             response.status_code = failure_status(terminal.code)
+            if terminal.retry_after_seconds is not None:
+                response.headers["Retry-After"] = str(terminal.retry_after_seconds)
         elif isinstance(terminal, Cancelled):
             response.status_code = 409
         return terminal

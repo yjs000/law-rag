@@ -19,8 +19,11 @@ class ProviderBudgetError(Exception):
 
 
 class ProviderBudget:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, rpm: int = 40) -> None:
+        if type(rpm) is not int or not 1 <= rpm <= 40:
+            raise ProviderBudgetError("invalid_provider_rpm")
         self._engine = engine
+        self._spacing_seconds = 60 / rpm
 
     async def _try_acquire(self) -> float:
         try:
@@ -50,9 +53,10 @@ class ProviderBudget:
                 await connection.execute(
                     text("""
                     UPDATE retrieval.provider_budget
-                    SET next_allowed_at=clock_timestamp()+interval '1500 milliseconds'
+                    SET next_allowed_at=clock_timestamp()+make_interval(secs=>:spacing)
                     WHERE provider='nvidia-nim'
-                """)
+                """),
+                    {"spacing": self._spacing_seconds},
                 )
                 return 0
         except SQLAlchemyError:
@@ -94,13 +98,15 @@ class ProviderBudget:
 
 
 @asynccontextmanager
-async def open_provider_budget(database_url: SecretStr) -> AsyncIterator[ProviderBudget]:
+async def open_provider_budget(
+    database_url: SecretStr, *, rpm: int = 40
+) -> AsyncIterator[ProviderBudget]:
     try:
         engine = create_async_database_engine(database_url)
     except (SQLAlchemyError, ValueError):
         raise ProviderBudgetError("provider_budget_unavailable") from None
     try:
-        yield ProviderBudget(engine)
+        yield ProviderBudget(engine, rpm=rpm)
     finally:
         try:
             await engine.dispose()
