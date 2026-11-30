@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useRetryDelay } from '../hooks/useRetryDelay.ts'
+import { FailureNotice } from './FailureNotice.tsx'
 import { ApiError } from '../api/http.ts'
 import { lookupSource } from '../api/sources.ts'
 import type { SourceSelection } from '../api/sources.ts'
@@ -65,6 +67,7 @@ export function SourceDialog({
   const evidence = selection.evidence
   const checked = query.data?.item.source_checked_at
   const error = query.error instanceof ApiError ? query.error : null
+  const waitSeconds = useRetryDelay(error)
 
   return (
     <dialog
@@ -128,10 +131,11 @@ export function SourceDialog({
       ) : query.isFetching ? (
         <p role="status">인용과 원문 정보를 확인하고 있습니다.</p>
       ) : query.isError ? (
-        <p role="alert" className="field-error">
-          {error?.message ?? '추가 원문 정보를 확인하지 못했습니다.'} 답변에
-          포함된 인용과 공식 링크는 그대로 남아 있습니다.
-        </p>
+        <FailureNotice
+          error={error}
+          waitSeconds={waitSeconds}
+          note="답변에 포함된 인용과 공식 링크는 그대로 남아 있습니다."
+        />
       ) : query.isSuccess ? (
         <p role="status">보관된 공식 자료의 인용과 버전을 확인했습니다.</p>
       ) : null}
@@ -153,8 +157,8 @@ export function SourceDialog({
       {query.isError && error?.retryable ? (
         <button
           type="button"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
+          disabled={query.isFetching || waitSeconds > 0}
+          onClick={() => void query.refetch({ cancelRefetch: false })}
         >
           원문 정보 다시 확인
         </button>

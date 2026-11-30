@@ -236,22 +236,22 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-    Input["React QuestionFields / 질문·선택 목적·시군구·기준일·사건 날짜 / 기본 전부 빈 문자열"] --> Edit["controlled textarea/input/select / 원문 자르기·maxLength 없음 / code point 문자 수 / 수정 시 이전 제출 오류 해제"]
+    Input["React QuestionFields / 질문·선택 목적·시군구·기준일·사건 날짜 / 기본 전부 빈 문자열"] --> Edit["controlled textarea/input/select / 원문 자르기·maxLength 없음 / code point 문자 수 / 수정 시 이전 오류 해제 / 진행 중 대기 시각은 보존"]
     Edit --> Optional["native details 선택 정보 / 접어도 입력 보존 / KST 오늘 기본 정책 안내"]
-    Optional --> Submit["form noValidate / submit preventDefault / 제출 중 ref 또는 callback 없으면 종료"]
+    Optional --> Submit["form noValidate / submit preventDefault / 제출 중 ref·callback 없음·재시도 대기면 종료"]
     Submit --> Check["validateQuestion / Zod strict / 질문·지역4000 code points / 실제 YYYY-MM-DD / enum 또는 null"]
     Check -->|실패| Error["고정 필드 오류 / 입력 유지 / 필요한 details 열기 / 다음 animation frame 첫 오류 focus"]
     Check -->|성공| Guard["submitting ref를 await 전 true / busy·readonly / 질문 원문 그대로 / 미입력 선택값만 null"]
     Guard --> Callback["주입한 onSubmit await / 폼 자체는 fetch·자동 재시도·저장소 기록 없음"]
     Callback -->|실패| Fail["ApiError 고정 문구·선택 대기 초 / 알 수 없는 오류는 고정 internal_error / 입력 보존"]
     Callback -->|완료| Success["입력·선택 유지 / callback의 결과 상태는 부모 책임"]
-    Fail --> Finally["finally ref false·busy false / 버튼 재활성"]
+    Fail --> Finally["finally ref false·busy false / 대기 중에는 수정 가능·제출 비활성"]
     Success --> Finally
     App["QuestionPage / API 주소 유무"] --> Disabled["주소 없으면 callback 없음 / 작성 가능·제출 비활성 / 네트워크0회"]
 ```
 
 - 날짜를 text로 받아 잘못된 날짜도 조용히 비우지 않는다. trim은 공백 여부 판단에만 사용하고 질문·유효한 지역 문구를 바꾸지 않는다. 선택값 미입력은 null이며 시점 충돌을 현재 날짜로 자동 덮어쓰지 않는다.
-- 기준일 생략은 오늘 KST 정책을 알리고 과거 사건의 발생 시점을 추가 확인한다고 표시한다. [calendar.ts](apps/web/src/calendar.ts)는 폼과 답변의 오늘 표시를 공유한다. 이 표시가 서버의 기준일 검증을 대신하지 않는다.
+- 기준일 생략은 전송일의 한국 날짜 정책을 알리고 과거 사건의 발생 시점을 추가 확인한다고 표시한다. 답변 기준일은 서버가 반환한 날짜를 그대로 표시한다. 오래 열린 탭의 클라이언트 날짜로 현재 여부를 다시 판정하지 않는다.
 - 동시 제출은 React 재렌더 전에 ref로 차단한다. 처리 중 입력은 readonly/select disabled이며 원문을 유지한다. 성공·실패 때 지우거나 영속 저장·로그로 내보내지 않는다. 실제 요청 취소는 후속 API 연결이 담당한다.
 - [입력 검사](apps/web/tests/questions.test.ts)와 [실제 브라우저 검사](apps/web/tests/screen/questions.spec.ts)는 4000/4001 Unicode·공백 보존·미입력 사실·잘못된 날짜·중복 submit·실패/성공 입력 유지·초점을 확인한다. 테스트 callback은 명시적 완료 버튼으로만 종료되며 실제 모델이나 API를 호출하지 않는다.
 
@@ -316,6 +316,25 @@ flowchart TD
 - [프로토콜 검사](apps/web/tests/question-stream.test.ts)는 분할 UTF8·CRLF·multi-data·heartbeat·요청/순서/ID/단계 오류·초안/추가 필드 거부·EOF·429·timeout·취소·2MiB 상한을 확인한다. [실제 화면 검사](apps/web/tests/screen/stream.spec.ts)는 한 POST·진행/완료·실패 시 이전 결과/입력 유지·취소 후 늦은 결과 격리를 합성 응답으로 검증한다.
 - 실제 Chromium에서 공개 예시 질문 한 건을 로컬 API·로컬 개발 PostgreSQL·선정 NVIDIA 모델에 연결했다. POST1회, SSE200, 약13.9초, 표시 인용3개, 입력 보존, page error0·모바일 가로 넘침0을 확인했다. 합성 데이터가 아닌 이 연동 검증도 고정 법률 평가셋의 의미 정확도 점수를 대신하지 않는다. 임시 API/웹 서버는 확인 후 종료했다.
 
+### 실패 안내·재시도 대기와 입력 보존
+
+```mermaid
+flowchart TD
+    Error["HTTP 또는 SSE Failed → 고정 ApiError / retryable·양의 retryAfterSeconds"] --> Stamp["수신 시각 receivedAtMs / retryNotBeforeMs 확정 / 원문 오류 비공개"]
+    Stamp --> Clock["useRetryDelay / React state 시각·effect timer / render 부작용 없음"]
+    Clock --> Tick["남은 초 올림 / 60초 이하는 1초·긴 대기는 최대60초 간격 / 만료된 cache는 0ms 보정"]
+    Tick --> Wait{"남은 시간 양수"}
+    Wait -->|예| Hold["FailureNotice alert는 고정 / timer aria-live off / 긴 대기는 분 표시 / 제출·재확인 비활성"]
+    Hold --> Edit["질문·선택값 수정 가능 / 기존 답변·인용·cache 보존 / 수정해도 대기 우회 없음"]
+    Edit --> Tick
+    Wait -->|아니요| Ready["완료 status / 버튼 재활성 / 네트워크 자동 호출 없음"]
+    Ready --> Manual["사용자가 질문 재제출 또는 원문 재확인 / 중복 ref·진행 중 GET 공유"]
+    Clock --> Cleanup["오류 시각 변경·unmount / timer 해제"]
+```
+
+- [FailureNotice](apps/web/src/components/FailureNotice.tsx)를 질문 폼·실행 상태·원문 조회가 공유한다. [useRetryDelay](apps/web/src/hooks/useRetryDelay.ts)의 대기는 UI 안내이며 서버의 계정 예산·동시 실행 제한을 대신하지 않는다. 타이머 종료·창 초점 복귀·입력 수정으로 모델 호출을 재실행하지 않는다.
+- [복구 화면 검사](apps/web/tests/screen/recovery.spec.ts)는 대기 중 수정·추가 제출 차단·만료 후 수동 실행, 원문 GET 중복 방지, 재확인 실패 시 이전 자료 보존, 날짜가 바뀐 탭의 서버 기준일 보존을 확인한다. 합성 응답이며 모델·법률 정확성 평가가 아니다.
+
 ### 최종 답변 계약과 화면
 
 [answers.ts](apps/web/src/api/answers.ts)의 Zod schema가 응답을 검증하고 TypeScript 타입을 추론한다.
@@ -329,7 +348,7 @@ flowchart TD
     Shape -->|불일치| Reject["고정 ApiError invalid_response / raw Zod 오류·입력 비공개"]
     Shape -->|answered| Citation{"공식 공개 URL·query 허용 / quote code points와 위치 / 날짜 범위 / unique evidence·cited IDs 전체 일치"}
     Citation -->|불일치| Reject
-    Citation -->|통과| View["AnswerView / useId heading / KST 오늘과 같으면 현재 기준·아니면 적용 기준일"]
+    Citation -->|통과| View["AnswerView / useId heading / 서버 as_of를 답변 기준일로 그대로 표시"]
     Shape -->|나머지 status| View
     App["실제 App / 첫 결과 전 answer null"] --> Empty["질문 후 결과가 표시된다는 빈 상태 / 가짜 답변 없음"]
     View --> Answered["answered / 주장 우선·plain text / 중복 인용 ID 표시 제거 / 인용 버튼에서 SourceDialog / 공식 링크는 패널의 새 탭 / 적용 한계"]
@@ -363,7 +382,7 @@ flowchart TD
     Match -->|예| Success["검증된 SourceDetail / 인용·버전 재확인 상태 / 한국 시간 자료 확인일"]
     Get -->|404·준비 안 됨·연결·시간 초과| Failure["고정 실패 이유 / 기존 인용·공식 링크 보존 / retryable만 수동 다시 확인"]
     Query --> Cached["재조회 중/실패 시 cache의 이전 확인일은 이전 정보로 표시 / 인용 본문을 새 값으로 대체하지 않음"]
-    Failure -->|사용자 수동 재확인| Query
+    Failure -->|대기 종료 후 사용자 수동 재확인 / cancelRefetch false로 진행 중 GET 공유| Query
     Invalid --> Failure
     Original --> Meaning["인용한 일부라고 명시 / 자료 버전 번호는 공식 법령키 / snapshot·raw hash·JSON 경로·순위는 UI에 표시하지 않음"]
 ```

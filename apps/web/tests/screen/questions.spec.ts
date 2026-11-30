@@ -61,12 +61,21 @@ test('synchronous duplicate submission is prevented and success keeps all inputs
 test('failed callback preserves inputs and does not automatically retry', async ({
   page,
 }) => {
+  await page.clock.install()
   await page.goto(`${fixture}?fail=1`)
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('원래 질문')
   await page.getByRole('button', { name: '질문 보내기' }).click()
   await page.getByRole('button', { name: '검사 완료' }).click()
-  await expect(page.getByRole('alert')).toContainText('3초 후')
+  await expect(page.getByRole('alert')).toContainText('요청이 많습니다')
+  await expect(page.getByRole('timer')).toContainText('3초')
   await expect(question).toHaveValue('원래 질문')
+  await question.fill('수정한 원문')
+  await expect(
+    page.getByRole('button', { name: '잠시 후 다시 시도' }),
+  ).toBeDisabled()
+  await page.clock.fastForward(3001)
+  await expect(page.getByRole('button', { name: '질문 보내기' })).toBeEnabled()
+  await expect(question).toHaveValue('수정한 원문')
   await expect(page.getByLabel('제출 횟수')).toHaveText('1')
 })
