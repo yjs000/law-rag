@@ -535,7 +535,7 @@ erDiagram
 
 ```mermaid
 flowchart TD
-    Record["수집 실행·항목 저장 요청 / 아직 수집 runner 연결 전"] --> Shape["대상 중복·ID·날짜·형식·상태 값 검사"]
+    Record["수집 runner의 실행·항목 저장 요청"] --> Shape["대상 중복·ID·날짜·형식·상태 값 검사"]
     Shape --> Result{"항목 상태"}
     Result -->|pending·running| Active["종료 시각·스냅샷·오류 없음"]
     Result -->|succeeded| Success["종료 시각·실제 스냅샷·시도 형식 필수 / 오류 없음"]
@@ -665,7 +665,7 @@ flowchart TD
 ### 원문 위치를 보존하는 법률 단위 정규화
 
 [law_normalization.py](apps/api/src/law_rag_api/law_normalization.py)의 `normalize_law`는
-검증한 `LawDocument`를 입력받는 순수 함수다. 수집 명령·HTTP·벡터 적재에는 아직 연결하지 않았다.
+검증한 `LawDocument`를 입력받는 순수 함수다. `index_snapshot` CLI가 정규화·청크·임베딩 적재로 연결하며 질문 HTTP에는 직접 노출하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -734,7 +734,7 @@ flowchart TD
 ### PGVectorStore 저장·재조회와 정확 검색
 
 [vector_store.py](apps/api/src/law_rag_api/vector_store.py)는 이미 생성된 벡터를
-비공개 `retrieval.chunks`에 저장하고 재조회하는 비동기 어댑터다. 질문 검색 API나 모델 호출에는 아직 연결하지 않았다.
+비공개 `retrieval.chunks`에 저장하고 재조회하는 비동기 어댑터다. 명시적 임베딩 적재·인덱싱 CLI에서 사용하며 raw 저장소 검색은 사용자 검색 경계로 사용하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -784,7 +784,7 @@ flowchart TD
 ### NVIDIA 계정 호출 대기와 공유 cooldown
 
 [provider_budget.py](apps/api/src/law_rag_api/provider_budget.py)의 비동기 게이트는
-동일 DB를 사용하는 NVIDIA 임베딩·생성 호출의 공통 진입점으로 구현했다. 아직 모델 호출과 연결하지 않았다.
+동일 DB를 사용하는 NVIDIA 임베딩·생성 호출의 공통 진입점으로 구현했다. 위 임베딩 어댑터와 Ultra 생성 어댑터가 호출 전 이 게이트에 진입한다.
 사용자가 확인한 40 RPM을 바탕으로 1.5초 간격을 적용하며, 실제 서버가 더 엄격하면 그 오류를 따른다.
 
 ```mermaid
@@ -819,7 +819,7 @@ flowchart TD
 
 [nvidia_embeddings.py](apps/api/src/law_rag_api/nvidia_embeddings.py)는 LangChain `Embeddings`
 계약으로 query·passage를 호출한다. SDK 1.5.0을 고정하고 원형 4096차원을 사용한다.
-질문 API·수집 명령·벡터 적재 실행에는 아직 연결하지 않았다.
+임베딩 배치와 인덱싱 CLI에서 사용하며 질문 HTTP에는 아직 노출하지 않았다.
 
 ```mermaid
 flowchart TD
@@ -902,7 +902,7 @@ flowchart TD
 ```
 
 - 입력·청크를 자르거나 과거 성공을 버리지 않는다. DB 저장만 실패하면 vector를 유지하고 다음 재시도에서 API를 다시 호출하지 않는다. SDK 행별 commit 뒤의 prefix는 재조회 내용·메타데이터가 모두 일치한 항목만 저장 성공으로 인정한다.
-- 이 보고서는 **메모리 checkpoint**다. 프로세스 종료 후의 영속 복구·동시 적재 멱등성·공개 완료 전환은 아직 제공하지 않으며 RAG-51/52에서 연결한다. 결과를 반환해도 `LawVersion.search_state`를 바꾸지 않는다.
+- 이 보고서는 **메모리 checkpoint**다. 저장 전 실패 상태의 영속 복구를 제공하지 않는다. 이미 저장된 청크의 멱등 재사용과 완전한 snapshot 전환은 아래 인덱싱/공개 경계에서 제공한다. 결과를 반환해도 `LawVersion.search_state`를 바꾸지 않는다.
 - [test_embedding_jobs.py](apps/api/tests/test_embedding_jobs.py)는 배치·성공 재사용·실패만 재임베딩·DB 실패 vector 재사용·미확인 prefix 거부·누적 시도·cooldown·호출/시간 예산·원문/모델 변경·취소를 검증한다. 실제 PostgreSQL에서 부분 저장 후 재임베딩 없이 남은 vector를 저장하는 통합 검사도 수행한다.
 - 실제 수집 원문의 청크3건을 NVIDIA로 임베딩해 로컬 pgvector에 저장하고 query 임베딩→정확 검색→원문·인용 메타데이터 재조회를 확인했다. 같은 보고서 재실행의 추가 모델 호출은0회였다. 운영 DB 적용·검색 공개나 법률 답변 정확성 평가로 표시하지 않는다.
 
@@ -1011,7 +1011,7 @@ flowchart TD
 ### 기준일·과거 사건의 검색 조건
 
 [search_policy.py](apps/api/src/law_rag_api/search_policy.py)의 `plan_search`와
-`version_covers_date`는 DB·모델을 호출하지 않는 순수 정책이다. 아직 질문 HTTP/그래프와 연결하지 않았다.
+`version_covers_date`는 DB·모델을 호출하지 않는 순수 정책이다. 아래 그래프의 plan_search 노드가 호출하며 질문 HTTP에는 아직 노출하지 않았다.
 질문·답변·근거의 날짜 계약은 [contracts.py](apps/api/src/law_rag_api/contracts.py)의
 `CalendarDate`로 검사하며 ISO 날짜 또는 Python date만 받고 timestamp·datetime을 거부한다.
 
@@ -1051,7 +1051,7 @@ flowchart TD
 ### 완성된 snapshot의 기준일 검색
 
 [retrieval.py](apps/api/src/law_rag_api/retrieval.py)의 `retrieve_published`는 읽기 전용
-LangChain `PGVectorStore` 검색기다. 질문 HTTP·그래프에는 아직 연결하지 않았다.
+LangChain `PGVectorStore` 검색기다. 질문 HTTP에는 노출하지 않았다. 아래 그래프는 검색 의존성에서 EvidencePack을 전달받으며 실제 인용 검증기와의 조립은 후속 작업이다.
 
 ```mermaid
 flowchart TD
@@ -1130,7 +1130,7 @@ flowchart TD
 
 [nvidia_generation.py](apps/api/src/law_rag_api/nvidia_generation.py)의 `BoundedNVIDIAGeneration`은
 선정 `ChatNVIDIA` SDK 1.5.0과 Pydantic `AnswerDraft`를 사용한다. 결과는 검증 전 초안이며
-질문 HTTP·LangGraph·인용 게이트와 아직 연결하지 않았다.
+아래 그래프가 주입받은 생성 의존성을 호출하며 실제 인용 게이트·질문 HTTP와의 조립은 아직 없다.
 
 ```mermaid
 flowchart TD
@@ -1166,6 +1166,46 @@ flowchart TD
 - [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
 - 공식 인터페이스: [ChatNVIDIA](https://docs.langchain.com/oss/python/integrations/chat/nvidia_ai_endpoints), [Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference). 제공자 최대32768 tokens보다 작은 앱 상한을 적용한다.
 
+### LangGraph 실행 흐름과 검증 경계
+
+[rag_graph.py](apps/api/src/law_rag_api/rag_graph.py)의 `RAGWorkflow`는 LangGraph 1.2.24의
+`StateGraph`를 compile한다. 검색·생성·검증은 작은 비동기 함수 의존성으로 주입받으며
+검증기는 필수다. 허용하는 기본 검증기는 없고 아직 실제 인용 게이트·질문 HTTP를 조립하지 않았다.
+
+```mermaid
+flowchart TD
+    Input["run / request UUID·검증된 QuestionRequest·현재 시각 / 초기 private State"] --> Plan["plan_search node / 순수 기준일 정책"]
+    Plan -->|날짜 추가 확인| Clarify["NeedsClarification / abstained / 외부 호출 없음"]
+    Plan -->|미래 날짜| Unsupported["InsufficientEvidence unsupported_date / abstained / 외부 호출 없음"]
+    Plan -->|SearchConditions| Retrieve["retrieve node / 주입된 search 함수 / library-independent EvidencePack"]
+    Retrieve -->|기준일 다름| WrongDate["evidence_date_mismatch / 다음 호출 없음"]
+    Retrieve --> Assess["assess node / 자료 상태 판단"]
+    Assess -->|not_ready| NotReady["corpus_not_ready 오류 / 근거 부족으로 가장하지 않음"]
+    Assess -->|empty| NoEvidence["InsufficientEvidence not_found 또는 unsupported_date / abstained"]
+    Assess -->|ready·items 있음| Generate["generate node / 주입된 생성기 / unpublished AnswerDraft·호출 수·토큰"]
+    Generate --> Verify["validate node / 필수 검증 함수 / UUID·조건·근거·초안"]
+    Verify -->|다른 요청 UUID·기준일의 답변| WrongContext["validation_context_mismatch"]
+    Verify --> Finish["finish node / 명시적 ValidationDecision"]
+    Finish -->|accepted·answered| Completed["completed / 검증기가 반환한 Answer만"]
+    Finish -->|accepted·추가 확인 또는 답변 유보| Abstained["abstained / 검증기가 반환한 비답변 결과"]
+    Finish -->|rejected 또는 검증기 미설정 결과| Rejected["validation_rejected / answer 없음 / 초안 공개·재생성 없음"]
+    Clarify --> End["END / output schema는 RunResult만 / 질문·pack·초안 channel 제외"]
+    Unsupported --> End
+    NoEvidence --> End
+    Completed --> End
+    Abstained --> End
+    Rejected --> End
+    Retrieve -->|오류| Fail["호출자에 오류 전달 / 정상 답변 결과로 변환하지 않음"]
+    Generate -->|오류| Fail
+    Verify -->|오류| Fail
+```
+
+- private Pydantic 상태에서 입력·검색 조건·근거·생성 결과·검증 결정·종료 결과를 분리한다. 그래프 내부의 SDK가 source 정책·공개 승인 기준을 소유하지 않는다. `ValidationDecision`은 accepted일 때만 `Answer`를 포함할 수 있고 다른 요청·기준일의 결과는 거부한다.
+- 그래프는 순방향 단일 경로이며 기본 recursion limit 8, 명시적 retry policy·cache·checkpoint·store가 없다. 다중 턴 기억·인터넷 도구 선택·승인 대기/재개·영속 세션은 구현하지 않았다. 현재 사용자 예산/취소/실패 이벤트의 단일 종료 처리는 후속 실행 경계에서 연결한다.
+- `langsmith.tracing_context(enabled=False)`와 빈 callbacks를 적용해 전역 tracing 환경 설정이 있어도 질문·근거·초안 상태를 외부로 추적 전송하지 않는다. 직접 사용한 tracing 설정 API를 의존성에 명시했으며 관측 서비스·계정은 추가하지 않았다.
+- [test_rag_graph.py](apps/api/tests/test_rag_graph.py)는 실제 LangGraph 실행기로 정상 노드 순서·날짜 추가 확인·미래·빈 결과·미준비·검색 장애·검증 거부·다른 요청/날짜·기본 검증기 부재·전역 tracing 비활성·동시 요청 상태 분리를 확인한다. 테스트의 stub 검증기를 실제 원문/의미 정확성 검증기로 표시하지 않는다.
+- 공식 구조: [Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [Graph API build checklist](https://docs.langchain.com/oss/python/langgraph/use-graph-api). 추가 서비스·멀티에이전트·확장용 계층은 없다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |
@@ -1185,7 +1225,7 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- LangGraph 기반 실행 흐름·생성·인용 검증·진행 이벤트. LangChain 질의 검색기는 구현했다.
+- LangGraph 실행의 예산·취소·실패 이벤트 경계와 실제 인용 검증기 조립. 순방향 실행 흐름·LangChain 검색·생성 어댑터는 구현했다.
 - 생성 초안과 인용 검증·질문 API의 연결. 선정 Ultra의 단일 구조화 생성 어댑터와 NVIDIA 임베딩·공유 호출 게이트는 구현했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
