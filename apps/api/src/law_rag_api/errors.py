@@ -48,7 +48,7 @@ def error_response(
     if code is None:
         code = (
             "invalid_request"
-            if status == 422
+            if status in {413, 422}
             else "not_found"
             if status == 404
             else "internal_error"

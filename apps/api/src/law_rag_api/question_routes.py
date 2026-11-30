@@ -13,6 +13,7 @@ from .execution import Terminal
 from .nvidia_embeddings import EmbeddingError
 from .nvidia_generation import GenerationError
 from .provider_budget import ProviderBudgetError
+from .question_admission import QuestionAdmissionError
 from .question_service import QuestionServiceError, run_question
 from .question_stream import stream_router
 from .settings import Settings
@@ -34,7 +35,7 @@ def failure_status(code: FailureCode) -> int:
 
 
 def question_router(settings: Settings) -> APIRouter:
-    router = APIRouter()
+    router = APIRouter(max_body_size=64 * 1024)
 
     @router.post(
         "/questions",
@@ -53,6 +54,26 @@ def question_router(settings: Settings) -> APIRouter:
         try:
             report = await run_question(request.state.request_id, body, settings)
             terminal = report.terminal
+        except TimeoutError:
+            terminal = Failed(
+                request_id=request.state.request_id,
+                sequence=1,
+                event="failed",
+                code="timeout",
+            )
+        except QuestionAdmissionError as error:
+            if error.retry_after is not None:
+                response.headers["Retry-After"] = str(error.retry_after)
+            terminal = Failed(
+                request_id=request.state.request_id,
+                sequence=1,
+                event="failed",
+                code="rate_limited"
+                if error.code == "rate_limited"
+                else "corpus_not_ready"
+                if error.code == "corpus_not_ready"
+                else "upstream_unavailable",
+            )
         except QuestionServiceError as error:
             terminal = Failed(
                 request_id=request.state.request_id,
