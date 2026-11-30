@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ApiError } from './http.ts'
 
-const text = z
+export const text = z
   .string()
   .refine((value) => value.trim().length > 0 && [...value].length <= 4000)
 const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/)
