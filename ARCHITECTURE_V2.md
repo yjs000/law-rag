@@ -22,6 +22,7 @@ flowchart LR
     ReadyResponse --> Query
     Query --> View["전체 연결 성공 / API만 성공 / 요청 실패"]
     View --> User
+    QuestionUI["QuestionForm / React 입력·길이·날짜 검증 / 현재 App은 제출 callback 미연결"] --> View
     AnswerUI["AnswerView / 현재 App은 answer null / 계약 예시는 tests만"] --> View
     Style["index.css / 공통 색·간격·서체·버튼·입력·44px 조작 / 480px 재배치·긴 문자열 줄바꿈"] --> View
     Skip["첫 Tab 본문 이동 링크 / main focus / native focus-visible"] --> View
@@ -216,6 +217,34 @@ stateDiagram-v2
 - DB 사용 불가 응답은 query 오류가 아니라 성공 결과 `false`다. 화면은 API만 연결되었다고 표시한다.
 - 진행 중과 주소 미설정 상태에서 버튼을 비활성화하며, 종료 뒤 수동 재확인이 가능하다.
 - 상태 문구는 live region으로 알리고 버튼의 키보드 초점을 표시한다. 현재 화면에는 질문 입력·대화·사용자 취소 버튼이 없다.
+
+### 질문 입력·검증·제출 경계
+
+[QuestionForm.tsx](apps/web/src/components/QuestionForm.tsx)가 React로 원문·선택·오류·제출 상태를
+관리하고 [questions.ts](apps/web/src/api/questions.ts)가 서버와 같은 요청 schema를 검사한다.
+현재 App은 제출 callback을 전달하지 않아 버튼이 비활성이고, 실제 API 연결은 후속 작업이다.
+검증용 callback은 [테스트 페이지](apps/web/tests/screen/fixtures/question.html)에만 있다.
+
+```mermaid
+flowchart TD
+    Input["React QuestionFields / 질문·선택 목적·시군구·기준일·사건 날짜 / 기본 전부 빈 문자열"] --> Edit["controlled textarea/input/select / 원문 자르기·maxLength 없음 / code point 문자 수 / 수정 시 이전 제출 오류 해제"]
+    Edit --> Optional["native details 선택 정보 / 접어도 입력 보존 / KST 오늘 기본 정책 안내"]
+    Optional --> Submit["form noValidate / submit preventDefault / 제출 중 ref 또는 callback 없으면 종료"]
+    Submit --> Check["validateQuestion / Zod strict / 질문·지역4000 code points / 실제 YYYY-MM-DD / enum 또는 null"]
+    Check -->|실패| Error["고정 필드 오류 / 입력 유지 / 필요한 details 열기 / 다음 animation frame 첫 오류 focus"]
+    Check -->|성공| Guard["submitting ref를 await 전 true / busy·readonly / 질문 원문 그대로 / 미입력 선택값만 null"]
+    Guard --> Callback["주입한 onSubmit await / 폼 자체는 fetch·자동 재시도·저장소 기록 없음"]
+    Callback -->|실패| Fail["ApiError 고정 문구·선택 대기 초 / 알 수 없는 오류는 고정 internal_error / 입력 보존"]
+    Callback -->|완료| Success["입력·선택 유지 / callback의 결과 상태는 부모 책임"]
+    Fail --> Finally["finally ref false·busy false / 버튼 재활성"]
+    Success --> Finally
+    App["현재 App onSubmit 없음"] --> Disabled["작성 가능 / 제출 버튼 비활성 / 준비 중 설명 / 네트워크0회"]
+```
+
+- 날짜를 text로 받아 잘못된 날짜도 조용히 비우지 않는다. trim은 공백 여부 판단에만 사용하고 질문·유효한 지역 문구를 바꾸지 않는다. 선택값 미입력은 null이며 시점 충돌을 현재 날짜로 자동 덮어쓰지 않는다.
+- 기준일 생략은 오늘 KST 정책을 알리고 과거 사건의 발생 시점을 추가 확인한다고 표시한다. [calendar.ts](apps/web/src/calendar.ts)는 폼과 답변의 오늘 표시를 공유한다. 이 표시가 서버의 기준일 검증을 대신하지 않는다.
+- 동시 제출은 React 재렌더 전에 ref로 차단한다. 처리 중 입력은 readonly/select disabled이며 원문을 유지한다. 성공·실패 때 지우거나 영속 저장·로그로 내보내지 않는다. 실제 요청 취소는 후속 API 연결이 담당한다.
+- [입력 검사](apps/web/tests/questions.test.ts)와 [실제 브라우저 검사](apps/web/tests/screen/questions.spec.ts)는 4000/4001 Unicode·공백 보존·미입력 사실·잘못된 날짜·중복 submit·실패/성공 입력 유지·초점을 확인한다. 테스트 callback은 명시적 완료 버튼으로만 종료되며 실제 모델이나 API를 호출하지 않는다.
 
 ### 최종 답변 계약과 화면
 
@@ -1645,7 +1674,7 @@ flowchart TD
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
-- 웹 질문 입력·실제 API/SSE 연결. 답변 상태별 표시 컴포넌트와 클라이언트 계약 검증은 구현해 화면 예시로 검사했고, App의 실제 답변은 아직 null이다. 서버 검색/생성/공개/취소/요청 보호는 연결했다.
+- 웹 실제 질문 API/SSE 연결. 질문 폼·검증·원문 보존·중복 제출 방지와 답변 상태별 화면·계약 검증은 구현해 예시로 검사했다. 현재 App은 제출 callback 미연결/답변 null이며 서버 실행·취소·요청 보호는 연결했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.

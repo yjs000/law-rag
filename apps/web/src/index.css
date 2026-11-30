@@ -161,3 +161,30 @@ main:focus {
   padding-block: var(--space-small);
   min-height: 44px;
 }
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-medium);
+  margin-block: var(--space-medium);
+}
+form details {
+  margin-block: var(--space-medium);
+}
+summary {
+  cursor: pointer;
+  padding-block: var(--space-small);
+  min-height: 44px;
+}
+.field-error {
+  color: #a12424;
+  font-weight: 500;
+}
+[aria-invalid='true'] {
+  border-color: #a12424;
+}
+@media (max-width: 480px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
