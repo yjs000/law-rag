@@ -1,0 +1,76 @@
+"""Assemble the bounded real adapters; separate from HTTP and model prompts."""
+
+import asyncio
+from collections.abc import Callable
+from datetime import UTC, datetime
+from uuid import UUID
+
+from .answer_gate import decide_answer
+from .answering import AnswerDraft, GenerationResult, ValidationDecision
+from .citations import verify_citations
+from .contracts import QuestionRequest
+from .events import Event
+from .evidence_pack import EvidencePack, pack_evidence
+from .execution import ExecutionLimits, ExecutionReport, execute
+from .nvidia_embeddings import BoundedNVIDIAEmbeddings
+from .nvidia_generation import BoundedNVIDIAGeneration
+from .provider_budget import open_provider_budget
+from .retrieval import retrieve_published
+from .search_policy import SearchConditions
+from .settings import Settings
+
+
+class QuestionServiceError(Exception):
+    pass
+
+
+async def run_question(
+    request_id: UUID,
+    question: QuestionRequest,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    limits: ExecutionLimits | None = None,
+    cancel: asyncio.Event | None = None,
+    on_event: Callable[[Event], None] | None = None,
+) -> ExecutionReport:
+    if settings.ai_mode != "live":
+        raise QuestionServiceError("ai_disabled")
+    database_url = settings.database_url
+    if database_url is None:
+        raise QuestionServiceError("question_service_not_configured")
+    async with open_provider_budget(database_url) as admission:
+        embedder = BoundedNVIDIAEmbeddings(settings, admission, max_attempts=1)
+        generator = BoundedNVIDIAGeneration(settings, admission)
+
+        async def search(conditions: SearchConditions, seconds: float) -> EvidencePack:
+            result = await retrieve_published(
+                conditions,
+                database_url=database_url,
+                embedder=embedder,
+                timeout_seconds=min(20, seconds),
+            )
+            return pack_evidence(result, conditions)
+
+        async def generate(
+            value: QuestionRequest, pack: EvidencePack, seconds: float
+        ) -> GenerationResult:
+            return await generator.generate(value, pack, total_seconds=min(45, seconds))
+
+        async def validate(
+            request: UUID, conditions: SearchConditions, pack: EvidencePack, draft: AnswerDraft
+        ) -> ValidationDecision:
+            citations = await verify_citations(conditions, pack, draft, database_url=database_url)
+            return decide_answer(request, conditions, pack, draft, citations)
+
+        return await execute(
+            request_id,
+            question,
+            now=now or datetime.now(UTC),
+            search=search,
+            generate=generate,
+            validate=validate,
+            limits=limits,
+            cancel=cancel,
+            on_event=on_event,
+        )

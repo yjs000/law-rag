@@ -2,16 +2,16 @@
 
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Literal, Self
+from typing import Literal
 from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
-from pydantic import Field, model_validator
+from pydantic import Field
 
+from .answering import AnswerDraft, GenerationResult, GraphError, ValidationCode, ValidationDecision
 from .contracts import Answer, Contract, InsufficientEvidence, NeedsClarification, QuestionRequest
 from .evidence_pack import EvidencePack
-from .nvidia_generation import AnswerDraft, GenerationResult
 from .search_policy import (
     ClarificationPlan,
     SearchConditions,
@@ -24,27 +24,6 @@ type Search = Callable[[SearchConditions], Awaitable[EvidencePack]]
 type Generate = Callable[[QuestionRequest, EvidencePack], Awaitable[GenerationResult]]
 
 
-type ValidationCode = Literal[
-    "accepted",
-    "invalid_citation",
-    "unsupported_claim",
-    "conflicting_evidence",
-    "insufficient_evidence",
-    "validation_not_configured",
-]
-
-
-class ValidationDecision(Contract):
-    code: ValidationCode
-    answer: Answer | None = Field(repr=False)
-
-    @model_validator(mode="after")
-    def matching_decision(self) -> Self:
-        if (self.code == "accepted") != (self.answer is not None):
-            raise ValueError("only an accepted decision may contain an answer")
-        return self
-
-
 type Validate = Callable[
     [UUID, SearchConditions, EvidencePack, AnswerDraft], Awaitable[ValidationDecision]
 ]
@@ -54,10 +33,6 @@ class RunResult(Contract):
     status: Literal["completed", "abstained", "validation_rejected"]
     answer: Answer | None = Field(repr=False)
     validation_code: ValidationCode | None
-
-
-class GraphError(Exception):
-    pass
 
 
 class _State(Contract):

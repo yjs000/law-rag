@@ -13,13 +13,13 @@ from pydantic import Field, SecretStr, ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .answering import AnswerDraft
 from .contracts import Contract
 from .database import create_async_database_engine
 from .evidence_pack import EvidencePack, PackedEvidence, evidence_from_hit
 from .law_chunks import chunk_law
 from .law_documents import LawParseError, parse_law_json
 from .law_loading import parse_law_xml
-from .nvidia_generation import AnswerDraft
 from .retrieval import SearchHit, resolve_published_sources
 from .search_policy import SearchConditions
 
