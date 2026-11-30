@@ -235,6 +235,9 @@ flowchart TD
 
 아래 항목은 **선정 또는 계획 상태이며 실행 흐름에 아직 없다**.
 
+제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
+일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
+
 - LangChain·LangGraph 기반 법률 검색·생성·인용 검증·진행 이벤트.
 - NVIDIA NIM 임베딩 `nvidia/nemotron-3.5-embed-8b`, 기본 생성 `nvidia/nemotron-3-ultra-550b-a55b`: 현재는 Settings의 기본 문자열이며 SDK·API 호출 없음.
 - 공식 법률 API 수집, 원문·청크·버전 저장, pgvector 벡터 적재·검색과 코퍼스 갱신.
