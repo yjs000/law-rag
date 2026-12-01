@@ -40,6 +40,9 @@ class ReferenceSnapshot(SourceBase):
     __tablename__ = "reference_snapshots"
     __table_args__ = (
         UniqueConstraint(
+            "snapshot_id", "source_key", "version_key", name="uq_reference_snapshot_identity"
+        ),
+        UniqueConstraint(
             "source_key", "version_key", "raw_sha256", name="uq_reference_snapshot_content"
         ),
         CheckConstraint("length(version_key) BETWEEN 1 AND 256", name="version_key"),

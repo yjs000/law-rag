@@ -117,6 +117,11 @@ def store_reference_document(engine: Engine, document: ReferenceDocument) -> Sto
                 .values(source_key=source_key, source_kind=kind, external_id=external_id)
                 .on_conflict_do_nothing(index_elements=["source_key"])
             )
+            connection.execute(
+                select(ReferenceSource.source_key)
+                .where(ReferenceSource.source_key == source_key)
+                .with_for_update()
+            ).one()
             identifier = connection.scalar(
                 insert(ReferenceSnapshot)
                 .values(

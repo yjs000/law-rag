@@ -594,7 +594,7 @@ flowchart TD
 
 ### 행정규칙 고정 버전 읽기와 원문 위치 보존
 
-[administrative_rules.py](apps/api/src/law_rag_api/administrative_rules.py)는 주입된 LawAPI로 버전 하나를 읽고 변경 불가 AdministrativeRule을 반환한다. DB·임베딩·질문 API에는 아직 연결하지 않는다.
+[administrative_rules.py](apps/api/src/law_rag_api/administrative_rules.py)는 주입된 LawAPI로 버전 하나를 읽고 변경 불가 AdministrativeRule을 반환한다. 함수 자체는 DB·임베딩을 실행하지 않으며 수동 store_reference와 index_reference가 저장·색인에 연결한다. 질문 HTTP에는 아직 연결하지 않았다.
 
 ```mermaid
 flowchart TD
@@ -625,11 +625,11 @@ flowchart TD
 - 외부 본문은 실행 지시가 아닌 자료다. 원문·조문 텍스트는 repr에서 숨기고, 오류에는 인증값·URL·본문을 넣지 않는다. 전송 응답은 실패·취소 시에도 닫으며 KeyboardInterrupt를 성공이나 재시도로 바꾸지 않는다.
 - 현행여부 N도 원문 관측으로 보존하지만 종료일이나 과거 적용 가능성을 만들지 않는다. 제목·목록에 섞인 비조문·이미지·부칙·첨부는 원문에 남기고 검색 가능한 본문으로 승격하지 않는다.
 - [구조·실패·정확한 필드 범위 테스트](apps/api/tests/test_administrative_rules.py)의 fixture는 법률 정답이 아닌 합성 구조 자료다. 실제 공식 응답의 28개 항목·22개 조문에 대해 필드 경로와 Unicode 범위를 확인했다. 모델 호출·DB 쓰기는 없었다.
-- 공식 전송 계약: [행정규칙 본문 API](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=admrulInfoGuide). 저장·발행은 RAG-81/82, 검색·근거 검증은 RAG-79의 미구현 범위다.
+- 공식 전송 계약: [행정규칙 본문 API](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=admrulInfoGuide). 저장·발행은 아래 RAG-81/82 수동 흐름에 연결됐으며 검색·근거 검증은 RAG-79의 미구현 범위다.
 
 ### 주택지원 FAQ·공고 단건 읽기 계약
 
-[agency_documents.py](apps/api/src/law_rag_api/agency_documents.py)는 Python 표준 HTMLParser와 기존 리다이렉트 차단·Retry-After 파서를 재사용한다. 공식 자료 읽기 계약이며 DB·임베딩·질문 HTTP에는 아직 연결하지 않는다.
+[agency_documents.py](apps/api/src/law_rag_api/agency_documents.py)는 Python 표준 HTMLParser와 기존 리다이렉트 차단·Retry-After 파서를 재사용한다. 단건 읽기 함수는 DB·임베딩을 실행하지 않으며 수동 저장·색인 명령이 이를 연결한다. 질문 HTTP에는 아직 연결하지 않았다.
 
 ```mermaid
 flowchart TD
@@ -651,7 +651,7 @@ flowchart TD
     Date --> Result["AgencyDocument / 유형별 namespace·URL·조회일·raw SHA-256 버전 / 원문 repr 제외"]
     Correction --> Result
     Result --> Limits["기관 설명과 법률 규범 구분 / HTML 텍스트 projection과 raw 범위 구분 / 다른 페이지·이미지·표·자격·금액 미검토"]
-    Limits --> Future["저장 RAG-81 → 청크·발행 RAG-82 → 검색·인용 RAG-79 / 현재 미구현"]
+    Limits --> Future["수동 store_reference → index_reference 연결 / 질문 검색·인용 RAG-79 미구현"]
     Input -. 취소 .-> Cancel["KeyboardInterrupt 전달 / 읽기 응답 닫기 / 성공·자동 재시도 없음"]
 ```
 
@@ -676,7 +676,8 @@ flowchart TD
     Canonical -->|통과| Meta["JSONB 정본 metadata / 날짜·현행 관측·항목별 기준일·종료·첨부 unread / effective_until 미확인 NULL"]
     Meta --> Begin["단일 DB 트랜잭션 / SQL10초·lock5초 / HTTP·모델 없음"]
     Begin --> Source["reference_sources / source_kind+external_id unique / namespace source_key PK / 충돌 시 재사용"]
-    Source --> Snapshot["reference_snapshots / source_key+version_key+raw hash unique / raw·형식·최초조회·정본 metadata"]
+    Source --> LockSource["같은 source 행 FOR UPDATE / 수집 관측·공개 전환 직렬화"]
+    LockSource --> Snapshot["reference_snapshots / source_key+version_key+raw hash unique / raw·형식·최초조회·정본 metadata"]
     Snapshot --> New{"새 snapshot인가"}
     New -->|예| Observation["reference_observations / snapshot ID+조회시각 복합 PK / 중복은 재사용"]
     New -->|아니요| Compare{"기존 metadata·형식 일치"}
@@ -691,7 +692,7 @@ flowchart TD
     Commit --> Close["engine dispose / DB 연결 반환 / raw·URL·키 미출력"]
     Conflict --> Close
     Rollback --> Close
-    Close --> Boundary["원문 저장 완료 / 검색 ready·법률 적용 승인 아님 / RAG-82 색인·발행은 미구현"]
+    Close --> Boundary["원문 저장 완료 / 별도 index_reference가 색인·발행 / 질문 검색·적용 승인과 구분"]
 ```
 
 - `administrative_rule:33702`와 법령의 숫자 ID·기관 자료 ID를 섞지 않는다. 행정규칙은 공식 버전 일련번호와 raw hash를 함께 보존하고, 기관 HTML 버전은 raw hash다. 같은 버전·URL의 원문 변경도 이전 snapshot을 덮어쓰지 않는다.
@@ -700,7 +701,7 @@ flowchart TD
 - 로컬 개발 DB에 migration0009를 명시 적용하고 실제 행정규칙·FAQ page1·공고를 각각 저장했다(3 sources·3 snapshots·3 observations, 모델0회). 새 프로세스의 동일 raw·조회시각 재실행도 snapshot/관측 신규0개였다. 기존 국가 법령6개 raw hash·snapshot과 벡터1276행(v1/v2 포함)을 보존했다. 운영 DB에는 적용하지 않았다.
 - [저장 통합검사](apps/api/tests/test_reference_storage.py)는 타입/숫자 ID 충돌·버전/원문 변경·정확한 위치·조회시각·중간 실패 원자성·변조 거부·append-only·브라우저 역할 차단을 검증한다. [수동 명령 검사](apps/api/tests/test_store_reference.py)는 원격/Production 명시 확인·HTTP 종료 후 DB 연결·취소를 검사한다. 기존 [법령 migration 검사](apps/api/tests/test_source_schema.py)의 모델 대조·왕복·정본 호환도 유지한다.
 
-### 이종 정본의 위치 보존 청크 (벡터·공개 연결 전)
+### 이종 정본의 위치 보존 청크
 
 [reference_chunks.py](apps/api/src/law_rag_api/reference_chunks.py)는 정본을 재파싱해 일치 여부를 확인한 뒤 LangChain Document로 변환한다. `reference-units-v1`은 기존 법령의 `law-units-v3`와 별개다. [law_chunks.py](apps/api/src/law_rag_api/law_chunks.py)의 동일한 범위 분할 함수를 재사용하며 법령의 기존 ID·분할 경계는 유지한다.
 
@@ -725,12 +726,59 @@ flowchart TD
     Docs --> Result["ReferenceChunks / documents repr 제외 / skipped 위치·사유"]
     Skip --> Result
     Empty --> Result
-    Result --> Boundary["메모리 청크 생성 완료 / 벡터 쓰기·검색 공개·적용 승인 없음 / 후속 RAG-82 단계"]
+    Result --> Boundary["순수 청크 결과 / 수동 색인에 전달 / 함수 자체의 벡터 쓰기·법률 승인 없음"]
 ```
 
 - 행정규칙의 인용 범위는 원래 JSON 문자열 기준이고 기관 자료는 명시한 HTML 필드를 재투영한 text 기준이다. HTML 범위와 투영된 텍스트의 offset을 혼용하지 않는다. 기관 자료에는 조문 번호를 만들지 않으며 미확인 시행/종료일을 채우지 않는다.
 - 유형·항목 기준일·종료·첨부 unread·미검토를 메타데이터에 보존한다. 제목·이미지·표·하나의 필드에 여러 조문이 섞인 미지원 형태는 위치를 남기고 제외한다. 색인 가능한 청크를 만들었다는 사실은 법률 근거 승인이나 현재 개인 지원 자격의 확정이 아니다.
 - [test_reference_chunks.py](apps/api/tests/test_reference_chunks.py)는 정확한 JSON/HTML 범위·한글/결합문자·유형/날짜·가짜 조문 방지·안정 ID·변경 ID 분리·이미지/표 제외·변조·공백 작업 예산을 검증한다. DB·모델을 호출하지 않는다.
+
+### 이종 정본 수동 색인과 원자적 공개 목록
+
+[reference_publication.py](apps/api/src/law_rag_api/reference_publication.py), [index_reference.py](apps/api/src/law_rag_api/index_reference.py), [migration0010](apps/api/migrations/versions/0010_reference_index.py)가 저장된 이종 정본을 별도 벡터·manifest에 연결한다. 국가 법령의 manifest 계산·원문 메타데이터 대조, 기존 모델/배치/RPM·벡터 어댑터를 재사용한다. 질문 검색·인용 HTTP는 아직 국가 법령만 사용한다.
+
+```mermaid
+flowchart TD
+    CLI["index_reference --snapshot / Settings / 명시 운영자 실행"] --> Guard{"DB 설정 / localhost 개발 또는 명시 allow-remote"}
+    Guard -->|실패| Fail["고정 오류 / 모델·공개 변경 없음"]
+    Guard -->|통과| Read["짧은 DB 읽기 종료 / reference source+snapshot / raw·hash·공식 버전·형식·정본 metadata 재파싱 대조"]
+    Read -->|누락·불일치·유효 청크 없음| Fail
+    Read --> Chunks["reference-units-v1 / 실제 JSON·HTML 위치 / 유형·날짜·종료·첨부 미검토 보존"]
+    Chunks --> Context["공유 embed_index_documents / provider budget·PGVectorStore reference context"]
+    Context -->|모델 미설정·저장소 실패| Fail
+    Context --> Existing["기존 embed_and_store / 전체 ID 사전 재조회·fingerprint 검사"]
+    Existing -->|충돌·체크포인트·시간 실패| Fail
+    Existing -->|전부 이미 저장| Reuse["모델0회 / 기존 청크 재사용"]
+    Existing -->|누락| Embed["선정 NVIDIA passage / 배치8·최대40호출·300초 / 동일 DB40RPM·429 cooldown"]
+    Embed -->|요청 실패·예산/시간 한도| Partial
+    Embed --> Store["별도 reference_chunks / 원형4096차원 / append-only / DB 작업 뒤 연결 반환"]
+    Store --> Complete{"요청 청크 전부 저장됨"}
+    Complete -->|아니요| Partial["incomplete / 부분 행·이전 공개 목록 보존 / 새 명령·메모리 report 재시도 경계"]
+    Complete -->|예| Publish["publish_reference_snapshot / 원문·청크 재구성 / 공통 manifest IDs·SHA-256"]
+    Reuse --> Publish
+    Publish --> Lock["짧은 트랜잭션 / SQL10초·lock5초 / source FOR UPDATE / 수집도 같은 잠금"]
+    Lock --> Latest{"동일 source+공식 버전의 최신 조회 snapshot / 동률·미확인·구버전 거부"}
+    Lock -->|DB·잠금·SQL 실패| Rollback
+    Latest -->|실패| Rollback["rollback / 이전 완료 manifest 유지 / 안전한 오류"]
+    Latest -->|통과| Verify["정확한 ID 전체·nonzero vector·모델/분할 규격·canonical 텍스트·위치/metadata 검증"]
+    Verify -->|누락·불일치| Rollback
+    Verify --> Pointer["published_references / 내부 index version UUID PK / snapshot·source·provider version 복합 FK / 미처리 사유 JSON"]
+    Pointer -->|DB·FK 실패| Rollback
+    Pointer --> Commit["원자적 commit / index_ready / 모델 호출 수·청크 수만 보고"]
+    Commit --> View["security_invoker published_reference_chunks / manifest 전체 행 수 일치 시에만 노출 / RLS·브라우저 권한 없음"]
+    Partial --> Close["async context 종료 / SDK·PGEngine·DB engine 정리"]
+    Rollback --> Close
+    View --> Close
+    CLI -. 취소 .-> Cancel["KeyboardInterrupt130 / 모델 호출·재시도 중단 / 완료로 보고하지 않음"]
+    Cancel --> Close
+    Close --> Boundary["자료 색인 가용성 / 비현행·종료·날짜/첨부 미확보를 법률 적용 승인으로 바꾸지 않음 / 검색·인용 RAG-79 미구현"]
+```
+
+- `reference_chunks`는 별도 migration이 생성한다. 기본 법령 쓰기는 reference 청크 규격을 거부하고, 공유 어댑터의 reference corpus만 새 테이블을 쓴다. 내부 index version UUID는 source namespace와 공식 버전으로 계산한 식별자이며 provider의 실제 ID를 대신한 것처럼 표시하지 않는다. 원문 변경·분할 변경의 청크는 기존 행을 덮어쓰지 않는다.
+- 공개 목록의 전환은 전체 canonical 청크 검증 뒤에만 수행한다. 최신 관측 미확인·동률·부분 적재·메타데이터 충돌은 rollback하며 이전 완전본과 벡터를 유지한다. 새 공식 버전은 이전 버전의 manifest도 보존한다. 후속 질의 검색에서는 최신성·기준일·자료 유형을 별도로 확인해야 하며 저장소의 무조건 search를 사용자 검색으로 사용하지 않는다.
+- 모델 호출 동안 수집·공개 트랜잭션을 잡지 않는다. 같은 DB의 기존40RPM 계정 슬롯·최대40호출/300초·배치8·메모리 실패 report·새 프로세스의 영속 벡터 재사용을 그대로 쓴다. 저장하지 못한 vector/시도 수를 새 프로세스의 영속 실행 이력으로 취급하지 않는다. 모델을 자동 활성화하거나 startup/배포/HTTP에서 색인하지 않는다.
+- 로컬 개발 DB에 migration0010을 명시 적용하고 실제 행정규칙22·FAQ10·공고1개 청크를 색인·발행했다(총33개, 선정 임베딩3+2+1=6회). 새 프로세스 CLI 재실행3건은 모두 모델0회였다. 공개 목록의 정확한 ID·원문/분할 규격을 대조했고 기존 법령6개 snapshot·벡터1276행과 이종 원문3개를 보존했다. 운영 DB·운영 AI 설정은 변경하지 않았다.
+- [공개 통합검사](apps/api/tests/test_reference_publication.py)는 부분 적재·새 원문/공식 버전·분할 변경·동률·새 프로세스 재사용·다른 corpus 거부·권한/불변성·동시 수집 잠금을 검사한다. [수동 명령 검사](apps/api/tests/test_index_reference_cli.py)는 공유 reference 배치 선택·부분 실패·원격 확인·AI 비활성 유지·취소/정리를 확인한다. 기존 국가 법령 공개/CLI 검사도 유지한다.
 
 ### 법령 JSON 도메인 변환
 
@@ -1145,7 +1193,7 @@ flowchart TD
 ### PGVectorStore 저장·재조회와 정확 검색
 
 [vector_store.py](apps/api/src/law_rag_api/vector_store.py)는 이미 생성된 벡터를
-비공개 `retrieval.chunks`에 저장하고 재조회하는 비동기 어댑터다. 명시적 임베딩 적재·인덱싱 CLI에서 사용하며 raw 저장소 검색은 사용자 검색 경계로 사용하지 않는다.
+비공개 `retrieval.chunks` 또는 `reference_chunks`에 저장하고 재조회하는 비동기 어댑터다. 명시적 임베딩 적재·인덱싱 CLI에서 사용하며 raw 저장소 검색은 사용자 검색 경계로 사용하지 않는다.
 
 ```mermaid
 flowchart TD
@@ -1153,7 +1201,10 @@ flowchart TD
     Extension --> Schema["retrieval.chunks / vector 4096 / JSON metadata / 모델 규격·version·snapshot"]
     Schema --> FK["snapshot·version 복합 FK / legal 스냅샷 참조 일치"]
     FK --> Private["RLS / PUBLIC·anon·authenticated 권한 회수 / snapshot B-tree만 생성"]
-    Open["async with open_vector_store"] --> URL["공유 PostgreSQL URL 검증 / TLS require 이상"]
+    Open["async with open_vector_store / corpus law 기본 또는 reference"] --> Corpus{"허용 corpus인가"}
+    Corpus -->|아니요| CorpusFail["invalid_vector_corpus / DB 연결 없음"]
+    Corpus -->|예| Select["law: chunks·law-units-v3 / reference: reference_chunks·reference-units-v1"]
+    Select --> URL["공유 PostgreSQL URL 검증 / TLS require 이상"]
     URL --> Engine["async psycopg / NullPool / connect5초 / prepared statement 비활성 / parameters 숨김"]
     Engine --> Tx["매 트랜잭션 SET LOCAL search_path·statement_timeout 10초"]
     Tx --> Existing["PGEngine.from_engine / 기존 테이블로 PGVectorStore.create / DDL 없음 / 별도 thread 없음"]
@@ -1166,7 +1217,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Put["put Documents + 미리 계산한 vectors"] --> Validate["배치1~100 / 개수 일치 / UUID·스키마·문자열 길이·규격 / 중복 ID 금지"]
+    Put["put Documents + 미리 계산한 vectors"] --> Validate["배치1~100 / 개수 일치 / UUID·선택 corpus의 스키마·문자열 길이·규격 / 중복 ID 금지"]
     Validate --> Vector["각 vector 길이4096 / 유한 실수 / bool·전체0 금지"]
     Vector --> Metadata["고정 embedding_spec / version·snapshot UUID / JSON 직렬화 확인"]
     Metadata --> Insert["SDK aadd_embeddings / 행마다 upsert·commit / FK와 DB 차원·규격 검사"]
@@ -1189,7 +1240,7 @@ flowchart TD
 - [pgvector](https://github.com/pgvector/pgvector)의 저장 가능 차원과 ANN 가능 차원은 다르다. 초기 코퍼스는 원형 4096차원 exact search로 검증하며 HNSW/IVFFlat을 생성하지 않는다. 차원 축소·ANN 도입은 품질·성능 평가 뒤에 결정한다.
 - 모델 규격 `nvidia/nemotron-3.5-embed-8b|4096|passage-query|v1`은 앱의 설정·직렬화 규격이다. 제공자가 고정한 weights digest를 의미하지 않는다. 다른 규격은 앱과 DB가 거부하며 설정 문자열만 바꿔 기존 테이블에 혼합하지 않는다.
 - SDK의 자동 모델 호출은 `PrecomputedEmbeddingsOnly`로 거부한다. 모델 호출·DB 저장을 분리하고, 매 트랜잭션의 설정은 Transaction Pooler에서 세션 설정이 유지된다고 가정하지 않는다. 로컬 PostgreSQL·TLS·pgvector에서 검증했으며 아직 운영 DB 스키마 적용은 하지 않았다.
-- SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 RAG-50~52에서 연결한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 아래 `retrieve_published`에서 제공한다.
+- SDK upsert는 행별 commit이다. 이 단계의 성공·실패를 배치 전체 원자성·법령 검색 공개 완료로 해석하지 않는다. 완전성 이력·멱등 적재·공개 snapshot 전환은 아래 수동 인덱싱·원자적 공개 흐름에서 보장한다. 여기의 `search`는 비공개 저장소 계약 검증용이며 기준일·공개 상태를 강제하는 질의 검색기는 아래 `retrieve_published`에서 제공한다.
 - [test_vector_store.py](apps/api/tests/test_vector_store.py)는 합성 4096차원 벡터의 실제 PostgreSQL 저장·재조회·최근접 검색, 인용 메타데이터 보존, 잘못된 차원·NaN·규격·중복 ID, 중간 실패·FK·RLS, 정상·취소·시작 실패의 엔진 정리를 검증한다. 합성 벡터 검색 결과를 실제 법률 검색 품질로 간주하지 않는다.
 
 ### NVIDIA 계정 호출 대기와 공유 cooldown

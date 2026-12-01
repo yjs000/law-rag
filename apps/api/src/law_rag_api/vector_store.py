@@ -5,7 +5,7 @@ import math
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from numbers import Real
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from langchain_core.documents import Document
@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .database import create_async_database_engine
 from .law_chunks import CHUNK_SCHEMA
+from .reference_chunks import REFERENCE_CHUNK_SCHEMA
 
 EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-8b"
 EMBEDDING_DIMENSIONS = 4096
@@ -55,8 +56,9 @@ def document_with_string_ids(document: Document) -> Document:
 
 
 class VectorStore:
-    def __init__(self, store: PGVectorStore) -> None:
+    def __init__(self, store: PGVectorStore, *, chunk_schema: str | None = None) -> None:
         self._store = store
+        self._chunk_schema = CHUNK_SCHEMA if chunk_schema is None else chunk_schema
 
     async def put(self, documents: Sequence[Document], vectors: list[list[float]]) -> list[str]:
         if not documents or len(documents) != len(vectors) or len(documents) > MAX_BATCH:
@@ -69,7 +71,7 @@ class VectorStore:
                 identifier = str(UUID(document.id or ""))
                 data = dict(document.metadata)
                 if (
-                    data.get("chunk_schema") != CHUNK_SCHEMA
+                    data.get("chunk_schema") != self._chunk_schema
                     or not document.page_content.strip()
                     or not 1 <= len(document.page_content) <= 4000
                     or data.get("embedding_spec", EMBEDDING_SPEC) != EMBEDDING_SPEC
@@ -120,8 +122,13 @@ class VectorStore:
 
 
 @asynccontextmanager
-async def open_vector_store(database_url: SecretStr) -> AsyncIterator[VectorStore]:
+async def open_vector_store(
+    database_url: SecretStr, *, corpus: Literal["law", "reference"] = "law"
+) -> AsyncIterator[VectorStore]:
     """Connect to an existing migrated table; never create/alter it at runtime."""
+    if corpus not in {"law", "reference"}:
+        raise VectorStoreError("invalid_vector_corpus")
+    chunk_schema = CHUNK_SCHEMA if corpus == "law" else REFERENCE_CHUNK_SCHEMA
     try:
         engine = create_async_database_engine(database_url)
     except (SQLAlchemyError, ValueError):
@@ -133,13 +140,13 @@ async def open_vector_store(database_url: SecretStr) -> AsyncIterator[VectorStor
             store = await PGVectorStore.create(
                 engine=pg_engine,
                 embedding_service=PrecomputedEmbeddingsOnly(),
-                table_name="chunks",
+                table_name="chunks" if corpus == "law" else "reference_chunks",
                 schema_name="retrieval",
                 metadata_columns=["embedding_spec", "version_id", "snapshot_id"],
             )
         except (SQLAlchemyError, ValueError):
             raise VectorStoreError("vector_store_unavailable") from None
-        yield VectorStore(store)
+        yield VectorStore(store, chunk_schema=chunk_schema)
     finally:
         try:
             await pg_engine.close()
