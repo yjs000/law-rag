@@ -2064,7 +2064,7 @@ flowchart TD
     Guard -->|disabled 또는 mock| Disabled["503 ErrorResponse ai_disabled / 실행 없음"]
     Guard --> Native["FastAPI 내장 SSE / text/event-stream / X-Accel-Buffering no / keepalive comment"]
     Native --> Bridge["요청별 EventSequence·크기8 queue / source producer task / 전체 transport295초"]
-    Bridge --> Run["run_question on_event callback / 실제 execute60초·단계 슬롯2"]
+    Bridge --> Run["run_question on_event callback / 실제 execute290초·단계 슬롯2"]
     Run --> Callback["Event 계약 재검사 / UUID·연속 sequence / 진행 phase 단조 증가 / 최대4 progress +1 terminal"]
     Callback -->|위반| Protocol["invalid_response Failed / 현재 sequence의 다음 번호 / 이미 terminal이면 추가 생성 없음"]
     Callback --> Queue["nonblocking queue put / 전체 상태·모델 text를 담지 않음"]
@@ -2350,7 +2350,7 @@ flowchart TD
     DB -->|소유자 명시적 폐기| Cascade["대화·원문과 함께 기억 이력 FK cascade / 자동 만료 없음"]
 ```
 
-근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결한다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
+근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 아래 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결했다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
 
 ## Project 2 — 고정 다중 턴 평가 입력 (RAG-120)
 
@@ -2401,3 +2401,141 @@ flowchart TD
 ```
 
 근거: [nvidia_tool_probe.py](apps/api/src/law_rag_api/nvidia_tool_probe.py), [합성 검사](apps/api/tests/test_nvidia_tool_probe.py), [공유 예산](apps/api/src/law_rag_api/provider_budget.py). 검증 CLI는 법률 의미 정확성이나 실제 도구 실행 품질의 수용 검사를 대신하지 않는다. 원격 제공자의 연산 취소·과금 중단은 보장하지 않는다.
+
+## Project 2 — 사용자 사실 확인·정정·철회 (RAG-116)
+
+확인 상태는 모델이 제출하지 못한다. 제안 API는 원문 역할과 정확한 인용을 검증해 미확인 정보만 만들고, 변경 API는 인증된 사용자의 명시적 요청과 기대 버전으로 새 확인 기록·새 기억 버전을 함께 저장한다.
+
+```mermaid
+flowchart TD
+    Post["POST conversations/UUID/memories 또는 memory/changes / 최대16KiB"] --> Input["Origin·JSON·타입·확인/수정/철회와 값의 조합 검사"]
+    Input --> Owner["Bearer 소유자 KEY SHARE / 대화 소유권과 FOR UPDATE를 한 번에 확보"]
+    Owner -->|제안| Proposal["같은 대화의 원문·role·JSON 위치/quote 검증 / 사용자 원문 또는 모델 추론만 미확인 저장"]
+    Owner -->|변경| Latest["같은 대화의 최신 버전 / 미존재404 / 기대 버전·폐기 상태·중복 확인 검사"]
+    Latest -->|충돌| Conflict["409 state_conflict / 자동 재시도 없음 / 최신 내용 확인 안내"]
+    Latest -->|유효| Proof["대화 잠금 안에서 다음 메시지 순번 배정 / 새 user 확인 action·value 기록"]
+    Proof --> New["확인: 원문 출처 유지 / 수정: 새 사용자 입력 위치로 연결 / 철회: 과거 값 보존"]
+    New --> Append["새 memory version INSERT / DB 확인·원문·연속 버전 제약 / 과거 메시지·기억 UPDATE 없음"]
+    Proposal --> Commit["트랜잭션 commit 후 검증된 기억 반환 / no-store"]
+    Append --> Commit
+    Proof -->|저장 실패| Rollback["원자적 rollback / 새 확인 메시지도 제거 / 기존 원문·기억·입력 유지"]
+    Append -->|저장 실패| Rollback
+    Read["GET memory/history / 소유권·limit1~50·버전 범위"] --> History["이력 오름차순·첫 조회 최대 버전 고정 / 다음 after_version"]
+    Owner -->|타 소유자·미존재| Missing["동일404 / 다른 대화 원문·기억 혼입 거부"]
+    Post -->|연결 종료| Cancel["RequestLifetime 취소 / DB context rollback·engine 정리"]
+    Commit --> Close["HTTP 종료 / DB·모델 대기 없음"]
+    History --> Close
+    Rollback --> Close
+    Conflict --> Close
+    Missing --> Close
+    Cancel --> Close
+```
+
+근거: [memory_records.py](apps/api/src/law_rag_api/memory_records.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [경쟁·실패 주입 검사](apps/api/tests/test_memory_routes.py), [웹 충돌 오류 경계](apps/web/src/api/http.ts). 한 대화의 변경은 대화 잠금으로 짧게 직렬화하므로 순번과 기대 버전을 함께 검증한다. 잠금 승격 교착을 피하려고 쓰기 요청은 처음부터 대화 FOR UPDATE를 사용한다. 모델 호출이나 사용자 대기를 트랜잭션 안에서 수행하지 않는다. 질문·SSE 종료 이벤트의 FailureCode는 확장하지 않고 HTTP 오류에만 state_conflict를 추가했다. 최신 사실의 선택은 아래 RAG-117에 구현했고 화면은 RAG-118 후속이다.
+
+
+## Project 2 — 현재 기억과 확인 사실 선택 (RAG-117)
+
+조회는 `memory_id`마다 가장 높은 버전을 먼저 선택한 뒤 상태를 검사한다. 상태를 먼저 필터링해 철회·정정 전의 오래된 확인 값을 되살리지 않는다. 사용자 화면용 활성 목록은 미확인 정보·모델 추론의 상태를 그대로 반환하고, 후속 문맥용 선택은 확인된 사실만 반환한다.
+
+```mermaid
+flowchart TD
+    Scope["API 또는 신뢰된 호출자 / 소유권 검사·대화 잠금"] --> Latest["같은 conversation WHERE / memory_id별 최신 version 우선"]
+    Latest -->|활성 목록 GET memories| Active["철회 제외 / 미확인·추론·확인 상태 보존 / limit1~50·실재 after ID 검사"]
+    Active --> Page["UUID 순서·다음 after_memory_id / 원문·버전 포함 / no-store"]
+    Latest -->|내부 현재 사실 조회| Confirmed["최신 status=confirmed만 / 최대101개 조회"]
+    Confirmed --> Count{"100개 초과"}
+    Count -->|예| Limit["limit_exceeded / facts 빈 목록 / 일부만 완전한 기억처럼 제공하지 않음"]
+    Count -->|아니요| Group["fact_key별 정확한 값 비교"]
+    Group -->|서로 다른 값| Ambiguous["해당 키 사실 제외 / ambiguous_fact_keys / 사용자 정정 필요"]
+    Group -->|동일 값| Fact["최신 확인 출처1개 / 과거 버전·미확인 추론 제외"]
+    Ambiguous --> Result["ready는 조회 완전성 / 법률 근거·의미 정확성 승인 아님"]
+    Fact --> Result
+    Page --> Close["DB 트랜잭션·engine 종료 / 대기·모델 호출 없음"]
+    Result --> Close
+    Limit --> Close
+```
+
+근거: [current_memory.py](apps/api/src/law_rag_api/current_memory.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [정정·철회·충돌·상한·페이지 검사](apps/api/tests/test_current_memory.py). 현재 질문의 관련성·주제 변경·문맥 예산은 RAG-121·122에서 추가로 제한한다. 확인된 기억도 현재 법률 근거로 사용하지 않는다.
+
+## Project 2 — 사람 확인 내용과 응답 바인딩 (RAG-139)
+
+사실 확인·중요 판단·조사 방향의 코드 계약이다. 실제 HTTP 확인/재개·영속 대기·dialog는 아직 연결하지 않았다. 계약의 저장 JSON과 API/화면 DTO 예시는 [Linear 정본](https://linear.app/zigu2357/document/23600e86246d)에서 같은 합성 요청·hash로 검증했다.
+
+```mermaid
+flowchart TD
+    Input["ConfirmationRequest / 서버 owner·conversation·execution·state version"] --> Type["고정 kind·조사방향 / 사실 키·값/버전·기준일·자료 version/snapshot/hash"]
+    Type --> Bound["canonical 요청·계약 버전·실제 next action/표시 문구 SHA-256"]
+    Bound --> JSON["JSON round trip / 동일 바인딩"]
+    Bound --> View["confirmation_view / 사용자 문구·사실·선택·다음 행동 / 닫힌 상태 응답 없음"]
+    Response["ConfirmationResponse / ID·기대 버전·표시 hash·confirm/edit/reject"] --> Resolve["resolve_confirmation / 인증된 actor owner·현재 상태/사실/자료 snapshot·서버 시계"]
+    Bound --> Resolve
+    Resolve -->|다른 소유자·stale·hash 변경·만료·이미 처리| Stop["고정 실패 / 다음 행동 없음"]
+    Resolve -->|confirm| Allow["코드가 정한 다음 행동만 / 사실 반영·법률자료 조사·제시한 조사방향"]
+    Resolve -->|edit| Edit["허용된 사실/방향만 수정 / next_action=null / 재검증·새 확인 필요"]
+    Resolve -->|reject| Reject["rejected / next_action=null"]
+    Type --> NoExternal["외부 제출·계약 action·임의 tool 이름 없음 / 법률 정확성 승인 아님"]
+    JSON -.-> Future["미연결: RAG-145 영속 대기·146 소유권/재개·148 실행권·140 interrupt·142 dialog"]
+    Allow -.-> Future
+    Edit -.-> Future
+    Reject -.-> Future
+```
+
+근거: [confirmation_contracts.py](apps/api/src/law_rag_api/confirmation_contracts.py), [변경·소유권·만료·JSON/UI 예시 검사](apps/api/tests/test_confirmation_contracts.py). 해시는 인증을 대신하지 않는다. 사실 정정 API 호출만으로 실행 확인·재개를 승인하지 않는다. 선택한 expires_at이 없으면 자동 TTL은 없지만 사실·자료·상태 변경 검증은 항상 수행한다. 모델/외부 문서의 텍스트를 실행 권한으로 취급하지 않는다.
+
+## Project 2 — 질문 실행의 원문과 최종 기록 (RAG-111)
+
+`/questions`와 `/questions/stream`에 선택적 `conversation_id`를 연결한다. 대화를 지정한 요청만 JSON·Origin·Bearer 소유권 검사를 거쳐 기록하며, 기존 대화 없는 요청의 계약은 유지한다. 원래 질문 DTO에 내부 식별자·자격정보를 추가하지 않는다.
+
+```mermaid
+flowchart TD
+    Input["JSON 또는 SSE 질문 / conversation_id 선택"] --> Scope["대화 지정 시 Origin·JSON·Bearer 소유권 확인"]
+    Scope --> Begin["최대5초 tx / 대화 FOR UPDATE / 다음 원문 순번·running 실행 INSERT"]
+    Begin --> Commit["입력 commit / DB 연결·잠금 종료 / 서버 기준시각 고정"]
+    Commit --> Run["기존 run_question / 전송295초 안에 실행최대290초·저장5초 예약 / 기존 호출수 상한"]
+    Run --> Progress["타입·순번·phase 검증 / progress만 즉시 전달 / 초안 저장 없음"]
+    Run --> Terminal["검증된 completed·failed·cancelled 하나 선택 / 아직 공개 안 함"]
+    Terminal --> Save["최대5초 tx / 소유권 재검사·대화 잠금 / assistant 최종 이벤트와 실행 상태 원자적 저장"]
+    Save -->|commit 확인| Publish["JSON 상태코드 또는 SSE 최종 이벤트 공개"]
+    Save -->|실패| NoSuccess["고정 저장 오류 / 완료 공개 금지 / 기존 입력 유지"]
+    Progress --> Disconnect["클라이언트 종료 / 생산자 취소·await / 닫힌 연결에 추가 출력 금지"]
+    Disconnect --> Cleanup["최대5초 DB 정리만 취소 범위에서 보호 / 이미 선택한 최종 결과 또는 취소 기록"]
+    NoSuccess --> Cleanup
+    Cleanup -->|DB 불확실·소유자 폐기| Pending["원문 유지·running 가능 / 성공 위조·소유자 재생성 없음 / RAG-149 복구 대상"]
+    Scope -->|인증·소유권 실패| Reject["401/404 / 원문·실행·모델 호출 없음"]
+    Begin -->|실패| Reject
+    Publish --> Close["HTTP·SSE 종료 / DB engine·생산자 정리"]
+    Cleanup --> Close
+    Reject --> Close
+```
+
+근거: [conversation_records.py](apps/api/src/law_rag_api/conversation_records.py), [question_recording.py](apps/api/src/law_rag_api/question_recording.py), [question_routes.py](apps/api/src/law_rag_api/question_routes.py), [question_stream.py](apps/api/src/law_rag_api/question_stream.py), [실제 DB·저장 실패·연결 종료 검사](apps/api/tests/test_question_recording.py). 진행 중 모델 호출 동안 DB 트랜잭션을 유지하지 않으며, 기존 법률 검증을 통과한 최종 이벤트만 완료 기록이 된다. 타임아웃은 고정 실패로 기록한다. 프로세스 강제 종료·DB 장애 후 복구는 후속 RAG-149이며, 외부 제공자의 연산 취소나 정확히 한 번 과금은 보장하지 않는다. 중복 제출 제어는 RAG-112에서 연결한다.
+
+## Project 2 — 제출 멱등 키와 저장 결과 재생 (RAG-112)
+
+대화에 기록하는 질문에는 UUID `Idempotency-Key`가 필수다. 대화 없는 기존 요청은 이 헤더를 받지 않는다. 키를 재사용해도 원문·모델 실행은 추가하지 않는다. 재생은 과거 저장 결과이며 최신 자료 재조회가 아니다. 서버의 서울 기준일이 바뀌면 같은 키를 새 질문으로 재사용하지 않고 충돌 처리한다. 기록·소유권의 자동 만료는 추가하지 않는다.
+
+```mermaid
+flowchart TD
+    Request["JSON/SSE 질문 / conversation_id·Idempotency-Key"] --> Validate["UUID 헤더 조합·Origin·JSON / Bearer 소유권"]
+    Validate --> Lock["최대5초 tx / 대화 FOR UPDATE"]
+    Lock --> Identity["원문 DTO·서울 기준일·계약 버전 SHA-256 / 같은 대화·키 조회"]
+    Identity -->|없음| Insert["원문·running·불변 key/fingerprint 원자적 INSERT / DB 대화+키 UNIQUE"]
+    Insert --> Commit["commit 후 한 요청만 기존 모델 실행 / DB tx 종료"]
+    Identity -->|다른 내용·기준일| Conflict["409 state_conflict / 기존 실행 불변 / 모델 호출 없음"]
+    Identity -->|같은 입력·running| Running["409 request_in_progress / 기존 request_id / 자동 재시도 금지"]
+    Identity -->|같은 입력·최종 상태| Replay["저장 terminal 타입·request_id·state 검사 / 모델 호출 없음"]
+    Replay --> JSON["JSON은 원래 최종 이벤트·상태코드 재생"]
+    Replay --> SSE["SSE는 저장 최종 이벤트 1개 / 전송 sequence만1 / answer·request_id 불변"]
+    Commit --> Durable["RAG-111 최종 저장·실패·취소 처리 / 실패·취소도 같은 키로 재실행 안 함"]
+    JSON --> Header["서버가 조회한 원래 request_id를 body·SSE ID·응답 헤더에 일치 / no-store"]
+    SSE --> Header
+    Running --> Header
+    Lock -->|타 소유자·미존재| Reject["401/404 / 실행 존재·결과 노출 없음"]
+    Durable --> Close["DB·생산자 정리 / RAG-149 강제 종료 복구는 후속"]
+    Header --> Close
+    Conflict --> Close
+    Reject --> Close
+```
+
+근거: [멱등 계약](apps/api/src/law_rag_api/question_idempotency.py), [호출 경계](apps/api/src/law_rag_api/question_recording.py), [0013 키 제약](apps/api/migrations/versions/0013_question_idempotency.py), [최초 동시 제출·진행 중 재전송·교차 전송 재생 검사](apps/api/tests/test_question_idempotency.py). 인증 후 같은 대화 잠금을 잡고 기존 실행 조회와 신규 입력 생성을 직렬화한다. 모델 실행 중에는 잠금을 유지하지 않는다. 기존 migration 이전 기록은 키 쌍이 null이며 새 키로 재실행한 것으로 위장하지 않는다. 프로세스 강제 종료 후 running 기록은 자동 모델 재시도로 우회하지 않는다. DB 마이그레이션은 명시적 적용이며 공유·운영 환경에 자동 적용하지 않는다.
