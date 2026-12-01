@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from pydantic import AwareDatetime, Field, JsonValue, ValidationError
+from pydantic import AwareDatetime, Field, JsonValue, ValidationError, model_validator
 from sqlalchemy import text
 
 from .anonymous_ownership import (
@@ -18,8 +18,9 @@ from .anonymous_ownership import (
     require_owned_conversation,
     require_owner,
 )
-from .contracts import Contract
+from .contracts import Contract, QuestionRequest
 from .errors import PublicHTTPError
+from .execution import Terminal
 from .settings import Settings
 
 
@@ -38,6 +39,27 @@ class RunSummary(Contract):
     state: Literal["running", "completed", "failed", "cancelled"]
     started_at: datetime
     finished_at: datetime | None
+
+
+class SubmissionStatus(RunSummary):
+    user_message_id: UUID
+    question: QuestionRequest = Field(repr=False)
+    terminal_event: Terminal | None = Field(repr=False)
+
+    @model_validator(mode="after")
+    def matching_run(self) -> "SubmissionStatus":
+        terminal = self.terminal_event
+        if self.state == "running":
+            if terminal is not None or self.finished_at is not None:
+                raise ValueError("invalid_running_submission")
+        elif (
+            terminal is None
+            or terminal.request_id != self.request_id
+            or terminal.event != self.state
+            or self.finished_at is None
+        ):
+            raise ValueError("invalid_terminal_submission")
+        return self
 
 
 class StoredMessage(Contract):
@@ -161,6 +183,36 @@ def conversation_router(settings: Settings) -> APIRouter:
                     )
                 )
             return ConversationPage(items=items, next_cursor=next_cursor)
+
+    @router.get(
+        "/conversations/{conversation_id}/submissions/{client_key}",
+        response_model=SubmissionStatus,
+    )
+    async def submission(
+        request: Request, conversation_id: UUID, client_key: UUID
+    ) -> SubmissionStatus:
+        authorization = request.headers.get("authorization")
+        bearer_digest(authorization)
+        async with ownership_connection(settings) as connection:
+            owner = await require_owner(connection, authorization)
+            await require_owned_conversation(connection, owner, conversation_id)
+            row = (
+                (
+                    await connection.execute(
+                        text("""SELECT r.request_id,r.state,
+                r.started_at,r.finished_at,r.user_message_id,r.terminal_event,m.payload AS question
+                FROM chat.runs r JOIN chat.messages m ON m.message_id=r.user_message_id
+                AND m.conversation_id=r.conversation_id
+                WHERE r.conversation_id=:conversation AND r.client_key=:key"""),
+                        {"conversation": conversation_id, "key": client_key},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise PublicHTTPError(404, "not_found")
+            return SubmissionStatus.model_validate(dict(row))
 
     @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
     async def detail(

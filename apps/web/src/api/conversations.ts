@@ -166,3 +166,39 @@ export async function readConversation(
   if (detail.conversation_id !== id) throw new ApiError('invalid_response')
   return detail
 }
+
+const submissionSchema = runSchema
+  .extend({
+    user_message_id: uuid,
+    question: questionRequestSchema,
+    terminal_event: terminal.nullable(),
+  })
+  .refine((value) =>
+    value.state === 'running'
+      ? value.terminal_event === null && value.finished_at === null
+      : value.terminal_event?.request_id === value.request_id &&
+        value.terminal_event?.event === value.state &&
+        value.finished_at !== null,
+  )
+export type SubmissionStatus = z.infer<typeof submissionSchema>
+export async function readSubmission(
+  baseUrl: string,
+  access: ConversationAccess,
+  key: string,
+  signal?: AbortSignal,
+) {
+  if (
+    !uuid.safeParse(access.conversationId).success ||
+    !uuid.safeParse(key).success
+  )
+    throw new ApiError('invalid_request')
+  const { data } = await fetchApiJson(
+    `${baseUrl}/conversations/${access.conversationId}/submissions/${key}`,
+    {
+      headers: bearer(access.credential),
+      signal,
+      timeoutMs: 10_000,
+    },
+  )
+  return parse(submissionSchema, data)
+}

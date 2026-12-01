@@ -296,3 +296,13 @@ summary {
   padding: 0;
   border: 0;
 }
+.submission-recovery {
+  border-left: 3px solid var(--color-border);
+  padding: var(--space-medium);
+  margin-top: var(--space-medium);
+  overflow-wrap: anywhere;
+}
+.submission-recovery h3 {
+  margin: 0 0 var(--space-small);
+  font-size: 1rem;
+}

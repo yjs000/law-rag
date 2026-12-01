@@ -218,18 +218,19 @@ test('uncertain submission keeps one key until a verified terminal or matching s
     (error) =>
       error instanceof ApiError && error.code === 'request_in_progress',
   )
-  acknowledgeSubmission(access, base, key, ownerId, false)
-  reconcileSubmission(access, base, [
+  await acknowledgeSubmission(access, base, key, ownerId, false)
+  await reconcileSubmission(access, base, [
     { request_id: conversationId, state: 'completed' },
   ])
   assert.equal(await submissionKey(access, base, request), key)
-  reconcileSubmission(access, base, [
+  await reconcileSubmission(access, base, [
     { request_id: ownerId, state: 'completed' },
   ])
   const next = await submissionKey(access, base, request)
   assert.notEqual(next, key)
-  acknowledgeSubmission(access, base, key, ownerId, true) // Late old response cannot acknowledge the new key.
+  await acknowledgeSubmission(access, base, key, ownerId, true) // Late old response cannot acknowledge the new key.
   assert.equal(await submissionKey(access, base, request), next)
+  await acknowledgeSubmission(access, base, next, ownerId, true)
   assert.ok(
     [...local.values.values()].every((raw) => !raw.includes(request.question)),
   )
@@ -286,4 +287,94 @@ test('saved conversation SSE keeps credentials and key out of the original quest
   })
   assert.equal(response.event, 'completed')
   assert.equal(calls, 1)
+})
+
+test('concurrent tabs share a pending key and stored recovery verifies its original body', async (context) => {
+  const { local } = browser(context)
+  const request = {
+    question: '보존할 원문',
+    as_of: null,
+    event_date: null,
+    purpose: null,
+    region: null,
+  }
+  const [a, b] = await Promise.all([
+    submissionKey(access, base, request),
+    submissionKey(access, base, request),
+  ])
+  assert.equal(a, b)
+  const { acceptStoredSubmission, parseLedgerSnapshot, ledgerSnapshot } =
+    await import('../src/api/submission-ledger.ts')
+  const status = {
+    request_id: ownerId,
+    state: 'running' as const,
+    started_at: time,
+    finished_at: null,
+    user_message_id: ownerId,
+    question: request,
+    terminal_event: null,
+  }
+  await assert.rejects(
+    acceptStoredSubmission(access, base, a, {
+      ...status,
+      question: { ...request, question: '다른 기록' },
+    }),
+    (error) => error instanceof ApiError && error.code === 'invalid_response',
+  )
+  assert.equal(
+    parseLedgerSnapshot(ledgerSnapshot(access, base))?.request_id,
+    null,
+  )
+  assert.equal(await acceptStoredSubmission(access, base, a, status), true)
+  await acknowledgeSubmission(access, base, a, ownerId, true)
+  assert.ok(
+    [...local.values.values()].every(
+      (value) => !value.includes(request.question),
+    ),
+  )
+  const next = await submissionKey(access, base, request)
+  assert.notEqual(next, a)
+  assert.equal(await acceptStoredSubmission(access, base, a, status), false)
+})
+
+test('submission status rejects inconsistent terminal IDs and performs GET only', async (context) => {
+  const { readSubmission } = await import('../src/api/conversations.ts')
+  const question = {
+    question: '원문',
+    as_of: null,
+    event_date: null,
+    purpose: null,
+    region: null,
+  }
+  const status = {
+    request_id: ownerId,
+    state: 'completed',
+    started_at: time,
+    finished_at: time,
+    user_message_id: ownerId,
+    question,
+    terminal_event: {
+      request_id: conversationId,
+      sequence: 2,
+      event: 'completed',
+      answer: {
+        request_id: conversationId,
+        as_of: '2026-12-01',
+        status: 'needs_clarification',
+        questions: ['설치 지역은 어디인가요?'],
+      },
+    },
+  }
+  context.mock.method(
+    globalThis,
+    'fetch',
+    async (_url: unknown, init?: RequestInit) => {
+      assert.equal(init?.method ?? 'GET', 'GET')
+      return Response.json(status)
+    },
+  )
+  await assert.rejects(
+    readSubmission(base, access, ownerId),
+    (error) => error instanceof ApiError && error.code === 'invalid_response',
+  )
 })

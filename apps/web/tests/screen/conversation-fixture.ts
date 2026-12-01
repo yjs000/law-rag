@@ -29,6 +29,7 @@ export async function installConversations(
     }),
   ).reverse()
   const records = new Map<string, unknown[]>()
+  const submissions = new Map<string, Record<string, unknown>>()
   const requests: { method: string; path: string }[] = []
   let issues = 0
   if (options.credential)
@@ -82,6 +83,25 @@ export async function installConversations(
           conversations.length > offset + 20 ? `page-${offset + 20}` : null,
       })
     }
+    const lookup =
+      /^\/conversations\/([a-f0-9-]+)\/submissions\/([a-f0-9-]+)$/.exec(
+        url.pathname,
+      )
+    if (lookup) {
+      const status = submissions.get(`${lookup[1]}:${lookup[2]}`)
+      return status
+        ? json(route, status)
+        : json(
+            route,
+            {
+              request_id: ownerId,
+              code: 'not_found',
+              message: 'hidden',
+              retryable: false,
+            },
+            404,
+          )
+    }
     const match = /^\/conversations\/([a-f0-9-]+)$/.exec(url.pathname)
     if (match) {
       const item = conversations.find(
@@ -110,5 +130,5 @@ export async function installConversations(
     }
     return route.abort()
   })
-  return { conversations, records, requests, issues: () => issues }
+  return { conversations, records, submissions, requests, issues: () => issues }
 }

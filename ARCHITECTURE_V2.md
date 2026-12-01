@@ -2656,7 +2656,7 @@ flowchart TD
     Switch --> Draft["대화별 메모리 초안 + owner/conversation별 sessionStorage / 검증 실패 입력도 원문 유지"]
     Draft -->|저장 실패| DraftError["메모리 입력 보존 / 새로고침 전 복사 안내 / 기존 저장본 삭제 없음"]
     Draft --> Submit["원래 QuestionRequest 검증 / 내부 ID를 본문에 추가 안 함"]
-    Submit --> Key["localStorage 제출 ledger / 원문 SHA-256·UUID key·pending/terminal / 원문 중복 보관 없음"]
+    Submit --> Key["localStorage 제출 ledger / 원문 SHA-256·UUID key·pending/terminal / 불확실한 동안만 원래 요청 보관"]
     Key -->|동일 pending| Reuse["같은 key 재사용 / 다른 입력은 상태 확인 필요 / 자동 재전송 없음"]
     Key -->|명확한 최종 뒤 새 사용자 제출| Fresh["새 logical key / 저장 확인 후 단일 POST"]
     Reuse --> Stream["conversation_id query / Authorization·Idempotency-Key header / credentials omit·redirect error"]
@@ -2669,4 +2669,34 @@ flowchart TD
     Credential -->|다른 탭에서 변경·삭제| Changed["관련 GET 취소·cache 분리 / credential 재검증 / 자동 회전·기존 데이터 삭제 없음"]
 ```
 
-근거: [ConversationWorkspace](apps/web/src/components/ConversationWorkspace.tsx), [기록 표시](apps/web/src/components/ConversationHistory.tsx), [소유권 hook](apps/web/src/hooks/useAnonymousOwner.ts), [대화 API 검증](apps/web/src/api/conversations.ts), [브라우저 저장](apps/web/src/api/conversation-session.ts), [제출 ledger](apps/web/src/api/submission-ledger.ts), [SSE hook](apps/web/src/hooks/useQuestion.ts), [브라우저 검사](apps/web/tests/screen/conversations.spec.ts). 초안은 현재 탭의 입력 보존용이며 서버 기록의 보관·소유권과 별개다. 브라우저 저장이 실패해도 현재 창의 메모리 초안을 유지하며 내용을 조용히 자르지 않는다. 알 수 없는 전송 결과의 조회·새 시작 안내는 RAG-114에서 보완한다. 기존 무대화 질문 컴포넌트의 전송·출처 검사는 독립 fixture로 유지하고, 실제 앱의 소유권/대화 흐름은 별도로 검증한다. Playwright는 별도 포트를 지정할 수 있으며 다른 서버를 재사용하거나 종료하지 않는다.
+근거: [ConversationWorkspace](apps/web/src/components/ConversationWorkspace.tsx), [기록 표시](apps/web/src/components/ConversationHistory.tsx), [소유권 hook](apps/web/src/hooks/useAnonymousOwner.ts), [대화 API 검증](apps/web/src/api/conversations.ts), [브라우저 저장](apps/web/src/api/conversation-session.ts), [제출 ledger](apps/web/src/api/submission-ledger.ts), [SSE hook](apps/web/src/hooks/useQuestion.ts), [브라우저 검사](apps/web/tests/screen/conversations.spec.ts). 초안은 현재 탭의 입력 보존용이며 서버 기록의 보관·소유권과 별개다. 브라우저 저장이 실패해도 현재 창의 메모리 초안을 유지하며 내용을 조용히 자르지 않는다. 알 수 없는 전송 결과의 조회·새 시작 안내는 아래 RAG-114 흐름을 사용한다. 기존 무대화 질문 컴포넌트의 전송·출처 검사는 독립 fixture로 유지하고, 실제 앱의 소유권/대화 흐름은 별도로 검증한다. Playwright는 별도 포트를 지정할 수 있으며 다른 서버를 재사용하거나 종료하지 않는다.
+
+
+## Project 2 — 대화 조회·제출 실패 복구 (RAG-114)
+
+자동 만료는 없다. 401은 자격정보 확인 실패로 안내하고 자동 발급·교체·서버 폐기를 하지 않는다. 사용자가 경고를 확인해 새로 시작하면 현재 창의 미전송 입력을 새 대화로 복사한다. 저장 실패 시 메모리 입력을 유지하고 수동 보관 재시도를 제공한다. 목록·기록 GET이 실패해도 이미 읽은 자료와 선택 URL을 유지하며 오래된 표시임을 알린다.
+
+```mermaid
+flowchart TD
+    Submit["사용자가 질문 제출"] --> Lock["API/owner/conversation별 Web Lock / 같은 pending 본문은 같은 key / 다른 본문 차단"]
+    Lock --> Pending["localStorage pending: key·원문 hash·원래 QuestionRequest / 저장 검증 후 POST"]
+    Pending --> SSE["단일 SSE 요청 / 자동 재접속·재전송 없음"]
+    SSE -->|불확실·취소·연결 종료| Preserve["편집 중 입력·기존 결과 유지 / 이전 요청 상태 확인 버튼"]
+    Preserve --> GET["사용자 수동 GET conversations/id/submissions/client_key / retry false / no polling"]
+    GET --> Owner["bearer 소유권 확인 / 기존 runs unique key + 원래 user message 조회 / no-store"]
+    Owner -->|타인·없음| Missing["404 / 원래 요청이 남아 있으면 명시적 동일 key 재전송 선택"]
+    Owner -->|진행 중| Running["같은 request ID / terminal null / 다시 확인 안내 / 추가 모델 없음"]
+    Owner -->|최종 저장| Verify["state·terminal request ID·원문 hash·현재 ledger key 대조"]
+    Verify --> Restore["기존 terminal만 복원 / 입력은 덮어쓰지 않음 / 조회 완료 heading 초점"]
+    Restore --> Ack["terminal ledger / 원래 요청 중복 사본 제거 / hash·key·run ID만 유지"]
+    SSE -->|검증 terminal| Ack
+    Missing -->|사용자 선택| SSE
+    GET -->|503·검증 실패| Error["이전 기록·입력 보존 / 수동 GET 재시도 / 상태 성공으로 간주 안 함"]
+    Auth["401·브라우저 저장 오류"] --> Warn["분실 복구·기기 이전 미지원 안내 / 자동 교체 없음"]
+    Warn -->|사용자 경고 확인| Fresh["현재 입력 메모리 보존 / 로컬 자격정보 제거 / 명시적 발급·새 대화 / 새 namespace에 입력 복사"]
+    Fresh -->|실패| Backup["현재 창 백업 입력 유지 / 내용 복사·재시도"]
+```
+
+GET 상태 조회는 기록 페이지의 50개 제한과 독립적이며 DB 쓰기·모델 실행을 하지 않는다. 원래 요청은 결과가 불확실한 동안만 ledger에 추가 보관한다. 여러 탭의 새 key 발급·진행 ACK·최종 ACK·조회 ACK를 같은 Web Lock으로 직렬화하고 과거 요청의 늦은 응답은 새 key에 반영하지 않는다. 이전 진행 중 응답이 이미 확인한 최종 상태를 되돌리지 않는다. 명시적 재전송은 같은 원문·key를 사용하므로 서버 RAG-112의 중복 실행 차단이 적용된다. 기본 기준일이 달라져 서버 입력 fingerprint가 달라진 요청은 충돌로 안내하며 새 요청으로 자동 우회하지 않는다. 외부 모델 과금의 exactly-once와 법률 답변 품질은 이 검사의 보장 범위가 아니다.
+
+근거: [소유권 상태 조회](apps/api/src/law_rag_api/conversation_routes.py), [DB·HTTP 검사](apps/api/tests/test_submission_status.py), [복구 UI](apps/web/src/components/SubmissionRecovery.tsx), [제출 ledger](apps/web/src/api/submission-ledger.ts), [복구 hook](apps/web/src/hooks/useQuestion.ts), [실제 브라우저 실패 검사](apps/web/tests/screen/conversation-recovery.spec.ts). 280px·긴 한글·유효하지 않은 초안·입력 보관 재시도·선택 유지·수동 GET·동일 key 재전송·명시적 자격정보 새 시작·초점 복귀를 확인한다. 브라우저 오류 주입 검사는 모델/네트워크 응답 fixture이며 실제 API/DB 검증과 구분한다.

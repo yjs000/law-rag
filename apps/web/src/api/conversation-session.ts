@@ -118,3 +118,12 @@ export function writeDraft(
     return unavailable()
   }
 }
+
+/** Explicit fresh-start action only. This does not delete any server conversation. */
+export function clearCredential(baseUrl: string) {
+  try {
+    localStorage.removeItem(credentialKey(baseUrl))
+  } catch {
+    return unavailable()
+  }
+}
