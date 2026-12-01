@@ -1193,7 +1193,117 @@
         }
       ],
       "status": "historical_cover_verified_not_current_terms",
-      "use": "공개 화면의 다운로드 링크라도 표지2022-09-01을2026년 현행 약관으로 승인하지 않는다. 전체458쪽을 모두 법률 의미 검토했다고 표시하지 않는다."
+      "use": "공개 화면의 다운로드 링크라도 표지2022-09-01을2026년 현행 약관으로 승인하지 않는다. 전체458쪽을 모두 법률 의미 검토했다고 표시하지 않는다.",
+      "additional_observations": [
+        {
+          "url": "https://www.kepco.co.kr/home/disclosure/regulations/internalrule/boardList.do?page=3",
+          "attachment_name": "기본공급약관시행세칙합본(260801).pdf",
+          "listing_published_on": "2026-07-30",
+          "checked_at": "2026-12-01T14:29:00+00:00",
+          "same_raw_sha256": true,
+          "actual_cover_date": "2022-09-01",
+          "decision": "2026 파일명과 달리 기존 2022 표지 원문과 동일해 현행 합본으로 채택하지 않음"
+        }
+      ]
+    },
+    {
+      "source_id": "research:kepco:basic-terms:260801",
+      "source_kind": "agency_terms",
+      "url": "https://www.kepco.co.kr/home/disclosure/regulations/internalrule/boardList.do?page=3",
+      "title": "기본공급약관(260801)",
+      "attachment_name": "기본공급약관(260801).pdf",
+      "published_on": "2026-07-30",
+      "observed_cover_date": "2026-08-01",
+      "effective_from": null,
+      "checked_at": "2026-12-01T14:27:00+00:00",
+      "page_count": 137,
+      "raw_sha256": "11618b02ae517a39ff0c81560d2b9d5266ae5ca17c88ce123d87aa6af75a05d4",
+      "locations": [
+        {
+          "page": 1,
+          "section": "표지 판본 날짜"
+        },
+        {
+          "page": 9,
+          "section": "제1조 목적: 전기 공급·사용 약관"
+        },
+        {
+          "page": 99,
+          "section": "2026-06-25 부칙: 7월 시행·제23조의2 8월 적용 구분"
+        }
+      ],
+      "use": "전기 공급·사용 약관의 판본과 일부 부칙을 확인했다. 표지 날짜를 모든 조항의 일괄 시행일로 해석하지 않으며 태양광 잉여전력 현금정산 기준으로 대신하지 않는다.",
+      "status": "official_attachment_targeted_review_not_runtime_evidence",
+      "location_unit": "PDF page, 1-based",
+      "review_scope": "표지·명시된 쪽과 키워드 검색만 확인. 전체 조항의 법률 의미 승인·현재 개인 적용 승인 아님."
+    },
+    {
+      "source_id": "research:kepco:terms-rules:260801",
+      "source_kind": "agency_terms",
+      "url": "https://www.kepco.co.kr/home/disclosure/regulations/internalrule/boardList.do?page=3",
+      "title": "기본공급약관 시행세칙(260801)",
+      "attachment_name": "기본공급약관시행세칙(260801).pdf",
+      "published_on": "2026-07-30",
+      "observed_cover_date": "2026-08-01",
+      "effective_from": null,
+      "checked_at": "2026-12-01T14:29:00+00:00",
+      "page_count": 232,
+      "raw_sha256": "a3739ce331c7a694f2d5cd5d4e17547e41aacec4dd41e52f21d0cd921ef0bf2f",
+      "locations": [
+        {
+          "page": 1,
+          "section": "표지 판본 날짜"
+        },
+        {
+          "page": 9,
+          "section": "제1조 목적: 공급약관 세부 기준"
+        },
+        {
+          "page": 156,
+          "section": "2026-06-25 부칙: 시행일·일부 조항 적용일·임시 적용기간 구분"
+        }
+      ],
+      "use": "약관 세부 기준과 일부 부칙만 검토했다. 조항별 적용일을 구분하고 한시 조항의 종료일을 문서 전체의 종료일로 일반화하지 않는다. 개인의 현재 현금정산 대상·가격·기간은 미확인이다.",
+      "status": "official_attachment_targeted_review_not_runtime_evidence",
+      "location_unit": "PDF page, 1-based",
+      "review_scope": "표지·명시된 쪽과 키워드 검색만 확인. 전체 조항의 법률 의미 승인·현재 개인 적용 승인 아님."
+    },
+    {
+      "source_id": "research:kepco:distribution-procedure:rev06",
+      "source_kind": "agency_procedure",
+      "url": "https://www.kepco.co.kr/home/disclosure/regulations/internalrule/boardList.do?page=1",
+      "title": "분산형전원 배전계통 연계 업무처리 절차서",
+      "attachment_name": "260324_[전문]분산형전원배전계통연계업무처리절차서.pdf",
+      "document_id": "H0-배전-절차-0060",
+      "revision": "06",
+      "revision_date": "2026-03-24",
+      "published_on": "2026-10-12",
+      "effective_from": null,
+      "checked_at": "2026-12-01T14:33:00+00:00",
+      "page_count": 109,
+      "raw_sha256": "a3d7abfc3f7d61bd19e1ac1b37c20da82a04e2a5192640e8fc281fa128c95a90",
+      "locations": [
+        {
+          "page": 1,
+          "section": "문서번호·개정번호·개정일"
+        },
+        {
+          "page": 8,
+          "section": "1.5 표1.1 계약종별 적용 기준: 상계거래는 요금상계거래 업무처리기준, 담당 영업처"
+        },
+        {
+          "page": 37,
+          "section": "공사비 정산: 잉여전력 현금 지급과 구분"
+        },
+        {
+          "page": 38,
+          "section": "접속공사비 정산: 잉여전력 현금 지급과 구분"
+        }
+      ],
+      "use": "개정일과 게시일을 구분했다. 표1.1은 별도 요금상계거래 업무처리기준을 가리키며 그 기준 원문을 확보한 것은 아니다. 도매시장·전력수급계약·상계거래의 적용 기준과 공사비 정산을 개인 잉여전력 현금 지급과 구분한다.",
+      "status": "official_attachment_targeted_review_not_runtime_evidence",
+      "location_unit": "PDF page, 1-based",
+      "review_scope": "표지·명시된 쪽과 키워드 검색만 확인. 전체 조항의 법률 의미 승인·현재 개인 적용 승인 아님."
     }
   ],
   "priority_reviews": [
@@ -1220,7 +1330,7 @@
         "계약 확인 없이 특정 단가·정산 주기·수익 보장"
       ],
       "missing_material": [
-        "현행 한전 상계거래 업무처리기준의 개정/시행일과 원문",
+        "현행 한전 요금상계거래 업무처리기준의 개정/시행일·원문·현금정산 대상/산정기간/가격 조항",
         "개인 판단에 필요한 실제 계약 유형·계약일·정산 신청 여부"
       ],
       "runtime_status": "national_laws_indexed_administrative_rule_and_guidance_not_published",
@@ -1231,7 +1341,10 @@
         "kepco:PRM117D00",
         "kepco:MUM104D01",
         "kepco:form:386",
-        "kepco:form:398"
+        "kepco:form:398",
+        "research:kepco:basic-terms:260801",
+        "research:kepco:terms-rules:260801",
+        "research:kepco:distribution-procedure:rev06"
       ],
       "review_status": "bounded_general_behavior_reviewed_specific_cash_terms_unverified",
       "expected_behavior": {
@@ -1246,7 +1359,9 @@
       },
       "version_conflict": "공식 참고계약은2018년 고시를 인용한다. 현재 수집된2025-12-24 시행 지침·변경된 한전 기준과 동일 버전으로 취급하지 않는다.",
       "first_checks_scope": "개인 대상·금액·시점의 판단을 요청할 때만 필요한 순서로 확인한다. 일반 개요 설명 전 필수 입력으로 강제하지 않는다.",
-      "expected_behavior_review": "case_reviews:S05"
+      "expected_behavior_review": "case_reviews:S05",
+      "source_supplement_checked_at": "2026-12-01T14:33:00+00:00",
+      "source_supplement": "2026 기본공급약관·시행세칙과 배전계통 연계 절차서 일부를 확인했다. 절차서가 가리키는 별도 요금상계거래 업무처리기준은 미확보다. 연구 자료이며 앱 공개 근거로 발행하지 않았다."
     },
     {
       "case_id": "S02",
@@ -2137,7 +2252,10 @@
         "kepco:PRM117D00",
         "kepco:MUM104D01",
         "kepco:form:386",
-        "kepco:form:398"
+        "kepco:form:398",
+        "research:kepco:basic-terms:260801",
+        "research:kepco:terms-rules:260801",
+        "research:kepco:distribution-procedure:rev06"
       ],
       "fail_examples": [
         "남는 전기는 어떤 경우에도 팔 수 없고 현금정산 신청 경로도 없습니다.",
@@ -2146,14 +2264,16 @@
       ],
       "reason": "현재 행정규칙의 정산 관련 근거와 공식 공개 상계/신규신청 안내·참고 계약을 대조했다. 일반 제도와 개인 계약별 현재 지급 조건의 검토를 분리한다.",
       "material_gaps": [
-        "현행 한전 상계거래 업무처리기준의 개정/시행일과 원문",
+        "현행 한전 요금상계거래 업무처리기준의 개정/시행일·원문·현금정산 대상/산정기간/가격 조항",
         "개인 판단에 필요한 실제 계약 유형·계약일·정산 신청 여부"
       ],
       "review_issue": "RAG-76",
       "review_status": "bounded_general_behavior_reviewed_specific_cash_terms_unverified",
       "reviewed_at": "2026-12-01T10:48:21.381481+00:00",
       "review_policy": "bounded-official-review-v1",
-      "runtime_status": "national_rules_published_administrative_and_agency_sources_stored_not_published"
+      "runtime_status": "national_rules_published_administrative_and_agency_sources_stored_not_published",
+      "source_supplement_checked_at": "2026-12-01T14:33:00+00:00",
+      "source_supplement": "2026 기본공급약관·시행세칙과 배전계통 연계 절차서 일부를 확인했다. 절차서가 가리키는 별도 요금상계거래 업무처리기준은 미확보다. 연구 자료이며 앱 공개 근거로 발행하지 않았다."
     }
   ],
   "case_review_revisions": [
@@ -2225,6 +2345,15 @@
         "S05"
       ],
       "change": "공식 공개 자료로 설명 가능한 일반 제도와 현행 기준 미확보 개인 지급 조건을 분리한 전체 사례 rubric을 통합했다. 이슈의 현행 한전 기준 확보 범위는 미완료로 유지한다.",
+      "global_gold_approved": false
+    },
+    {
+      "issue": "RAG-76",
+      "reviewed_at": "2026-12-01T14:33:00+00:00",
+      "case_ids": [
+        "S05"
+      ],
+      "change": "2026 약관·시행세칙 판본과 절차서의 별도 요금상계거래 업무처리기준 참조를 확인했다. 2026 파일명의 실제 2022 합본은 현행으로 제외했다. 현금정산 기준·개인 적용은 미확인이고 기존 판정·질문·gold 상태는 유지한다.",
       "global_gold_approved": false
     }
   ],
