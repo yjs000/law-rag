@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from decimal import Decimal, localcontext
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -58,13 +59,17 @@ _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "capacity": "생각 중이거나 설치한 설비의 용량은 어느 정도인가요? 모르면 모른다고 알려 주세요.",
     "installation_site": "지붕·마당·그 밖의 땅 중 어디에 설치하려고 하시나요?",
     "ownership": "설치 장소는 본인 소유인가요? 다른 사람 소유라면 사용 동의를 받으셨나요?",
-    "stage": "설치·계약·허가·공사 중 어디까지 진행하셨나요?",
+    "stage": "현재 설치 계획이나 허가·공사는 어느 단계인가요?",
     "event_date": "설치·허가·행위가 있었던 때는 언제인가요? 정확히 모르면 그 점도 알려 주세요.",
     "land": "땅을 현재 어떻게 이용하고 있나요? 농지·임야인지 아시면 함께 알려 주세요.",
     "notice": "연락한 곳은 어디이며, 어떤 점검과 비용을 안내받으셨나요?",
     "contract": "설치나 전력 거래 때 작성한 계약이 있나요? 있다면 어떤 계약인지 알려 주세요.",
     "change": "어떤 규정이나 안내가 바뀌었다고 들으셨나요?",
     "distance": "집에서 얼마나 떨어진 곳에 설치되는지, 설치 위치와 규모를 아시는 만큼 알려 주세요.",
+    "reported_rule": "어떤 허가나 신고가 면제된다는 말을 들으셨나요? "
+    "알고 계신 용량이나 안내 출처도 알려 주세요.",
+    "installation_form": "설비의 대략적인 높이와 땅에 고정하는 방식은 어떻게 생각하고 계신가요? "
+    "모르면 아시는 만큼만 알려 주세요.",
 }
 
 
@@ -86,20 +91,62 @@ def _literal_known_facts(query: str) -> set[ClarificationField]:
     return known
 
 
+_UNIT_ALIASES = {
+    "킬로와트시": "kwh",
+    "킬로와트": "kw",
+    "메가와트": "mw",
+    "와트": "w",
+    "제곱미터": "m2",
+    "퍼센트": "%",
+    **{
+        unit: unit
+        for unit in (
+            "kwh",
+            "kw",
+            "mw",
+            "w",
+            "%",
+            "원",
+            "개월",
+            "년",
+            "일",
+            "시간",
+            "미터",
+            "m2",
+            "m",
+            "가구",
+            "세대",
+            "배",
+        )
+    },
+}
+_UNIT_ALIASES["미터"] = "m"
 _QUANTITY = re.compile(
-    r"(?<![0-9A-Za-z_.])[-+]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?\s*"
-    r"(?:kwh|kw|mw|w|%|퍼센트|억\s*원|만\s*원|천\s*원|원|개월|년|일|시간|미터|m2|m|가구|세대|배)"
-    r"(?![a-z0-9])"
+    r"(?<![0-9A-Za-z_.,])(?P<number>[-+]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*"
+    r"(?P<scale>천|만|억)?\s*(?P<unit>"
+    + "|".join(re.escape(unit) for unit in sorted(_UNIT_ALIASES, key=len, reverse=True))
+    + r")(?![a-z0-9])"
 )
+_SCALE = {None: 1, "천": 1000, "만": 10000, "억": 100000000}
 _AGENCY_DECISION = re.compile(
     r"(?:지원|보조금|신청|접수|허가|검사|지급).{0,16}"
     r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)|현재(?:에도)?\s*적용"
 )
 
 
-def _quantities(value: str) -> set[str]:
+def _quantities(value: str) -> set[tuple[Decimal, str]]:
+    # Exact spelling equivalence only. No cross-unit conversion or applicability inference.
     normalized = unicodedata.normalize("NFKC", value).lower()
-    return {re.sub(r"\s+|,", "", match[0]) for match in _QUANTITY.finditer(normalized)}
+    with localcontext() as context:
+        # Multiplication by a Korean magnitude must not round long source numbers.
+        context.prec = max(28, len(normalized) + 8)
+        return {
+            (
+                Decimal(match["number"].replace(",", "")) * _SCALE[match["scale"]],
+                _UNIT_ALIASES[match["unit"]],
+            )
+            for match in _QUANTITY.finditer(normalized)
+        }
 
 
 def _defers_settlement_details(source: Evidence) -> bool:
@@ -138,7 +185,7 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
             for sentence in re.split(r"[。.!?]", text):
                 exemption = re.search(
                     r"이격거리(?:규제|제한)?(?:가|이|는)?"
-                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다)",
+                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외가인정됩니다)",
                     sentence,
                 )
                 if (
@@ -163,7 +210,7 @@ def _solar_exception_mismatch(text: str, sources: list[Evidence]) -> bool:
     # It does not establish eligibility or understand arbitrary legal exceptions.
     claimed = re.findall(
         r"(?:태양광|태양에너지)[^0-9。.;①②③④⑤⑥⑦]{0,24}([0-9]+(?:\.[0-9]+)?)kw(?:이하|까지)",
-        _compact_text(text),
+        _compact_text(text).replace("킬로와트", "kw"),
     )
     if not claimed:
         return False
@@ -172,9 +219,11 @@ def _solar_exception_mismatch(text: str, sources: list[Evidence]) -> bool:
             continue
         exceptions = re.findall(
             r"다만[、,]?(?:태양에너지|태양광)발전설비는([0-9]+(?:\.[0-9]+)?)kw이하",
-            _compact_text(source.quote),
+            _compact_text(source.quote).replace("킬로와트", "kw"),
         )
-        if len(exceptions) == 1 and any(float(value) != float(exceptions[0]) for value in claimed):
+        if len(exceptions) == 1 and any(
+            Decimal(value) != Decimal(exceptions[0]) for value in claimed
+        ):
             return True
     return False
 
