@@ -2731,3 +2731,33 @@ flowchart TD
 근거: [기억 API](apps/api/src/law_rag_api/memory_routes.py), [원문 검증](apps/api/src/law_rag_api/memory_contracts.py), [화면](apps/web/src/components/MemoryPanel.tsx), [Zod API](apps/web/src/api/memories.ts), [원문 소유권·버전 검사](apps/api/tests/test_memory_source.py), [브라우저 검사](apps/web/tests/screen/memories.spec.ts). 실제 280px 브라우저에서 정정409·조회/저장503·긴 한글·키보드 열기/닫기·검토 후 저장·제외 후 초점 복귀를 검사하며, 응답 fixture 기반 UI 검사는 실제 API/DB 검사와 구분한다.
 
 [RAG-119 후속 답변 회귀 검사](apps/api/tests/test_memory_followup_regression.py)는 실제 DB·소유권 HTTP·문맥 선택·기존 검색·인용/gate를 유지하고 모델 어댑터만 합성 응답으로 고정한다. 지역·목적·용량·날짜 각각의 정정 전후를 JSON/SSE 양쪽에서 검사하며, 최신 기억 ID/버전/증명 메시지·정정 인용과 검색용 typed 입력이 일치해야 한다. 목적 선택은 기존 계약의 `self_consumption`/`generation_business`를 사용한다. 철회 뒤 과거 값 재등장·다른 대화의 사실 혼입·미확인 발언/모델 추정의 확인 사실 승격을 실패로 판정한다. 원래 발언·과거 버전은 역사 기록으로 보존하며 이를 현재 확인 사실로 다시 선택하지 않는다. 연속 질문은 기존 admission 간격을 준수하고 공유 ProviderBudget을 변경하지 않는다. 고정 합성 모델 출력의 구조 검증이며 실제 법률 의미·한국어 모델 품질 수용은 RAG-124와 Project 1의 선행 결과를 기다린다.
+
+## Project 2 — PostgreSQL saver·Transaction Pooler 호환성 (RAG-144)
+
+검증한 조합은 LangGraph **1.2.24**, checkpoint **4.3.2**, checkpoint-postgres **3.2.1**, psycopg **3.3.9**, psycopg-pool **3.3.3**이다. 앞의 세 버전은 직접 고정하며 lock에는 saver 1개만 추가했다. 기존 PostgreSQL과 같은 DB를 정본으로 사용하는 요구에 필요한 라이브러리이며 추가 유료 서비스는 없다. 현재 질문 그래프에는 아직 연결하지 않는다. 실제 영속 저장 연결과 명시적 migration은 후속 RAG-145가 담당한다.
+
+```mermaid
+flowchart TD
+    Probe["호환성 검사 / 격리 law_rag_checkpoint_test / JSON DTO·합성 Interrupt"] --> Open["open_checkpoint_saver / autocommit·dict_row / prepare_threshold None / connect timeout 5s"]
+    Open --> Saver["고정 AsyncPostgresSaver 하위 adapter / runtime setup 즉시 거부"]
+    Saver --> Cursor["upstream cursor lock / 명시적 pipeline 경로 미사용 / 짧은 transaction"]
+    Cursor --> Local["SET LOCAL search_path pg_catalog,chat_checkpoint / statement 5s·lock 2s·idle 5s"]
+    Local --> Pool["실제 TLS PgBouncer 1.25.1 / transaction mode / backend 2개 / prepared statement 지원 끔"]
+    Pool --> DB["비공개 checkpoint tables / PUBLIC schema·table 권한 없음"]
+    DB --> Commit["각 saver 작업 commit 또는 rollback / idle 상태 / 모델·사용자 대기 transaction 없음"]
+    Commit --> Interrupt["graph interrupt 저장 / 연결 close / 새 saver·새 graph로 read·resume"]
+    Saver --> Decode["pickle fallback False / 명시적 msgpack·JSON 추가 allowlist 빈 목록 / framework 내장 안전 타입만"]
+    Decode -->|임의 callable·앱 클래스| Block["임의 Python 함수 실행·클래스 복원 차단 / 바이트·dict DTO는 후속 경계에서 검증"]
+    Open -->|종료·취소·예외| Close["소유한 connection만 shield / 5s 이내 close / 미종료 transaction rollback"]
+    DDL["후속145 / Alembic 명시적 DDL 소유"] -.-> DB
+```
+
+`from_conn_string()`의 기본 `prepare_threshold=0`과 세션 `search_path`를 사용하지 않는다. 이 adapter는 고정 버전의 `_cursor`에만 의존하므로 버전 변경 시 같은 검사를 다시 수행한다. writer가 요청하는 명시적 upstream pipeline 대신 하나의 짧은 트랜잭션에서 로컬 설정을 적용한다. psycopg의 내부 batch 실행을 포함한 실제 저장·중단·복원을 transaction pool에서 검사한다. PgBouncer의 서로 다른 두 backend를 강제로 점유·해제하여 **동일 saver client가 backend B→A로 이동해도 저장 테이블 조회·원문 상태 복원이 유지되고 prepared statement가 0개**임을 확인한다. 서버 커넥션의 세션 설정을 정본으로 삼지 않는다.
+
+직렬화는 `JsonPlusSerializer(pickle_fallback=False, allowed_json_modules=[], allowed_msgpack_modules=[])`를 사용한다. 라이브러리 내장 안전 타입의 `Interrupt`는 복원되지만 임의 `os.system` 실행과 앱 `QuestionRequest` 클래스 생성은 차단한다. upstream은 금지 타입 일부를 dict/값으로 반환하므로, 이것만으로 애플리케이션 상태의 의미·권한을 검증했다고 주장하지 않는다. 후속 저장 경계는 명시적인 JSON DTO·run/conversation ID·버전을 검증하며 DB 소유권이 없는 외부 입력을 serializer에 직접 넘기지 않는다. 현재 RAG 내부 Pydantic/SDK 객체를 그대로 영속화하는 설계는 채택하지 않는다.
+
+DDL/setup은 요청·앱 시작·재개에서 실행하지 않는다. 호환성 검사의 upstream `setup()`은 이름과 호스트를 검사한 전용 로컬 DB의 **직접 연결**에서만 실행한다. 해당 setup의 concurrent index와 migration ledger 구조를 확인했고, 후속145 Alembic은 버전별 DDL을 명시적으로 소유한다. 공유 DB에 스키마를 적용하지 않았다. 로컬 PgBouncer가 재현한 transaction-pooling 계약의 검증이며 실제 원격 Supabase Pooler의 버전·권한·네트워크까지 검증한 것으로 표시하지 않는다.
+
+근거: [adapter](apps/api/src/law_rag_api/checkpoint_storage.py), [실제 Pooler·직렬화·취소·브라우저 권한 검사](apps/api/tests/test_checkpoint_storage.py), [공식 AsyncPostgresSaver](https://reference.langchain.com/python/langgraph.checkpoint.postgres/aio/AsyncPostgresSaver), [Psycopg prepared statements](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html), [PgBouncer transaction pooling 계약](https://www.pgbouncer.org/features.html). 옵트인 통합 검사는 `CHECKPOINT_TEST_DATABASE_URL`과 `CHECKPOINT_TEST_DIRECT_URL` 모두 localhost의 `law_rag_checkpoint_test`인지 확인한다. 기본 테스트가 환경 없이 skip한 것을 실제 Pooler 검증 성공으로 세지 않는다.
+
+후속145의 연결 수명 결정: 위 `open_checkpoint_saver`는 **DB I/O 한 번의 범위에서만** 사용한다. 실제 그래프 전체·모델 호출·도구 실행·사용자 대기를 이 context로 감싸지 않는다. 후속 경계는 saver 객체/검증한 상태 ID만 유지하고 각 저장·조회에 단기 connection을 열어 종료해야 한다. 호환성 graph probe는 외부 모델·도구를 호출하지 않는 독립 검사다.
