@@ -278,6 +278,10 @@ async def retrieve_published(
             candidates = selection.sources
             if selection.status != "ready":
                 return result(selection.status, selection.reason)
+            # Exact source lookup may read an already published citation on its own.
+            # A search over a requested corpus must not silently search only a subset.
+            if {item.source.source_id for item in candidates} != set(conditions.source_ids):
+                return result("not_ready", "source_scope_incomplete")
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
                 raise RetrievalError("retrieval_timeout")

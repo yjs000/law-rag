@@ -36,7 +36,7 @@ def plan(**kwargs):
         QuestionRequest(question="태양광 법률 정의를 확인해 주세요.", **kwargs), now=NOW
     )
     assert isinstance(result, SearchConditions)
-    return result
+    return replace(result, source_ids=("000299",))
 
 
 def vector(axis=0):
@@ -155,7 +155,7 @@ def test_current_date_requires_that_days_official_verification(corpus, collect):
         QuestionRequest(question="현재 태양광 법률"), now=NOW + timedelta(days=1)
     )
     model = Model()
-    result = asyncio.run(query(tomorrow, model))
+    result = asyncio.run(query(replace(tomorrow, source_ids=("000299",)), model))
     assert result.status == "not_ready" and result.reason == "date_unverified"
     assert not model.calls
 
@@ -166,7 +166,7 @@ def test_identical_raw_refetch_proves_new_day_without_reembedding_or_republicati
     fresh_time = NOW + timedelta(days=1)
     assert collect(clock=lambda: fresh_time) == sid
     conditions = plan_search(QuestionRequest(question="현재 태양광 법률"), now=fresh_time)
-    result = asyncio.run(query(conditions, Model()))
+    result = asyncio.run(query(replace(conditions, source_ids=("000299",)), Model()))
     assert result.status == "ok"
     assert result.hits[0].source.source_checked_at == fresh_time
     assert result.hits[0].source.verified_current_on == date(2026, 12, 1)
@@ -314,3 +314,42 @@ def test_old_schema_is_not_searched_before_new_manifest_is_published(corpus, col
             {"ids": [d.id for d in old.documents]},
         )
     assert retained == len(old.documents)
+
+
+def prepare_scope(engine, collect):
+    from law_rag_api.search_policy import SOLAR_SOURCE_IDS
+
+    for identifier in SOLAR_SOURCE_IDS:
+
+        def identity(payload, identifier=identifier):
+            payload["법령"]["기본정보"]["법령ID"] = identifier
+            payload["법령"]["법령키"] = identifier + "-structural-fixture"
+
+        prepare(engine, collect(transform=identity))
+
+
+def test_default_six_source_search_rejects_partial_corpus_before_model_call(corpus, collect):
+    from law_rag_api.search_policy import SOLAR_SOURCE_IDS
+
+    assert set(SOLAR_SOURCE_IDS) == {"000299", "003325", "009474", "001854", "004692", "008038"}
+    prepare(corpus, collect())
+    conditions = plan_search(QuestionRequest(question="태양광 발전사업 허가"), now=NOW)
+    model = Model()
+    result = asyncio.run(query(conditions, model))
+    assert result.status == "not_ready" and result.reason == "source_scope_incomplete"
+    assert result.model_calls == 0 and not model.calls
+
+
+def test_all_six_published_sources_are_searchable_with_exact_source_identity(corpus, collect):
+    from law_rag_api.search_policy import SOLAR_SOURCE_IDS
+
+    prepare_scope(corpus, collect)
+    conditions = plan_search(QuestionRequest(question="태양광 발전사업 허가"), now=NOW)
+    model = Model()
+    result = asyncio.run(query(conditions, model, k=30))
+    assert result.status == "ok" and result.model_calls == 1
+    assert {hit.source.source_id for hit in result.hits} == set(SOLAR_SOURCE_IDS)
+    past = replace(conditions, as_of=date(2020, 1, 1), mode="historical")
+    model = Model()
+    old = asyncio.run(query(past, model))
+    assert old.status == "empty" and old.reason == "unsupported_date" and not model.calls
