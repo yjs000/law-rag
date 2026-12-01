@@ -6,7 +6,6 @@ import { referenceSourceDetail } from '../../fixtures/reference-source.ts'
 import { parseAnswer } from '../../../src/api/answers.ts'
 import { AnswerView } from '../../../src/components/AnswerView.tsx'
 import { SourceDialog } from '../../../src/components/SourceDialog.tsx'
-import '../../../src/index.css'
 
 const mode = new URLSearchParams(location.search).get('case')
 const kind =
@@ -22,7 +21,7 @@ const detail = referenceSourceDetail(
 if (mode === 'long') detail.item.evidence.title = '긴한글제목'.repeat(100)
 const queryClient = new QueryClient()
 
-function ReferencePage() {
+export function ReferencePage() {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return (
