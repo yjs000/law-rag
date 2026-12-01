@@ -2362,3 +2362,36 @@ flowchart LR
 ```
 
 근거: [multiturn.json](apps/api/evaluation/multiturn.json), [multiturn_evaluation.py](apps/api/src/law_rag_api/multiturn_evaluation.py), [변형 반례 검사](apps/api/tests/test_multiturn_evaluation.py). 법률 정답·의미 정확성 평가는 이 입력 검사에 포함하지 않는다. 실제 선택기·답변 연결·평가 실행은 RAG-121·123·124에서 구현하고 Project 1의 검토된 검색/내용 평가를 재사용한다.
+
+
+## Project 2 — 고정 SDK 도구 호출 호환성 검사 (RAG-132)
+
+운영 질문 경로와 분리된 내부 수동 CLI다. 도구 선택 결과는 합성 데이터로만 응답하며 실제 인터넷 조회나 법률 답변을 실행하지 않는다. 고정 모델·SDK의 비민감 실호출3회에서 직접 tool calling·한국어 인자·call ID/결과 대응·none을 검증했다. 법률/도구 실행 품질 수용은 별개다. 기존 답변 생성·모델·의존성·DB schema를 변경하지 않는다.
+
+```mermaid
+flowchart TD
+    Operator["python -m law_rag_api.nvidia_tool_probe --live"] --> Config["development·AI_MODE live·배포 환경 아님·고정 모델/URL·키·DB 설정 검사"]
+    Config -->|실패| Fixed["고정 오류 코드 / 원문·키·모델 응답 출력 없음"]
+    Config -->|성공| Engine["기존 ProviderBudget / 동일 DB·계정 슬롯 공유 / migration·setup 없음"]
+    Engine --> Gate["최대120초 전체 / 각 요청110초·SDK100초 / 모델 최대3회·각256토큰 / 재시도 없음"]
+    Gate --> Admit["호출 전 공유 예산 슬롯 확보 / 대기 전 DB 트랜잭션 종료"]
+    Admit -->|사용 불가·시간 초과| Fixed
+    Admit --> Bind["SDK1.5.0 bind_tools / 한국어 ProbeSearch schema·강제 선택 또는 none"]
+    Bind --> Request["저수준 async 요청 / invoke tracing·자동 fallback 없음"]
+    Request --> Validate["원시 model·단일 choice·finish·도구 이름·ID·strict 인자 검증 / SDK 매핑 대조"]
+    Validate -->|첫 요청| Result["ToolMessage의 동일 call ID / 실제 검색 없는 합성 결과"]
+    Result --> Gate
+    Validate -->|도구 결과 응답 후| None["별도 none 선택 검사"]
+    None --> Gate
+    Validate -->|총3회 통과| Receipt["고정 통과 항목·호출 수·실행 도구0개만 출력"]
+    Validate -->|잘못된 응답| Fixed
+    Request -->|429| Defer["기존 공유 cooldown에 Retry-After 반영 / 재시도 없음"]
+    Defer --> Fixed
+    Request -->|실패·시간 초과| Fixed
+    Gate -->|사용자 취소| Cancel["취소 전파 / 후속 요청 없음"]
+    Receipt --> Cleanup["매 요청 SDK last_inputs/response 제거 / SDK 세션·DB engine 정리"]
+    Fixed --> Cleanup
+    Cancel --> Cleanup
+```
+
+근거: [nvidia_tool_probe.py](apps/api/src/law_rag_api/nvidia_tool_probe.py), [합성 검사](apps/api/tests/test_nvidia_tool_probe.py), [공유 예산](apps/api/src/law_rag_api/provider_budget.py). 검증 CLI는 법률 의미 정확성이나 실제 도구 실행 품질의 수용 검사를 대신하지 않는다. 원격 제공자의 연산 취소·과금 중단은 보장하지 않는다.
