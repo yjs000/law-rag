@@ -555,9 +555,11 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Start["LawAPI / OC SecretStr·timeout 0초 초과~30초"] --> Mode{"search / get_law"}
+    Start["LawAPI / OC SecretStr·timeout 0초 초과~30초"] --> Mode{"search / get_law / get_administrative_rule"}
     Mode -->|search| Search["query 1~200자 / page 1 이상 / display 1~100 / bool 수치 거부"]
     Search --> Version["target eflaw / 현행 nw=3 또는 연혁 nw=1 / sort lasc"]
+    Mode -->|get_administrative_rule| RuleID["양수 버전 ID / target admrul / JSON 고정"]
+    RuleID --> Request
     Mode -->|get_law| ID["법령 ID 또는 MST 하나만 / 숫자 1~20자리"]
     ID --> Historical{"MST인가"}
     Historical -->|예| Date["시행일 필수 / efYd YYYYMMDD"]
@@ -589,6 +591,41 @@ flowchart TD
 - 현행 ID 조회는 항상 현행이다. 연혁은 목록의 MST·실제 시행일 조합으로 본문을 지정한다. 현재와 과거 사건의 모든 관련 법령·자치법규가 완전하게 수집되었다고 보장하지 않는다.
 - 공식 계약 근거: [현행·연혁 목록 nw](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdListGuide), [ID·MST·시행일 본문](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=lsEfYdInfoGuide). lsHistory 전용 페이지는 HTML 안내이므로 JSON 수집 경로로 사용하지 않는다.
 - [test_law_api.py](apps/api/tests/test_law_api.py)는 식별자·시점·인증·지연·크기·실패·자원 정리를 검증한다. 실제 OC로 현행 목록과 단건 JSON 응답을 확인했으며 원문은 테스트 로그·저장소에 복사하지 않았다.
+
+### 행정규칙 고정 버전 읽기와 원문 위치 보존
+
+[administrative_rules.py](apps/api/src/law_rag_api/administrative_rules.py)는 주입된 LawAPI로 버전 하나를 읽고 변경 불가 AdministrativeRule을 반환한다. DB·임베딩·질문 API에는 아직 연결하지 않는다.
+
+```mermaid
+flowchart TD
+    Input["load_administrative_rule / 규칙 ID·버전 ID·수집 시각"] --> Context{"양수 숫자 ID 1~20자리 / timezone 존재"}
+    Context -->|실패| Reject["고정 오류 코드 / 외부 호출 전 종료"]
+    Context -->|통과| Fetch["get_administrative_rule / target admrul / ID=버전 / JSON"]
+    Fetch --> Transport["공식 HTTPS / 리다이렉트 금지 / 호출 간격 / 기본 15초 / 최대 8MiB"]
+    Transport -->|연결·인증·429·크기·형식 실패| Failure["안전한 LawAPIError / Retry-After 보존 / 재시도·HTML·법령 fallback 없음"]
+    Transport -->|성공·응답 닫기| Parse["JSON 형식 확인 / 직접 파서 입력도 크기·timezone 검사 / 과도한 중첩 거부"]
+    Parse --> Root{"AdmRulService·기본정보 / 요청 규칙 ID와 버전 일치"}
+    Root -->|실패| Reject
+    Root -->|통과| Meta{"현행여부 Y 또는 N / 실제 발령일·시행일 / 제목·발령번호"}
+    Meta -->|실패| Reject
+    Meta -->|통과| Body{"조문내용 문자열 하나 또는 비어 있지 않은 목록 / 최대 20000개"}
+    Body -->|형식 오류| Reject
+    Body -->|통과| Sections["각 문자열 그대로 / JSON 필드 경로 / Unicode 범위 0부터 원문 길이"]
+    Sections --> Article{"조문 번호로 시작하고 인라인 이미지 없음"}
+    Article -->|예| Indexable["article_number 보존 / indexable=true"]
+    Article -->|아니요| Unprocessed["제목·이미지·기타 문구 원문 보존 / 미처리 위치 기록"]
+    Indexable --> Any{"검색 가능한 조문 하나 이상"}
+    Unprocessed --> Any
+    Any -->|없음| Reject
+    Any -->|있음| Other["부칙·첨부·제개정이유·기타 비어 있지 않은 필드도 미처리 경로 기록 / 첨부 다운로드 없음"]
+    Other --> Result["AdministrativeRule / administrative_rule:ID / 버전 고정 공개 URL / raw SHA-256 / 원문 bytes"]
+    Result --> Boundary["현행 플래그는 관측값 / 과거 유효기간·첨부 내용 추정 없음 / 저장·색인·법률 근거 승인 없음"]
+```
+
+- 외부 본문은 실행 지시가 아닌 자료다. 원문·조문 텍스트는 repr에서 숨기고, 오류에는 인증값·URL·본문을 넣지 않는다. 전송 응답은 실패·취소 시에도 닫으며 KeyboardInterrupt를 성공이나 재시도로 바꾸지 않는다.
+- 현행여부 N도 원문 관측으로 보존하지만 종료일이나 과거 적용 가능성을 만들지 않는다. 제목·목록에 섞인 비조문·이미지·부칙·첨부는 원문에 남기고 검색 가능한 본문으로 승격하지 않는다.
+- [구조·실패·정확한 필드 범위 테스트](apps/api/tests/test_administrative_rules.py)의 fixture는 법률 정답이 아닌 합성 구조 자료다. 실제 공식 응답의 28개 항목·22개 조문에 대해 필드 경로와 Unicode 범위를 확인했다. 모델 호출·DB 쓰기는 없었다.
+- 공식 전송 계약: [행정규칙 본문 API](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=admrulInfoGuide). 저장·발행은 RAG-81/82, 검색·근거 검증은 RAG-79의 미구현 범위다.
 
 ### 법령 JSON 도메인 변환
 

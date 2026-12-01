@@ -127,13 +127,25 @@ class LawAPI:
             params["efYd"] = effective_on.strftime("%Y%m%d")
         return self._fetch("lawService.do", params, output)
 
+    def get_administrative_rule(self, version_id: str) -> LawPayload:
+        """A pinned administrative-rule version, never a law/HTML fallback."""
+        if (
+            not isinstance(version_id, str)
+            or re.fullmatch(r"[0-9]{1,20}", version_id) is None
+            or int(version_id) == 0
+        ):
+            raise LawAPIError("invalid_identifier")
+        return self._fetch("lawService.do", {"ID": version_id}, "JSON", target="admrul")
+
     def _fetch(
         self,
         path: Literal["lawSearch.do", "lawService.do"],
         params: dict[str, str],
         output: Literal["JSON", "XML"],
+        *,
+        target: Literal["eflaw", "admrul"] = "eflaw",
     ) -> LawPayload:
-        if output not in {"JSON", "XML"}:
+        if output not in {"JSON", "XML"} or target not in {"eflaw", "admrul"}:
             raise LawAPIError("invalid_request")
         url = (
             self.BASE_URL
@@ -143,7 +155,7 @@ class LawAPI:
                 {
                     **params,
                     "OC": self._oc.get_secret_value(),
-                    "target": "eflaw",
+                    "target": target,
                     "type": output,
                 }
             )
@@ -188,7 +200,7 @@ class LawAPI:
         if output == "JSON":
             try:
                 payload = json.loads(content)
-            except (ValueError, UnicodeError):
+            except (ValueError, UnicodeError, RecursionError):
                 raise LawAPIError("invalid_response") from None
             if not isinstance(payload, dict) or not payload:
                 raise LawAPIError("invalid_response")
