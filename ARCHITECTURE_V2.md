@@ -2539,3 +2539,32 @@ flowchart TD
 ```
 
 근거: [멱등 계약](apps/api/src/law_rag_api/question_idempotency.py), [호출 경계](apps/api/src/law_rag_api/question_recording.py), [0013 키 제약](apps/api/migrations/versions/0013_question_idempotency.py), [최초 동시 제출·진행 중 재전송·교차 전송 재생 검사](apps/api/tests/test_question_idempotency.py). 인증 후 같은 대화 잠금을 잡고 기존 실행 조회와 신규 입력 생성을 직렬화한다. 모델 실행 중에는 잠금을 유지하지 않는다. 기존 migration 이전 기록은 키 쌍이 null이며 새 키로 재실행한 것으로 위장하지 않는다. 프로세스 강제 종료 후 running 기록은 자동 모델 재시도로 우회하지 않는다. DB 마이그레이션은 명시적 적용이며 공유·운영 환경에 자동 적용하지 않는다.
+
+## Project 2 — 출처를 보존하는 현재 질문 문맥 선택 (RAG-121)
+
+선택기는 원문을 확인된 사실로 승격하지 않는다. 최신 확인 사실의 원문 위치·확인 메시지·버전을 검증하고 같은 대화·현재 입력 순번까지의 자료만 사용한다. 최근 발언은 사용자 질문 전체를 최대4개 선택해 별도의 미확인 발언으로 표시한다. assistant 초안·과거 법률 주장은 문맥 발언으로 넣지 않는다.
+
+```mermaid
+flowchart TD
+    Caller["신뢰된 내부 호출자 / Bearer 소유권·대화 잠금 / 현재 원문 ID"] --> Current["같은 대화의 실재 user QuestionRequest / 현재 순번 고정"]
+    Current --> Boundary["DB에서 명시적 다른 사건/별도 설비 문구·구조화 목적 전환의 마지막 순번 / 전체 원문 전송 없음"]
+    Current --> Recent["현재보다 앞선 user 질문 최대5행 조회 / 최대4개 온전한 질문 선택"]
+    Current --> Latest["RAG-117 최신 버전 우선 / 확인만·충돌 키·100개 상한"]
+    Latest --> Proof["최대200개 출처/확인 메시지 ID 조회 / 같은 대화·role·원문 quote·순번 검사"]
+    Proof -->|미존재·다른 대화·현재 이후 확인| Reject["고정 context 오류 / 오래된 사실로 대체하지 않음"]
+    Proof --> Scope["지원하는 태양광 사실 키 / 주제 시작 뒤 확인 / 현재 명시 입력과 대조"]
+    Scope -->|이전 주제·관련 없는 키| Exclude["excluded_fact_keys / 과거 값 유지·프롬프트 사실에서 제외"]
+    Scope -->|서로 충돌·현재 명시 값 불일치| Ask["requires_confirmation / 해당 키 제외 / 확인 필요"]
+    Scope -->|유효| Facts["memory UUID·version·source span·확인 메시지 ID 유지 / 확인 사실 목록"]
+    Latest -->|상한 초과| Limit["source_limit / 일부만 완전한 사실로 제공하지 않음"]
+    Recent --> User["현재 주제·과거 순번 / user_utterance_not_confirmed_fact / 제외 이력 존재 표시"]
+    Facts --> Result["context_not_legal_evidence / ready는 구조적으로 선택 가능하다는 뜻"]
+    User --> Result
+    Ask --> Result
+    Exclude --> Result
+    Limit --> Result
+    Result --> Close["짧은 읽기 tx·연결 종료 / 모델·사용자 대기 없음"]
+    Result -.-> Later["아직 미연결: RAG-122 문맥 크기 예산 / RAG-123 검색·생성 연결 / RAG-124 의미 품질 평가"]
+```
+
+근거: [context_selection.py](apps/api/src/law_rag_api/context_selection.py), [context_loading.py](apps/api/src/law_rag_api/context_loading.py), [고정6사례37턴·순번·추론 경계 검사](apps/api/tests/test_context_selection.py), [실제DB·정정·철회·오래된 주제 전환 검사](apps/api/tests/test_context_loading.py). 명시적 주제 전환 규칙은 보수적 휴리스틱으로 자유문장 의미 분류 전체를 보장하지 않는다. 선택한 사실도 공식 법률 근거가 아니며 원문 발언은 현재 확인 사실을 덮어쓰지 않는다. 정정·철회는 최신 버전 선택으로 반영하며 현재 입력 뒤의 확인이 섞이면 실패한다. 원문 텍스트는 자르지 않고 메시지 단위로 선택한다. 읽기 도중 변경을 막기 위한 대화 잠금은 호출자가 같은 트랜잭션에서 보장한다.
