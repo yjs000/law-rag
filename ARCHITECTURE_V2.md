@@ -2254,7 +2254,7 @@ flowchart TD
     Migration --> Down["명시적 downgrade / chat만 제거 / 법률 정본·다른 schema 유지"]
 ```
 
-근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·API 소유권 검증(RAG-108·110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
+근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·소유권 검증은 아래 RAG-108에 구현했다. 대화 API(RAG-110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
 
 
 ## Project 2 — 무만료 익명 자격정보 경계 (RAG-108)
