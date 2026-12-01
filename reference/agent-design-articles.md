@@ -85,3 +85,15 @@
   모델 교체·fallback은 공통 검증 경계를 거치게 한다. 라우팅 최적화는 실제 요청 분포와 평가 결과로 결정한다.
 - 참고 범위: 사례의 성능·비용 수치를 우리 서비스의 예상값으로 사용하지 않는다.
   MCP 서버·이벤트 버스·다단계 라우터를 일괄 도입하지 않는다.
+
+
+## 9. NVIDIA — Nemotron 3 Ultra 모델 카드·API 계약
+
+- URL: https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/modelcard
+- API: https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference
+- 확인일: 2026-12-01
+- 핵심 내용: 추론 비활성·효율 추론·전체 추론을 구분한다. 모델 카드의 효율 추론은
+  `enable_thinking=true`, `medium_effort=true`로 요청한다.
+- 프로젝트 적용: 생성 어댑터의 모드 변환을 실제 SDK 요청 payload로 검사한다.
+  모드·토큰·시간을 기록하고 법률 주장·예외의 내용 평가를 별도로 수행한 뒤 기본값을 선택한다.
+  모델 소개나 벤치마크를 이 프로젝트의 정확성 보장으로 사용하지 않는다.

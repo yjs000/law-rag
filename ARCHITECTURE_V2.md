@@ -1711,7 +1711,7 @@ flowchart TD
 - SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
 - SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 NVIDIA_RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
 - `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 인용 검사 이후의 답변 정책 게이트 책임이다.
-- 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
+- 추론 모드는 공식 Nemotron chat template의 `enable_thinking`과 `medium_effort`로 변환한다. none은 둘 다 false, medium은 둘 다 true, high는 thinking만 true다. 최상위 `reasoning_effort`와 같은 모드를 명시하며 템플릿에 지원되지 않는 동명 필드를 넣지 않는다. 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
 - [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
 - 공식 인터페이스: [ChatNVIDIA](https://docs.langchain.com/oss/python/integrations/chat/nvidia_ai_endpoints), [Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference). 제공자 최대32768 tokens보다 작은 앱 상한을 적용한다.
 
