@@ -246,7 +246,9 @@ def test_tenant_question_does_not_skip_the_unconfirmed_owners_permission(context
         ),
     )
     assert result.answer.status == "needs_clarification"
-    assert "사용 동의를 받으셨나요" in result.answer.questions[0]
+    assert "임대인이나 소유자" in result.answer.questions[0]
+    assert "설치 동의를 받으셨나요" in result.answer.questions[0]
+    assert "본인 소유인가요" not in result.answer.questions[0]
     assert len(result.answer.questions) == 3
 
 

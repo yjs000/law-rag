@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from .evidence_pack import EvidencePack, PackedEvidence
 
 _UNSUPPORTED_MATERIAL = re.compile(r"조례|자치법규|판례|대법원")
+_TENANT_HINT = re.compile(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자")
 
 _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "purpose": "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
@@ -358,6 +359,7 @@ def decide_answer(
         if draft.status == "needs_clarification":
             omitted = _literal_known_facts(conditions.query)
             fields = draft.questions
+            is_tenant = bool(_TENANT_HINT.search(conditions.query))
             if re.search(
                 r"(?:점검|검사).{0,12}(?:연락|통보)|(?:연락|통보).{0,16}(?:점검|검사)",
                 conditions.query,
@@ -377,7 +379,7 @@ def decide_answer(
                         }
                     ),
                 )[:3]
-            elif re.search(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자", conditions.query):
+            elif is_tenant:
                 ownership_field: ClarificationField = "ownership"
                 fields = (ownership_field, *(name for name in fields if name != "ownership"))[:3]
             elif (
@@ -411,7 +413,12 @@ def decide_answer(
                 # A nearby installation is not a request about the reader's contract/purpose.
                 omitted.update(("purpose", "ownership", "contract"))
             questions = tuple(
-                _FACT_QUESTIONS[name]
+                (
+                    "임대인이나 소유자에게 태양광 설치 동의를 받으셨나요? "
+                    "합의한 내용이 있으면 알려 주세요."
+                    if is_tenant and name == "ownership"
+                    else _FACT_QUESTIONS[name]
+                )
                 for name in fields
                 if name not in omitted
                 and (
