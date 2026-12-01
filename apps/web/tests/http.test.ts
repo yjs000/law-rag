@@ -128,3 +128,31 @@ test('uses bounded requests without credentials, redirects or cache', async (con
   await fetchApiJson('http://test', { timeoutMs: 1000 })
   assert.equal(fetch.mock.calls.length, 1)
 })
+
+test('state conflicts keep inputs available and require an explicit refresh', async (context) => {
+  let calls = 0
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return Response.json(
+      {
+        request_id: id,
+        code: 'state_conflict',
+        retryable: false,
+        message: 'private record value',
+      },
+      { status: 409 },
+    )
+  })
+  await assert.rejects(
+    fetchApiJson('http://test/history', { timeoutMs: 1000 }),
+    (error) => {
+      assert.ok(error instanceof ApiError)
+      assert.equal(error.code, 'state_conflict')
+      assert.equal(error.retryable, false)
+      assert.match(error.message, /최신 내용/)
+      assert.ok(!error.message.includes('private record value'))
+      return true
+    },
+  )
+  assert.equal(calls, 1)
+})

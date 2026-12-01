@@ -2344,7 +2344,7 @@ flowchart TD
     DB -->|소유자 명시적 폐기| Cascade["대화·원문과 함께 기억 이력 FK cascade / 자동 만료 없음"]
 ```
 
-근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결한다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
+근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 아래 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결했다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
 
 ## Project 2 — 고정 다중 턴 평가 입력 (RAG-120)
 
@@ -2395,3 +2395,34 @@ flowchart TD
 ```
 
 근거: [nvidia_tool_probe.py](apps/api/src/law_rag_api/nvidia_tool_probe.py), [합성 검사](apps/api/tests/test_nvidia_tool_probe.py), [공유 예산](apps/api/src/law_rag_api/provider_budget.py). 검증 CLI는 법률 의미 정확성이나 실제 도구 실행 품질의 수용 검사를 대신하지 않는다. 원격 제공자의 연산 취소·과금 중단은 보장하지 않는다.
+
+## Project 2 — 사용자 사실 확인·정정·철회 (RAG-116)
+
+확인 상태는 모델이 제출하지 못한다. 제안 API는 원문 역할과 정확한 인용을 검증해 미확인 정보만 만들고, 변경 API는 인증된 사용자의 명시적 요청과 기대 버전으로 새 확인 기록·새 기억 버전을 함께 저장한다.
+
+```mermaid
+flowchart TD
+    Post["POST conversations/UUID/memories 또는 memory/changes / 최대16KiB"] --> Input["Origin·JSON·타입·확인/수정/철회와 값의 조합 검사"]
+    Input --> Owner["Bearer 소유자 KEY SHARE / 대화 소유권과 FOR UPDATE를 한 번에 확보"]
+    Owner -->|제안| Proposal["같은 대화의 원문·role·JSON 위치/quote 검증 / 사용자 원문 또는 모델 추론만 미확인 저장"]
+    Owner -->|변경| Latest["같은 대화의 최신 버전 / 미존재404 / 기대 버전·폐기 상태·중복 확인 검사"]
+    Latest -->|충돌| Conflict["409 state_conflict / 자동 재시도 없음 / 최신 내용 확인 안내"]
+    Latest -->|유효| Proof["대화 잠금 안에서 다음 메시지 순번 배정 / 새 user 확인 action·value 기록"]
+    Proof --> New["확인: 원문 출처 유지 / 수정: 새 사용자 입력 위치로 연결 / 철회: 과거 값 보존"]
+    New --> Append["새 memory version INSERT / DB 확인·원문·연속 버전 제약 / 과거 메시지·기억 UPDATE 없음"]
+    Proposal --> Commit["트랜잭션 commit 후 검증된 기억 반환 / no-store"]
+    Append --> Commit
+    Proof -->|저장 실패| Rollback["원자적 rollback / 새 확인 메시지도 제거 / 기존 원문·기억·입력 유지"]
+    Append -->|저장 실패| Rollback
+    Read["GET memory/history / 소유권·limit1~50·버전 범위"] --> History["이력 오름차순·첫 조회 최대 버전 고정 / 다음 after_version"]
+    Owner -->|타 소유자·미존재| Missing["동일404 / 다른 대화 원문·기억 혼입 거부"]
+    Post -->|연결 종료| Cancel["RequestLifetime 취소 / DB context rollback·engine 정리"]
+    Commit --> Close["HTTP 종료 / DB·모델 대기 없음"]
+    History --> Close
+    Rollback --> Close
+    Conflict --> Close
+    Missing --> Close
+    Cancel --> Close
+```
+
+근거: [memory_records.py](apps/api/src/law_rag_api/memory_records.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [경쟁·실패 주입 검사](apps/api/tests/test_memory_routes.py), [웹 충돌 오류 경계](apps/web/src/api/http.ts). 한 대화의 변경은 대화 잠금으로 짧게 직렬화하므로 순번과 기대 버전을 함께 검증한다. 잠금 승격 교착을 피하려고 쓰기 요청은 처음부터 대화 FOR UPDATE를 사용한다. 모델 호출이나 사용자 대기를 트랜잭션 안에서 수행하지 않는다. 질문·SSE 종료 이벤트의 FailureCode는 확장하지 않고 HTTP 오류에만 state_conflict를 추가했다. 최신 사실의 선택과 화면은 RAG-117·118 후속이다.

@@ -9,6 +9,7 @@ from .anonymous_ownership import ownership_router
 from .conversation_routes import conversation_router
 from .database import check_database
 from .errors import install_error_handlers
+from .memory_routes import memory_router
 from .question_routes import question_router
 from .settings import Settings, get_settings
 
@@ -56,6 +57,7 @@ def create_app(
 
     application.include_router(ownership_router(config))
     application.include_router(conversation_router(config))
+    application.include_router(memory_router(config))
     application.include_router(question_router(config))
     return application
 

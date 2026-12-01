@@ -14,13 +14,14 @@ from .contracts import Contract
 from .events import FailureCode, can_retry
 from .request_lifetime import RequestLifetime
 
-type PublicErrorCode = Literal["not_found", "http_error"] | FailureCode
+type PublicErrorCode = Literal["not_found", "http_error", "state_conflict"] | FailureCode
 
 _MESSAGES: dict[PublicErrorCode, str] = {
     "provider_access_denied": "답변 기능의 이용 설정을 확인해야 합니다.",
     "invalid_request": "입력 내용을 확인해 주세요.",
     "not_found": "요청한 자료를 찾을 수 없습니다.",
     "http_error": "요청을 처리할 수 없습니다.",
+    "state_conflict": "자료가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.",
     "internal_error": "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
     "ai_disabled": "현재 답변 기능을 사용할 수 없습니다.",
     "corpus_not_ready": "법률자료가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.",
