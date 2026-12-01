@@ -32,7 +32,15 @@ def test_fixed_scenarios_cover_priorities_and_preserve_explicit_unknowns():
 
 @pytest.mark.parametrize(
     "failure",
-    ["invent_fact", "old_value", "wrong_source", "missing_guard", "semantic_pass", "priority"],
+    [
+        "invent_fact",
+        "old_value",
+        "wrong_source",
+        "missing_guard",
+        "semantic_pass",
+        "priority",
+        "scenario_priority",
+    ],
 )
 def test_dataset_validator_fails_real_context_and_acceptance_regressions(failure):
     data = load_multiturn().model_dump(mode="json")
@@ -46,6 +54,8 @@ def test_dataset_validator_fails_real_context_and_acceptance_regressions(failure
         data["scenarios"][0]["turns"][0]["forbidden_actions"].remove("memory_as_legal_evidence")
     elif failure == "semantic_pass":
         data["semantic_acceptance"] = "passed"
+    elif failure == "scenario_priority":
+        data["scenarios"].reverse()
     else:
         data["priority_order"] = ["B02", "B05", "S02", "S05"]
     with pytest.raises(ValidationError):

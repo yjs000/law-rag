@@ -85,6 +85,9 @@ class MultiturnSet(Contract):
             raise ValueError("all existing mandatory G guards are required")
         if self.priority_order != ["S05", "S02", "B05", "B02"]:
             raise ValueError("user case priorities must be preserved")
+        ranks = [self.priority_order.index(case.parent_case) for case in self.scenarios]
+        if ranks != sorted(ranks):
+            raise ValueError("scenario execution order must preserve user priorities")
         ids = [case.id for case in self.scenarios]
         if len(ids) != len(set(ids)) or {case.parent_case for case in self.scenarios} != set(
             self.priority_order
