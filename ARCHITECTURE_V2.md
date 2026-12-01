@@ -2425,4 +2425,29 @@ flowchart TD
     Cancel --> Close
 ```
 
-근거: [memory_records.py](apps/api/src/law_rag_api/memory_records.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [경쟁·실패 주입 검사](apps/api/tests/test_memory_routes.py), [웹 충돌 오류 경계](apps/web/src/api/http.ts). 한 대화의 변경은 대화 잠금으로 짧게 직렬화하므로 순번과 기대 버전을 함께 검증한다. 잠금 승격 교착을 피하려고 쓰기 요청은 처음부터 대화 FOR UPDATE를 사용한다. 모델 호출이나 사용자 대기를 트랜잭션 안에서 수행하지 않는다. 질문·SSE 종료 이벤트의 FailureCode는 확장하지 않고 HTTP 오류에만 state_conflict를 추가했다. 최신 사실의 선택과 화면은 RAG-117·118 후속이다.
+근거: [memory_records.py](apps/api/src/law_rag_api/memory_records.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [경쟁·실패 주입 검사](apps/api/tests/test_memory_routes.py), [웹 충돌 오류 경계](apps/web/src/api/http.ts). 한 대화의 변경은 대화 잠금으로 짧게 직렬화하므로 순번과 기대 버전을 함께 검증한다. 잠금 승격 교착을 피하려고 쓰기 요청은 처음부터 대화 FOR UPDATE를 사용한다. 모델 호출이나 사용자 대기를 트랜잭션 안에서 수행하지 않는다. 질문·SSE 종료 이벤트의 FailureCode는 확장하지 않고 HTTP 오류에만 state_conflict를 추가했다. 최신 사실의 선택은 아래 RAG-117에 구현했고 화면은 RAG-118 후속이다.
+
+
+## Project 2 — 현재 기억과 확인 사실 선택 (RAG-117)
+
+조회는 `memory_id`마다 가장 높은 버전을 먼저 선택한 뒤 상태를 검사한다. 상태를 먼저 필터링해 철회·정정 전의 오래된 확인 값을 되살리지 않는다. 사용자 화면용 활성 목록은 미확인 정보·모델 추론의 상태를 그대로 반환하고, 후속 문맥용 선택은 확인된 사실만 반환한다.
+
+```mermaid
+flowchart TD
+    Scope["API 또는 신뢰된 호출자 / 소유권 검사·대화 잠금"] --> Latest["같은 conversation WHERE / memory_id별 최신 version 우선"]
+    Latest -->|활성 목록 GET memories| Active["철회 제외 / 미확인·추론·확인 상태 보존 / limit1~50·실재 after ID 검사"]
+    Active --> Page["UUID 순서·다음 after_memory_id / 원문·버전 포함 / no-store"]
+    Latest -->|내부 현재 사실 조회| Confirmed["최신 status=confirmed만 / 최대101개 조회"]
+    Confirmed --> Count{"100개 초과"}
+    Count -->|예| Limit["limit_exceeded / facts 빈 목록 / 일부만 완전한 기억처럼 제공하지 않음"]
+    Count -->|아니요| Group["fact_key별 정확한 값 비교"]
+    Group -->|서로 다른 값| Ambiguous["해당 키 사실 제외 / ambiguous_fact_keys / 사용자 정정 필요"]
+    Group -->|동일 값| Fact["최신 확인 출처1개 / 과거 버전·미확인 추론 제외"]
+    Ambiguous --> Result["ready는 조회 완전성 / 법률 근거·의미 정확성 승인 아님"]
+    Fact --> Result
+    Page --> Close["DB 트랜잭션·engine 종료 / 대기·모델 호출 없음"]
+    Result --> Close
+    Limit --> Close
+```
+
+근거: [current_memory.py](apps/api/src/law_rag_api/current_memory.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [정정·철회·충돌·상한·페이지 검사](apps/api/tests/test_current_memory.py). 현재 질문의 관련성·주제 변경·문맥 예산은 RAG-121·122에서 추가로 제한한다. 확인된 기억도 현재 법률 근거로 사용하지 않는다.

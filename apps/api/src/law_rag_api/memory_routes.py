@@ -15,6 +15,7 @@ from .anonymous_ownership import (
     require_owner,
 )
 from .contracts import Contract
+from .current_memory import ActiveMemoryPage, active_memory_page
 from .errors import PublicHTTPError
 from .memory_contracts import MemoryVersion
 from .memory_records import (
@@ -45,6 +46,30 @@ def public_memory_error(error: MemoryRecordError) -> PublicHTTPError:
 
 def memory_router(settings: Settings) -> APIRouter:
     router = APIRouter(max_body_size=16 * 1024)
+
+    @router.get("/conversations/{conversation_id}/memories", response_model=ActiveMemoryPage)
+    async def active(
+        request: Request,
+        conversation_id: UUID,
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        after_memory_id: UUID | None = None,
+    ) -> ActiveMemoryPage:
+        authorization = request.headers.get("authorization")
+        bearer_digest(authorization)
+        async with ownership_connection(settings) as connection:
+            owner = await require_owner(connection, authorization)
+            await require_owned_conversation(connection, owner, conversation_id)
+            if after_memory_id:
+                exists = await connection.scalar(
+                    text("""SELECT memory_id FROM chat.memory_versions
+                    WHERE conversation_id=:conversation AND memory_id=:memory LIMIT 1"""),
+                    {"conversation": conversation_id, "memory": after_memory_id},
+                )
+                if exists is None:
+                    raise PublicHTTPError(422, "invalid_request")
+            return await active_memory_page(
+                connection, conversation_id, limit=limit, after=after_memory_id
+            )
 
     @router.post(
         "/conversations/{conversation_id}/memories", response_model=MemoryVersion, status_code=201
