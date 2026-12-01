@@ -17,7 +17,6 @@ from .contracts import QuestionRequest
 from .evidence_pack import EvidencePack
 from .http_retry import retry_after_time
 from .nvidia_embeddings import BASE_URL, Admission
-from .nvidia_stream import NVIDIAStreamError, collect_completion
 from .provider_budget import ProviderBudgetError
 from .request_limits import EXECUTION_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS
 from .settings import Settings
@@ -151,6 +150,7 @@ class BoundedNVIDIAGeneration:
             )
             self._sdk._client.timeout = self._limits.request_seconds
             self._sdk._async_client.timeout = self._limits.request_seconds
+            self._sdk._async_client.interval = EXECUTION_TIMEOUT_SECONDS + 60
         except Exception:
             raise GenerationError("generation_not_configured") from None
 
@@ -183,11 +183,11 @@ class BoundedNVIDIAGeneration:
                         # SDK 1.5.0 with_structured_output silently falls back across
                         # three request formats. Use one explicit JSON schema request.
                         # The low-level async entry also avoids global trace callbacks
-                        # recording legal questions/quotes. Provider deltas remain internal.
+                        # recording legal questions/quotes. No streaming or tool calls.
                         _, payload, extra_headers = self._sdk._prepare_inputs_and_payload(
                             messages,
                             None,
-                            stream=True,
+                            stream=False,
                             response_format={
                                 "type": "json_schema",
                                 "json_schema": {
@@ -202,21 +202,25 @@ class BoundedNVIDIAGeneration:
                                 "medium_effort": self._limits.reasoning_effort == "medium",
                             },
                         )
+                        raw = await self._sdk._async_client.aget_req(
+                            payload=payload, extra_headers=extra_headers
+                        )
+                        # The SDK keeps only the first choice and drops model ID.
+                        # Check both before that information is discarded.
                         try:
-                            raw = await collect_completion(
-                                self._sdk._async_client, payload, extra_headers, GENERATION_MODEL
-                            )
+                            data = json.loads(raw)
+                            choices = data["choices"]
+                            if (
+                                data.get("model") != GENERATION_MODEL
+                                or not isinstance(choices, list)
+                                or len(choices) != 1
+                                or choices[0].get("index") != 0
+                                or choices[0]["message"].get("role") != "assistant"
+                            ):
+                                raise ValueError
                             response = self._sdk._process_generate_response(
                                 raw, structured_output=True
                             )
-                        except NVIDIAStreamError as error:
-                            raise GenerationError(
-                                "generation_pending"
-                                if error.status == 202
-                                else "invalid_generation_output",
-                                attempts=attempts,
-                                output_failure=None if error.status == 202 else error.reason,
-                            ) from None
                         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
                             raise GenerationError(
                                 "invalid_generation_output",

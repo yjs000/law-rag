@@ -83,27 +83,8 @@ def draft(**overrides):
     }
 
 
-class GenerationResponse(Response):
-    @property
-    def content(self):
-        async def lines():
-            if self.status == 202:
-                await asyncio.Event().wait()
-            value = dict(self.data)
-            if isinstance(value.get("choices"), list):
-                value["choices"] = [
-                    dict(choice, delta=choice.get("message", {})) for choice in value["choices"]
-                ]
-            yield ("data: " + json.dumps(value) + "\n").encode()
-            yield b"\n"
-            yield b"data: [DONE]\n"
-            yield b"\n"
-
-        return lines()
-
-
 def response(content=None, *, finish="stop"):
-    return GenerationResponse(
+    return Response(
         {
             "model": GENERATION_MODEL,
             "choices": [
@@ -155,7 +136,7 @@ def test_sdk_uses_one_schema_request_fixed_model_limits_and_no_trace_or_reasonin
     assert "reasoning_content" not in result.draft.model_dump_json()
     assert len(calls) == gate.calls == 1 and sessions[0].closed
     payload = calls[0]
-    assert payload["model"] == GENERATION_MODEL and payload["stream"] is True
+    assert payload["model"] == GENERATION_MODEL and payload["stream"] is False
     assert payload["max_tokens"] == 2048 and payload["temperature"] == 0.1
     assert payload["reasoning_effort"] == "none"
     assert payload["chat_template_kwargs"]["enable_thinking"] is False
@@ -238,10 +219,7 @@ def test_provider_failures_sanitized_with_shared_429_cooldown(context, status, c
 @pytest.mark.parametrize("action", ["hang", Response({}, 202, {"NVCF-REQID": "test"})])
 def test_timeout_and_202_close_sessions_without_hidden_polling(context, action):
     model, gate, calls, sessions = client([action], request_seconds=0.01, total_seconds=0.02)
-    with pytest.raises(
-        GenerationError,
-        match="generation_pending" if isinstance(action, Response) else "generation_timeout",
-    ):
+    with pytest.raises(GenerationError, match="generation_timeout"):
         asyncio.run(model.generate(*context))
     assert len(calls) == gate.calls == 1 and sessions[0].closed
 

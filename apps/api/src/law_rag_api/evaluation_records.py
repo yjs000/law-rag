@@ -144,7 +144,7 @@ def code_identity(
             "model": GENERATION_MODEL,
             **asdict(GenerationLimits()),
             "temperature": 0.1,
-            "transport": "collected_provider_sse",
+            "transport": "nonstream_sdk",
         },
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "search_k": inputs.policy["k"],
