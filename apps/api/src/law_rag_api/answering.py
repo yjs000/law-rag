@@ -63,6 +63,20 @@ class GenerationResult:
     output_tokens: int | None
 
 
+type GenerationOutputFailure = Literal[
+    "envelope",
+    "truncated",
+    "finish_rejected",
+    "tool_call",
+    "non_text",
+    "empty",
+    "oversized",
+    "invalid_json",
+    "invalid_schema",
+    "unknown_evidence",
+]
+
+
 type ValidationCode = Literal[
     "accepted",
     "invalid_citation",

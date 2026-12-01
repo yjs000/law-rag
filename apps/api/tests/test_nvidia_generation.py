@@ -151,21 +151,29 @@ def test_sdk_uses_one_schema_request_fixed_model_limits_and_no_trace_or_reasonin
 
 
 @pytest.mark.parametrize(
-    "content,finish",
+    "content,finish,expected",
     [
-        ("not JSON", "stop"),
-        ('{"status":', "length"),
-        (json.dumps(draft(claims=[{"text": "결론", "evidence_ids": ["invented"]}])), "stop"),
-        (json.dumps(draft(extra="forbidden")), "stop"),
-        (json.dumps(draft(questions=["추가 질문"])), "stop"),
-        ("x" * 16001, "stop"),
+        ("not JSON", "stop", "invalid_json"),
+        ('{"status":', "length", "truncated"),
+        (
+            json.dumps(draft(claims=[{"text": "결론", "evidence_ids": ["invented"]}])),
+            "stop",
+            "unknown_evidence",
+        ),
+        (json.dumps(draft(extra="forbidden")), "stop", "invalid_schema"),
+        (json.dumps(draft(questions=["추가 질문"])), "stop", "invalid_schema"),
+        ("x" * 16001, "stop", "oversized"),
+        ("", "stop", "empty"),
+        (json.dumps(draft()), "content_filter", "finish_rejected"),
     ],
 )
-def test_bad_output_is_not_repaired_by_extra_model_calls(context, content, finish):
+def test_bad_output_is_not_repaired_by_extra_model_calls(context, content, finish, expected):
     model, gate, calls, sessions = client([response(content, finish=finish)])
     with pytest.raises(GenerationError, match="^invalid_generation_output$") as error:
         asyncio.run(model.generate(*context))
     assert error.value.attempts == 1 and error.value.__cause__ is None
+    assert error.value.output_failure == expected
+    assert "비공개" not in str(error.value) and (not content or content not in str(error.value))
     assert len(calls) == gate.calls == 1 and sessions[0].closed
 
 
@@ -179,8 +187,9 @@ def test_sdk_cannot_discard_wrong_model_or_extra_choices(context, change):
     else:
         answer.data["choices"][0]["message"]["role"] = "user"
     model, _, calls, sessions = client([answer])
-    with pytest.raises(GenerationError, match="^invalid_generation_output$"):
+    with pytest.raises(GenerationError, match="^invalid_generation_output$") as error:
         asyncio.run(model.generate(*context))
+    assert error.value.output_failure == "envelope"
     assert len(calls) == 1 and sessions[0].closed
 
 
@@ -338,3 +347,38 @@ def test_reasoning_modes_use_the_official_nemotron_chat_template_switches(contex
     }
     assert calls[0]["reasoning_effort"] == effort
     assert sessions[0].closed
+
+
+@pytest.mark.parametrize("kind", ["non_text", "tool_call"])
+def test_non_text_and_tool_outputs_are_rejected_without_retaining_payload(
+    context, monkeypatch, kind
+):
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    message = AIMessage(
+        content=["private output"] if kind == "non_text" else "{}",
+        additional_kwargs={
+            "tool_calls": [
+                {
+                    "id": "private-tool",
+                    "type": "function",
+                    "function": {"name": "forbidden", "arguments": "{}"},
+                }
+            ]
+        }
+        if kind == "tool_call"
+        else {},
+        response_metadata={"finish_reason": "stop"},
+    )
+    model, gate, calls, sessions = client([response()])
+    monkeypatch.setattr(
+        type(model._sdk),
+        "_process_generate_response",
+        lambda *args, **kwargs: ChatResult(generations=[ChatGeneration(message=message)]),
+    )
+    with pytest.raises(GenerationError) as error:
+        asyncio.run(model.generate(*context))
+    assert error.value.code == "invalid_generation_output" and error.value.output_failure == kind
+    assert "private" not in str(error.value)
+    assert len(calls) == gate.calls == 1 and sessions[0].closed
