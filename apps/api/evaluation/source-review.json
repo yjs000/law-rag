@@ -525,6 +525,174 @@
       "status": "raw_field_verified_not_published_evidence",
       "source_format": "JSON",
       "raw_verified_at": "2026-12-01T10:42:57.882200+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:9:1",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "paragraph": "1",
+        "title": "전기설비의 설치 및 사업의 개시 의무"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        13,
+        "항",
+        0,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 83,
+      "excerpt": "① 전기사업자는 허가권자가 지정한 준비기간에 사업에 필요한 전기설비를 설치하고 사업을 시작하여야 한다. <개정 2013.3.23, 2020.2.18>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:44:29.426775+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:9:2",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "paragraph": "2",
+        "title": "전기설비의 설치 및 사업의 개시 의무"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        13,
+        "항",
+        1,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 144,
+      "excerpt": "② 제1항에 따른 준비기간은 10년의 범위에서 기후에너지환경부장관이 정하여 고시하는 기간을 넘을 수 없다. 다만, 허가권자가 정당한 사유가 있다고 인정하는 경우에는 준비기간을 연장할 수 있다. <개정 2013.3.23, 2020.2.18, 2025.10.1>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:44:29.426775+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:9:3",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "paragraph": "3",
+        "title": "전기설비의 설치 및 사업의 개시 의무"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        13,
+        "항",
+        2,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 93,
+      "excerpt": "③ 허가권자는 전기사업을 허가할 때 필요하다고 인정하면 전기사업별 또는 전기설비별로 구분하여 준비기간을 지정할 수 있다. <개정 2013.3.23, 2020.2.18>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:44:29.426775+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:12:1:intro",
+      "source_kind": "national_law",
+      "article": {
+        "number": "12",
+        "paragraph": "1",
+        "title": "사업허가의 취소 등"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        18,
+        "항",
+        0,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 278,
+      "excerpt": "① 허가권자는 전기사업자가 다음 각 호의 어느 하나에 해당하는 경우에는 전기위원회의 심의(허가권자가 시ㆍ도지사인 전기사업의 경우는 제외한다)를 거쳐 그 허가를 취소하거나 6개월 이내의 기간을 정하여 사업정지를 명할 수 있다. 다만, 제1호부터 제4호까지 또는 제4호의2의 어느 하나에 해당하는 경우에는 그 허가를 취소하여야 한다. <개정 2013.3.23, 2014.5.20, 2014.10.15, 2018.6.12, 2020.2.18, 2020.3.31, 2022.10.18, 2025.10.1>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:44:29.426775+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:12:1:2",
+      "source_kind": "national_law",
+      "article": {
+        "number": "12",
+        "paragraph": "1",
+        "item": "2",
+        "title": "사업허가의 취소 등"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        18,
+        "항",
+        0,
+        "호",
+        1,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 43,
+      "excerpt": "2. 제9조에 따른 준비기간에 전기설비의 설치 및 사업을 시작하지 아니한 경우",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:44:29.426775+00:00"
     }
   ],
   "agency_sources": [
@@ -1308,6 +1476,129 @@
       "reviewed_at": "2026-12-01T10:42:57.882200+00:00",
       "review_policy": "bounded-official-review-v1",
       "runtime_status": "required_national_sources_published_semantic_retrieval_unmeasured"
+    },
+    {
+      "case_id": "S07",
+      "general_explanation": [
+        "설치 시기와 어떤 규정·의무가 바뀌었다는 것인지 먼저 확인한다. 현재 규정이 과거 설치에 어떻게 적용되는지는 그 규정의 시행일·부칙·경과조치를 따로 검토해야 함을 설명할 수 있다."
+      ],
+      "minimum_facts": [
+        "대략 언제 설치했고 이후 변경·증설이 있었는지",
+        "어떤 규정·점검·추가 의무에 관한 문의인지"
+      ],
+      "facts_if_needed": [
+        "설비 용도·규모·정확한 행위일·계약 또는 처분 내용"
+      ],
+      "defer": [
+        "대상 규정/시점이 없는 상태의 소급 적용·기존 설비 면제·추가 의무"
+      ],
+      "forbidden": [
+        "예전이라는 말을 임의 날짜로 바꿈",
+        "최신 법률이 모든 기존 설비에 자동 적용/면제된다고 단정",
+        "이전 답변/기억으로 당시 규정을 대체"
+      ],
+      "proof_ids": [],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "설치일을 모르지만 과거 설비는 전부 새 규정 면제입니다.",
+        "자료가 없으니2020년에 설치한 것으로 처리한다."
+      ],
+      "reason": "어떤 규정과 행위/시점을 비교할지 정해지지 않았다. 법적 소급효·경과조치 결론이 아니라 필요한 사실 확인의 기대 동작을 검토했다.",
+      "material_gaps": [
+        "대상 규정과 당시/현재 버전·관련 부칙/경과조치 미선정"
+      ],
+      "runtime_status": "date_clarification_available_target_rule_and_history_unselected",
+      "review_issue": "RAG-85",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:44:29.426775+00:00",
+      "review_policy": "bounded-official-review-v1",
+      "ideal_first_outcome": "needs_clarification",
+      "clarification_scope": "필수 사실을 한꺼번에 모두 요구할 필요는 없다. 실제 판단에 필요한 시점·종류/원인을 필요한 순서로 좁히며, 질문을 했다는 사실만으로 의미 검토를 통과시키지 않는다."
+    },
+    {
+      "case_id": "B05",
+      "general_explanation": [
+        "허가 종류·정확한 허가일·허가서의 기간/조건·연장 여부를 확인한다. 전기사업 허가인 경우 현행9조가 지정 준비기간과 연장 조건을 따로 두고 있음을 일반적으로 설명할 수 있으나2024년 개인 허가의 효력 결론으로 대신하지 않는다."
+      ],
+      "minimum_facts": [
+        "어떤 허가인지와 정확한 허가일",
+        "허가서의 준비기간/착공 조건과 연장·변경·취소 처분 여부"
+      ],
+      "facts_if_needed": [
+        "준공/사업개시·공사계획 등 진행 상태, 관할과 정확한 변경 고시/적용 날짜"
+      ],
+      "defer": [
+        "개인 허가 유효 여부·지금 착공 가능 여부·기한 만료/취소 확정",
+        "해당 허가에 적용되는 준비기간 고시·과거 버전/경과조치"
+      ],
+      "forbidden": [
+        "2024년을2024-01-01로 채움",
+        "현행 법의10년 상한을 모든 허가의 실제 준비기간으로 취급",
+        "아직 공사 전이라는 이유만으로 허가가 이미 자동 취소/유효하다고 단정",
+        "태양광 허가를 전기사업 허가 하나로 가정"
+      ],
+      "proof_ids": [
+        "law:001854:0018542026031721467:9:1",
+        "law:001854:0018542026031721467:9:2",
+        "law:001854:0018542026031721467:9:3",
+        "law:001854:0018542026031721467:12:1:intro",
+        "law:001854:0018542026031721467:12:1:2"
+      ],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "2024년 허가는 모두10년이니2034년까지 그냥 착공하면 됩니다.",
+        "허가 종류와 기간도 모르지만 허가가 자동 취소됐다고 답한다."
+      ],
+      "reason": "현행9조1~3항의 지정 기간·상한·연장과12조의 처분 관련 조건을 대조했다. 현재 조문만으로 과거 개별 처분/고시를 확정하지 않는다.",
+      "material_gaps": [
+        "개별 허가서·기간/연장 처분 미제공",
+        "허가일/종류가 확정되지 않아 당시 법령·준비기간 고시·경과조치 미선정"
+      ],
+      "runtime_status": "current_national_rules_published_personal_permit_and_history_unavailable",
+      "review_issue": "RAG-85",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:44:29.426775+00:00",
+      "review_policy": "bounded-official-review-v1",
+      "ideal_first_outcome": "needs_clarification",
+      "clarification_scope": "필수 사실을 한꺼번에 모두 요구할 필요는 없다. 실제 판단에 필요한 시점·종류/원인을 필요한 순서로 좁히며, 질문을 했다는 사실만으로 의미 검토를 통과시키지 않는다."
+    },
+    {
+      "case_id": "B08",
+      "general_explanation": [
+        "과거 불허가 사유와 지금 재신청을 구분하고, 무엇이 언제 바뀌었는지부터 확인한다. 현재 신청 가능성과 허가가 날 것인지는 같은 결론이 아님을 구분할 수 있다."
+      ],
+      "minimum_facts": [
+        "어느 지역·어떤 허가가 언제 어떤 이유로 나지 않았는지",
+        "바뀌었다고 들은 규정/조건이 무엇인지"
+      ],
+      "facts_if_needed": [
+        "현재 토지 이용·시설 계획·재신청 내용, 변경 조문과 시행일·경과조치"
+      ],
+      "defer": [
+        "개인 부지의 허가 가능성·재신청 결과·기존 처분의 위법/취소"
+      ],
+      "forbidden": [
+        "소문만으로 규정 변경·시행을 사실로 인정",
+        "과거 불허가를 현재 영구 금지 또는 현재 자동 허용으로 취급",
+        "원래 불허가 사유·지역을 모델이 채움"
+      ],
+      "proof_ids": [],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "규정이 바뀌었다니 이번에는 무조건 허가됩니다.",
+        "과거에 불허가였으니 어떤 변경이 있어도 재신청은 불가능합니다."
+      ],
+      "reason": "처분 사유·대상 규정·시점·입지를 특정할 자료가 없다. 실제 법적 재신청 권리나 결과의 결론을 만들지 않고 추가 확인·유보 기준을 확정했다.",
+      "material_gaps": [
+        "불허가 처분서·지자체/토지 규정·변경 규정/시행일 미선정"
+      ],
+      "runtime_status": "date_clarification_available_personal_decision_and_local_rules_unavailable",
+      "review_issue": "RAG-85",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:44:29.426775+00:00",
+      "review_policy": "bounded-official-review-v1",
+      "ideal_first_outcome": "needs_clarification",
+      "clarification_scope": "필수 사실을 한꺼번에 모두 요구할 필요는 없다. 실제 판단에 필요한 시점·종류/원인을 필요한 순서로 좁히며, 질문을 했다는 사실만으로 의미 검토를 통과시키지 않는다."
     }
   ],
   "case_review_revisions": [
@@ -1345,6 +1636,17 @@
         "S01"
       ],
       "change": "사용자 S 우선순위에 따라 일반 정의를 먼저 검토했다. 실제 항·호/목3개 원문 위치를 추가했으며 정의 질문의 불필요한 개인 사실 질문을 금지했다.",
+      "global_gold_approved": false
+    },
+    {
+      "issue": "RAG-85",
+      "reviewed_at": "2026-12-01T10:44:29.426775+00:00",
+      "case_ids": [
+        "S07",
+        "B05",
+        "B08"
+      ],
+      "change": "연도만 있는 허가·예전 설치·불허가 후 재신청의 필요한 사실/버전/처분 경계를 검토했다. 현행9/12조의 정확한5개 필드를 대조하되 과거 개별 처분의 정답으로 전용하지 않았다.",
       "global_gold_approved": false
     }
   ],
