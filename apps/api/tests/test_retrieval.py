@@ -354,10 +354,19 @@ def prepare_references(engine, now):
         publish_reference_snapshot(engine, stored.snapshot_id)
 
 
-def test_default_six_source_search_rejects_partial_corpus_before_model_call(corpus, collect):
+def test_default_eight_source_search_rejects_partial_corpus_before_model_call(corpus, collect):
     from law_rag_api.search_policy import SOLAR_SOURCE_IDS
 
-    assert set(SOLAR_SOURCE_IDS) == {"000299", "003325", "009474", "001854", "004692", "008038"}
+    assert set(SOLAR_SOURCE_IDS) == {
+        "000299",
+        "003325",
+        "009474",
+        "001854",
+        "004692",
+        "008038",
+        "002118",
+        "013718",
+    }
     prepare(corpus, collect())
     conditions = plan_search(QuestionRequest(question="태양광 발전사업 허가"), now=NOW)
     model = Model()
@@ -366,7 +375,7 @@ def test_default_six_source_search_rejects_partial_corpus_before_model_call(corp
     assert result.model_calls == 0 and not model.calls
 
 
-def test_all_six_published_sources_are_searchable_with_exact_source_identity(corpus, collect):
+def test_all_eight_published_sources_are_searchable_with_exact_source_identity(corpus, collect):
     from law_rag_api.search_policy import SOLAR_SOURCE_IDS
 
     prepare_scope(corpus, collect)
@@ -379,3 +388,23 @@ def test_all_six_published_sources_are_searchable_with_exact_source_identity(cor
     model = Model()
     old = asyncio.run(query(past, model))
     assert old.status == "empty" and old.reason == "unsupported_date" and not model.calls
+
+
+@pytest.mark.parametrize("missing", ["002118", "013718"])
+def test_missing_installation_or_safety_law_blocks_search_before_model(corpus, collect, missing):
+    from law_rag_api.search_policy import SOLAR_SOURCE_IDS
+
+    for identifier in SOLAR_SOURCE_IDS:
+        if identifier == missing:
+            continue
+
+        def identity(payload, identifier=identifier):
+            payload["법령"]["기본정보"]["법령ID"] = identifier
+            payload["법령"]["법령키"] = identifier + "-structural-fixture"
+
+        prepare(corpus, collect(transform=identity))
+    conditions = plan_search(QuestionRequest(question="집에 태양광을 설치해도 되나요?"), now=NOW)
+    model = Model()
+    result = asyncio.run(query(conditions, model))
+    assert result.status == "not_ready" and result.reason == "source_scope_incomplete"
+    assert result.model_calls == 0 and not model.calls

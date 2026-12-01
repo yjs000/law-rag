@@ -1536,7 +1536,7 @@ flowchart TD
     Today --> Future
     Future -->|예| Unsupported["UnsupportedDatePlan / 현재 자료로 대체 없음"]
     Future -->|아니요| Conditions["SearchConditions / as_of·current/historical·날짜 선택 이유 / 원래 query·purpose·region"]
-    Conditions --> Scope["검증된 태양광·전기사업 관련 법령 6종 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
+    Conditions --> Scope["검증된 태양광·전기사업·건축·전기안전 법령 8종 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
     Scope --> Version["version_covers_date / 실제 검증한 날짜 정보를 호출자가 전달"]
     Version --> Bounds{"범위 내 source / effective_from이 기준일 이하"}
     Bounds -->|아니요| Deny["False / 자료를 근거로 선택하지 않음"]
@@ -1601,17 +1601,18 @@ flowchart TD
 - 현행 확인은 요청 날짜의 한국 달력 날짜와 일치하는 성공 수집 이력으로 증명한다. 최신 확인 snapshot이 아직 적재되지 않았거나 동률이면 이전 자료로 대체하지 않는다. 종료일을 모르는 과거 버전은 그 날짜의 공식 현행 확인 없이 허용하지 않는다. 동일 원문 재확인은 snapshot 재사용 상태에서도 새 수집 확인 시각을 반영하므로 재임베딩·재공개가 필요 없다.
 - 본문 조문만 검색한다. 조문 시행일 미확인·미래 조문·부칙·이미지 제외 단위는 검색 전에 제외하며 지역 조례를 추정하지 않는다. `purpose/region`은 사용자 확인 사실로 보존하고, 아직 이를 해석한 지역·용도별 필터를 만들어 넣지 않는다.
 - 결과 출처 URL은 청크의 생성 URL 대신 `LawVersion`의 검증된 canonical URL을 사용한다. 원문 hash·snapshot·manifest·날짜 검증 근거를 보존한다. cosine distance는 낮을수록 가까운 원시 거리이며 정확도·확률로 표시하지 않는다. 의미적 관련성의 승인이나 검색 기준선 평가를 대신하지 않는다.
-- 기본 검색 범위는 신재생에너지 관련3종(`000299`, `003325`, `009474`)과 전기사업법·시행령·시행규칙(`001854`, `004692`, `008038`) 총6종이다. 검색은 요청한 집합 전체가 날짜·발행 조건을 충족해야 임베딩을 호출한다. 개별 출처 조회·인용 재검증의 `resolve_published_sources`는 이미 발행된 해당 인용을 읽는 경계이며 전체 질의의 준비 판정과 구분한다.
+- 기본 검색 범위는 신재생에너지 관련3종(`000299`, `003325`, `009474`)과 전기사업법·시행령·시행규칙(`001854`, `004692`, `008038`), 건축법 시행령(`002118`)·전기안전관리법(`013718`) 총8종이다. 검색은 요청한 집합 전체가 날짜·발행 조건을 충족해야 임베딩을 호출한다. 개별 출처 조회·인용 재검증의 `resolve_published_sources`는 이미 발행된 해당 인용을 읽는 경계이며 전체 질의의 준비 판정과 구분한다.
+- RAG-154는 실제 고정 질문의 설치·검사 후보가 미색인인 실패를 근거로 건축법 시행령·전기안전관리법을 같은 허용 목록에 추가한다. 두 자료를 포함한 요청 전체가 미준비이면 임베딩 전에 종료한다. 법령 허용 목록은 검색·인용 게이트·출처 조회·평가 corpus 기록이 함께 재사용하며 새로운 수집기·검색 알고리즘은 추가하지 않는다. 법령을 확보해도 건물별 적용·개별 안전 판정이 확정되지는 않는다.
 - RAG-77은 로컬 개발 DB에서 추가3종의 공식 버전·원문을 수집하고 v3 청크530개를 발행했다(JSON2종·시행령 XML1종, 표제 등 미처리35구간 보존). 임베딩68회·검색 검증2회이며 새 프로세스 인덱싱 재실행은0회였다. 현재6종·781개 v3 청크가 준비됐고 v1 244행·v2 251행을 보존했다. 실제 검색의 출처 ID와 기준일 선택을 확인했으며 법률 의미 정확도를 평가한 결과는 아니다.
 - [test_retrieval.py](apps/api/tests/test_retrieval.py)는 실제 TLS PostgreSQL·pgvector에서 미준비·미공개·다른 source 제외·필터 후 top-k·날짜 경계·빈 결과·429·시간 초과·취소·모델 중 DB 비점유·검색 도중 snapshot 교체·동일 원문 날짜 재확인을 검사한다. 로컬 공식 자료 3개 snapshot의 실제 NVIDIA query 임베딩 검색도 별도 확인했다. 운영 DB 마이그레이션·AI 호출 활성화는 하지 않았다.
 
 ### 규범·기관 안내의 통합 질의 경계
 
-[reference_retrieval.py](apps/api/src/law_rag_api/reference_retrieval.py)는 행정규칙33702·KNREC 주택지원 FAQ1쪽·공고6323의 완성된 publication을 선택한다. [question_service.py](apps/api/src/law_rag_api/question_service.py)는 검색·인용 검증에 같은 고정 참조 목록을 추가한다. `plan_search`는 사용자 날짜·사실을 그대로 보존하며 참조 목록의 자유 입력은 받지 않는다. 기존 국가 법령6종의 단독 검색/평가 조건도 명시적으로 유지할 수 있다.
+[reference_retrieval.py](apps/api/src/law_rag_api/reference_retrieval.py)는 행정규칙33702·KNREC 주택지원 FAQ1쪽·공고6323의 완성된 publication을 선택한다. [question_service.py](apps/api/src/law_rag_api/question_service.py)는 검색·인용 검증에 같은 고정 참조 목록을 추가한다. `plan_search`는 사용자 날짜·사실을 그대로 보존하며 참조 목록의 자유 입력은 받지 않는다. 기존 국가 법령8종의 단독 검색/평가 조건도 명시적으로 유지할 수 있다.
 
 ```mermaid
 flowchart TD
-    Service["run_question / 기존 날짜 정책·실행 그래프"] --> Scope["검색과 검증에 같은 고정 참조3종 추가 / 국가 법령6종 유지"]
+    Service["run_question / 기존 날짜 정책·실행 그래프"] --> Scope["검색과 검증에 같은 고정 참조3종 추가 / 국가 법령8종 유지"]
     Scope --> Select["resolve_published_sources / 국가 법령·참조 선택 결과 합치기"]
     Select --> Reference["참조 manifest 규격·실제 공개 행 수 / 보관 raw 메타데이터 / 최신 observation"]
     Reference --> Ambiguous{"최신 관측 동률·미공개 snapshot·일부 미준비인가"}
