@@ -2790,3 +2790,31 @@ flowchart TD
 저장 facade는 매 `aget_tuple`/`aput`/`aput_writes`/bounded `alist`마다 connection을 열고 닫는다. 소유권 조회와 해당 saver I/O는 같은 transaction에서 실행해 폐기와의 경합을 제한한다. DB URL은 기존 TLS 강제 정규화를 재사용하고 비밀값을 config·checkpoint·로그에 넣지 않는다. 역사 조회 소비자나 모델을 기다리며 DB cursor를 yield하지 않는다. 실제 그래프 통합은 `durability="sync"`로 앞선 저장이 끝난 뒤 노드에 진입하도록 한다. 검사에서 노드 진입·interrupt 반환 때 열린 owned connection 0개, 이미 사용한 connection 모두 closed임을 대조한다.
 
 근거: [명시적 migration](apps/api/migrations/versions/0014_agent_checkpoints.py), [소유권 저장 경계](apps/api/src/law_rag_api/owned_checkpoints.py), [단기 connection](apps/api/src/law_rag_api/checkpoint_storage.py), [새 프로세스·변조·격리·폐기 검사](apps/api/tests/test_owned_checkpoints.py), [migration 왕복·최소 권한 검사](apps/api/tests/test_agent_checkpoint_schema.py). 직접 전용DB 관련35건과 실제 TLS transaction pool 경유6건을 구분해 확인한다. 실제 별도 Python 프로세스가 DB의 interrupt를 읽어 새 그래프로 재개한다. 격리 DB에서만 migration을 적용했고 공유/원격DB에는 적용하지 않았다. DB 상태의 구조·복원 검증이며 실제 법률 의미나 모델 품질 수용을 대신하지 않는다.
+
+## Project 2 — 재개 후보의 소유권·버전·내용 검증 (RAG-146)
+
+`prepare_resume`는 읽기 전용의 내부 검증 경계다. 실행권 획득·그래프 재개·기억 변경·모델 호출을 수행하지 않으며 클라이언트에 전달할 권한 토큰도 아니다. 실제147/148은 실행권을 얻을 때 다시 검증해야 한다. 공개 입력에 임의 thread/namespace를 받지 않고 서버가 execution UUID로 계산한 소유권 saver만 사용한다.
+
+```mermaid
+flowchart TD
+    Response["새 요청의 bearer·대화/실행 UUID·ConfirmationResponse"] --> Latest["OwnedCheckpointSaver 최신 checkpoint 조회 / 각 I/O 뒤 connection close"]
+    Latest --> State["waiting / AgentCheckpointState 실행·대화·상태 버전 / ConfirmationRequest 계약 대조"]
+    State --> Display["저장된 pending interrupt 1개 / confirmation_view 전체 내용과 일치"]
+    Display --> Owner["현재 owner/대화 및 chat.run running 재검사"]
+    Owner --> Facts["동일 대화 memory ID별 최신 버전 / 철회·정정·누락·타대화 감지"]
+    Facts --> Sources["기존 resolve_published_sources 재사용 / manifest·원문 hash·기준일·관측 경계 / 모델 호출 없음"]
+    Sources --> Resolve["resolve_confirmation / owner·확인 UUID·expected version·binding hash·명시 만료·허용결정 검증"]
+    Resolve --> Last["최신 checkpoint ID 다시 대조 / 검증 도중 교체 시 충돌"]
+    Last -->|확인| Candidate["조사 계속 후보 / 아직 실행권·외부 변경 권한 없음"]
+    Last -->|수정| Edit["재검증 필요 / next_action 없음"]
+    Last -->|거절| Reject["next_action 없음 / 모델·조사 실행 없음"]
+    State -->|잘못된 상태| Conflict["409 / 기존 기록 보존"]
+    Display -->|불일치| Conflict
+    Facts -->|바뀜| Conflict
+    Sources -->|바뀜·확인 불가| Conflict
+    Latest -->|소유권 없음| Deny["404 / 다른 실행 정보 노출 안 함"]
+```
+
+최신 사실/출처를 기다리던 snapshot 자체와 자기 비교해 승인하지 않는다. 기억은 실제 최신 버전을 읽고, 출처는 기존 검색·인용과 같은 manifest/date 선택 경계를 재사용하여 version/snapshot/raw hash가 유지되는지 확인한다. 요청 기준일은 명시된 snapshot 기준일을 보존한다. 자동 TTL은 없으며 명시된 `expires_at`만 검사한다. 과거 확인 내용이 바뀌면 새 확인이 필요하고 이전 hash로 우회하지 못한다. 수정·거절을 조사 재개 승인으로 바꾸지 않는다. 이 조회 검증과 실제 실행권 사이의 원자성·동시 재개·최종 결과 재사용은 RAG-148의 별도 책임이다.
+
+근거: [재개 검증](apps/api/src/law_rag_api/resume_validation.py), [기존 확인 계약](apps/api/src/law_rag_api/confirmation_contracts.py), [실제 DB·Pooler 검사](apps/api/tests/test_resume_validation.py). 확인/거절/수정 반복 조회가 checkpoint를 쓰거나 모델을 재호출하지 않는지, 다른 사용자·잘못된 실행/확인 ID·오래된 버전·내용 hash·표시 내용 변조·종료 상태·명시 만료·실제 사실 정정/철회·타대화 사실·공식 출처 manifest 제거를 검사한다. 구조·권한·버전 검증이며 법률 의미 평가 통과를 주장하지 않는다.
