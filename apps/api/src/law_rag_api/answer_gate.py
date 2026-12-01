@@ -172,7 +172,7 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
             for sentence in re.split(r"[。.!?]", text):
                 difference = re.search(
                     r"(?:발전량|발전전력|사용량|수전전력)[^。.!?]{0,80}?"
-                    r"차액(?:을|은|이)?(?:현금|정산|지급|받)",
+                    r"차액(?:을|은|이|에대해|에대하여)?(?:현금|정산|지급|받|별도(?:의)?전력요금)",
                     sentence,
                 )
                 if difference and not re.search(
