@@ -19,9 +19,10 @@ from .nvidia_generation import GenerationError
 from .provider_budget import ProviderBudgetError
 from .question_admission import QuestionAdmissionError
 from .question_service import QuestionServiceError, run_question
+from .request_limits import TRANSPORT_TIMEOUT_SECONDS
 from .settings import Settings
 
-STREAM_TIMEOUT_SECONDS = 65
+STREAM_TIMEOUT_SECONDS = TRANSPORT_TIMEOUT_SECONDS
 _PHASES = {"accepted": 0, "retrieving": 1, "generating": 2, "validating": 3}
 
 

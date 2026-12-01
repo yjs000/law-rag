@@ -116,7 +116,7 @@ def test_private_budget_table_is_not_readable_by_anonymous(connection):
     connection.execute(text("RESET ROLE"))
 
 
-@pytest.mark.parametrize("seconds", [0, -1, True, float("inf"), float("nan"), 121])
+@pytest.mark.parametrize("seconds", [0, -1, True, float("inf"), float("nan"), 291])
 def test_invalid_wait_does_not_connect(seconds):
     async def scenario():
         database = create_async_database_engine(SecretStr("postgresql://localhost/law_rag_test"))

@@ -298,7 +298,7 @@ def test_unavailable_cleanup_is_bounded_and_retains_expiring_lease(admission_url
                     "FROM retrieval.question_leases"
                 )
             )
-        assert 0 < remaining <= 150
+        assert 0 < remaining <= 330
         await engine.dispose()
 
     asyncio.run(scenario())
