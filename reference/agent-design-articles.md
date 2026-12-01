@@ -97,3 +97,29 @@
 - 프로젝트 적용: 생성 어댑터의 모드 변환을 실제 SDK 요청 payload로 검사한다.
   모드·토큰·시간을 기록하고 법률 주장·예외의 내용 평가를 별도로 수행한 뒤 기본값을 선택한다.
   모델 소개나 벤치마크를 이 프로젝트의 정확성 보장으로 사용하지 않는다.
+
+
+## 10. Vercel — 함수 실행 시간과 스트리밍
+
+- URL: https://vercel.com/docs/functions/configuring-functions/duration
+- URL: https://vercel.com/docs/functions/streaming-functions
+- 확인일: 2026-12-02
+- 핵심 내용: Fluid Compute의 Hobby 함수 기본·최대 실행 시간은300초다. 개별 함수 설정이 실제 한도를 결정하며 스트리밍 자체가 전체 실행 시간 제한을 없애지는 않는다.
+- 프로젝트 적용: 현재 API의 Fluid 활성화와 배포된 Python 함수 timeout300초를 원본 API·CLI로 확인했다. 사용자5분 한도 안에 생성·정본 검증·전송·정리 여유를 배분한다. 공개 SSE는 진행 상태와 검증 완료 결과만 전달하며 모델은 기존 SDK 단일 응답 경로를 재사용한다.
+
+## 11. LangGraph — Persistence·Fault tolerance·Interrupts
+
+- URL: https://docs.langchain.com/oss/python/langgraph/persistence
+- URL: https://docs.langchain.com/oss/python/langgraph/fault-tolerance
+- URL: https://docs.langchain.com/oss/python/langgraph/interrupts
+- 확인일: 2026-12-02
+- 핵심 내용: 체크포인터로 실행 상태를 저장하고 중단·실패 후 재개한다. 재실행될 수 있는 단계에는 멱등성과 이미 완료한 작업의 결과 보존이 필요하다.
+- 프로젝트 적용: 현재 짧은 RAG는 단일 SSE 요청을 유지한다. 사람 확인·재접속 복구·다단계 장기 실행은 기존 프로젝트2의 run/thread 식별자·소유권·상태 버전과 영속 체크포인트에 연결한다. 단계마다 HTTP를 무조건 나누거나 새 워크플로 서비스를 중복 도입하지 않는다. 체크포인트가 이미 실행 중인 단일 외부 모델 호출을 자동으로 이어준다고 가정하지 않는다.
+
+## 12. OpenAI — Background mode / Vercel — Durable Workflows
+
+- URL: https://developers.openai.com/api/docs/guides/background
+- URL: https://vercel.com/docs/workflows
+- 확인일: 2026-12-02
+- 핵심 내용: OpenAI background 요청은 응답 ID로 완료를 조회하는 공급자 관리 비동기 패턴이다. Vercel Workflows는 단계·대기·재개 상태를 관리하며 Python 지원도 제공한다.
+- 프로젝트 적용: 장기 작업의 대안 비교 자료로 사용한다. NVIDIA가 동일한 background 계약을 제공한다고 가정하거나 모델 제공자를 바꾸지 않는다. 현행 LangGraph·PostgreSQL과 중복되는 서비스·저장·과금·로그 범위를 추가할 근거가 없어 지금 도입하지 않는다. 단순 phase 요청 분리는 호출 합계 시간을 나눌 뿐, 한 번의 모델 호출이 함수 제한보다 긴 문제의 해결책으로 보지 않는다.
