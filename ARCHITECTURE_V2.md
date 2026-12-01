@@ -2761,3 +2761,32 @@ DDL/setup은 요청·앱 시작·재개에서 실행하지 않는다. 호환성 
 근거: [adapter](apps/api/src/law_rag_api/checkpoint_storage.py), [실제 Pooler·직렬화·취소·브라우저 권한 검사](apps/api/tests/test_checkpoint_storage.py), [공식 AsyncPostgresSaver](https://reference.langchain.com/python/langgraph.checkpoint.postgres/aio/AsyncPostgresSaver), [Psycopg prepared statements](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html), [PgBouncer transaction pooling 계약](https://www.pgbouncer.org/features.html). 옵트인 통합 검사는 `CHECKPOINT_TEST_DATABASE_URL`과 `CHECKPOINT_TEST_DIRECT_URL` 모두 localhost의 `law_rag_checkpoint_test`인지 확인한다. 기본 테스트가 환경 없이 skip한 것을 실제 Pooler 검증 성공으로 세지 않는다.
 
 후속145의 연결 수명 결정: 위 `open_checkpoint_saver`는 **DB I/O 한 번의 범위에서만** 사용한다. 실제 그래프 전체·모델 호출·도구 실행·사용자 대기를 이 context로 감싸지 않는다. 후속 경계는 saver 객체/검증한 상태 ID만 유지하고 각 저장·조회에 단기 connection을 열어 종료해야 한다. 호환성 graph probe는 외부 모델·도구를 호출하지 않는 독립 검사다.
+
+## Project 2 — 소유권이 있는 체크포인트·단기 연결 (RAG-145)
+
+명시적 migration `0014`는 비공개 `chat_checkpoint`에 threads와 고정 saver 테이블4개를 생성한다. 기존 `chat.runs`의 `(request_id,conversation_id)` unique 제약과 threads의 composite FK로 실행·대화를 결합하고 `thread_id='run:' + execution UUID`를 강제한다. checkpoint/blob/write는 이 threads에 FK로 연결되어 명시적 익명 소유자 폐기 시 원문·실행과 함께 cascade 삭제된다. 다섯 테이블 RLS를 활성화하고 PUBLIC·anon·authenticated의 schema/table 접근을 회수한다. app 시작·request·배포에서 library setup/자동 migration을 호출하지 않는다.
+
+```mermaid
+flowchart TD
+    Run["기존 실제 chat.runs 실행 UUID + conversation UUID + bearer"] --> Bind["bind_checkpoint_run / 기존 소유권 helper / running run 대조 / 서버가 thread_id 계산"]
+    Bind --> Thread["chat_checkpoint.threads / composite FK / client 지정 thread ID 없음"]
+    Graph["후속 그래프 실행 / sync durability / state JSON DTO"] --> Facade["OwnedCheckpointSaver / DB connection 없는 객체 / 실행별 I/O lock"]
+    Facade --> Scope["config thread·namespace 대조 / state contract·실행·대화·버전·상태·32KiB 검증"]
+    Scope --> Open["각 I/O만 단기 TLS connection / connect 5s / 전체 I/O 15s"]
+    Open --> Auth["같은 짧은 transaction / threads→runs→conversation→owner digest / FOR KEY SHARE"]
+    Thread --> Auth
+    Auth -->|없음·타인| Deny["404 / checkpoint 접근·저장 안 함"]
+    Auth --> Store["고정 TransactionCheckpointSaver / 로컬 search_path·시간 제한 / private tables"]
+    Store --> Commit["commit·rollback / 소유 connection shield close ≤5s"]
+    Commit --> Validate["조회한 channels·pending writes JSON/식별자 재검증"]
+    Validate --> Return["DTO·checkpoint 반환 / history ≤50은 connection 닫은 뒤 yield"]
+    Return --> Node["모델·도구·사용자 대기는 DB connection 없이 수행"]
+    Node --> Facade
+    Drop["소유자의 명시적 discard"] --> Cascade["chat 원문·run → thread → checkpoint/blob/write 삭제 / 기존 saver도 다음 접근 404"]
+```
+
+`AgentCheckpointState`는 `agent-checkpoint-v1`, execution/conversation UUID, 양의 strict state version, 제한된 상태 enum과 JSON data만 받는다. SDK/Pydantic 객체·잘못된 상태·다른 대화 식별자·과도한 JSON은 저장/복원 경계에서 거부한다. 새 상태 계약은 수용/확인 내용을 자동 승인하지 않으며, 사용자 결정의 계약·기대 버전·내용 hash 검증과 원자적 실행권은 각각 후속146·148에 남아 있다. 공개 질문 API나 사람 확인 루프는 아직 이 저장 경계에 자동 연결하지 않았으며 후속140/147이 실제 흐름을 연결한다.
+
+저장 facade는 매 `aget_tuple`/`aput`/`aput_writes`/bounded `alist`마다 connection을 열고 닫는다. 소유권 조회와 해당 saver I/O는 같은 transaction에서 실행해 폐기와의 경합을 제한한다. DB URL은 기존 TLS 강제 정규화를 재사용하고 비밀값을 config·checkpoint·로그에 넣지 않는다. 역사 조회 소비자나 모델을 기다리며 DB cursor를 yield하지 않는다. 실제 그래프 통합은 `durability="sync"`로 앞선 저장이 끝난 뒤 노드에 진입하도록 한다. 검사에서 노드 진입·interrupt 반환 때 열린 owned connection 0개, 이미 사용한 connection 모두 closed임을 대조한다.
+
+근거: [명시적 migration](apps/api/migrations/versions/0014_agent_checkpoints.py), [소유권 저장 경계](apps/api/src/law_rag_api/owned_checkpoints.py), [단기 connection](apps/api/src/law_rag_api/checkpoint_storage.py), [새 프로세스·변조·격리·폐기 검사](apps/api/tests/test_owned_checkpoints.py), [migration 왕복·최소 권한 검사](apps/api/tests/test_agent_checkpoint_schema.py). 직접 전용DB 관련35건과 실제 TLS transaction pool 경유6건을 구분해 확인한다. 실제 별도 Python 프로세스가 DB의 interrupt를 읽어 새 그래프로 재개한다. 격리 DB에서만 migration을 적용했고 공유/원격DB에는 적용하지 않았다. DB 상태의 구조·복원 검증이며 실제 법률 의미나 모델 품질 수용을 대신하지 않는다.

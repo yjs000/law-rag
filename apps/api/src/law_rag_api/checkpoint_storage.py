@@ -1,7 +1,7 @@
 """Pinned Postgres saver with transaction-local schema, no runtime DDL or pickle."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from anyio import CancelScope
@@ -12,7 +12,10 @@ from psycopg.pq import TransactionStatus
 from psycopg.rows import DictRow, dict_row
 from pydantic import SecretStr
 
+from .database import postgresql_url
+
 CHECKPOINT_SCHEMA = "chat_checkpoint"
+CheckpointAuthorization = Callable[[AsyncCursor[DictRow]], Awaitable[None]]
 
 
 def checkpoint_serializer() -> JsonPlusSerializer:
@@ -24,7 +27,9 @@ def checkpoint_serializer() -> JsonPlusSerializer:
 
 
 class TransactionCheckpointSaver(AsyncPostgresSaver):
-    def __init__(self, connection: AsyncConnection[DictRow]) -> None:
+    def __init__(
+        self, connection: AsyncConnection[DictRow], authorize: CheckpointAuthorization | None = None
+    ) -> None:
         if (
             connection.closed
             or not connection.autocommit
@@ -33,6 +38,7 @@ class TransactionCheckpointSaver(AsyncPostgresSaver):
         ):
             raise ValueError("invalid_checkpoint_connection")
         super().__init__(connection, serde=checkpoint_serializer())
+        self._authorize = authorize
 
     async def setup(self) -> None:
         raise RuntimeError("checkpoint_schema_requires_migration")
@@ -47,22 +53,26 @@ class TransactionCheckpointSaver(AsyncPostgresSaver):
                 await cursor.execute("SET LOCAL statement_timeout = '5s'")
                 await cursor.execute("SET LOCAL lock_timeout = '2s'")
                 await cursor.execute("SET LOCAL idle_in_transaction_session_timeout = '5s'")
+                if self._authorize is not None:
+                    await self._authorize(cursor)
                 yield cursor
 
 
 @asynccontextmanager
 async def open_checkpoint_saver(
-    database_url: SecretStr,
+    database_url: SecretStr, *, authorize: CheckpointAuthorization | None = None
 ) -> AsyncIterator[TransactionCheckpointSaver]:
     connection = await AsyncConnection.connect(
-        database_url.get_secret_value(),
+        postgresql_url(database_url)
+        .set(drivername="postgresql")
+        .render_as_string(hide_password=False),
         autocommit=True,
         prepare_threshold=None,
         row_factory=dict_row,
         connect_timeout=5,
     )
     try:
-        yield TransactionCheckpointSaver(connection)
+        yield TransactionCheckpointSaver(connection, authorize)
     finally:
         # HTTP cancellation may stay active through cleanup. Closing the owned connection
         # also rolls back an interrupted cursor if cancellation prevented its normal exit.
