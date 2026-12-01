@@ -92,7 +92,7 @@ test('small touch viewport supports long input, answer, URL, source and close', 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true)
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const input = page.getByRole('textbox', { name: '궁금한 점' })
   await input.fill(questionText)
   await noOverflow()

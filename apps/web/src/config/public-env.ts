@@ -1,4 +1,4 @@
-import { parsePublicEnv } from './env'
+import { parsePublicEnv } from './env.ts'
 
 export const publicEnv = parsePublicEnv(
   {

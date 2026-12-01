@@ -1,12 +1,17 @@
 import { defineConfig } from '@playwright/test'
 
+const port = Number(process.env.LAW_RAG_SCREEN_PORT ?? 4173)
+if (!Number.isInteger(port) || port < 1024 || port > 65535)
+  throw new Error('Invalid screen test port')
+const baseURL = `http://127.0.0.1:${port}`
+
 export default defineConfig({
   testDir: './tests/screen',
   timeout: 15_000,
   retries: 0,
   workers: 1,
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL,
     browserName: 'chromium',
     viewport: { width: 375, height: 812 },
     // Questions may contain personal information; do not retain trace/video by default.
@@ -15,8 +20,8 @@ export default defineConfig({
     video: 'off',
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
+    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+    url: baseURL,
     reuseExistingServer: false,
     timeout: 20_000,
     env: {

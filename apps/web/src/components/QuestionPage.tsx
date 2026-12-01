@@ -1,10 +1,14 @@
-import { publicEnv } from '../config/public-env'
-import { useQuestion } from '../hooks/useQuestion'
-import type { RunState } from '../hooks/useQuestion'
-import { useRetryDelay } from '../hooks/useRetryDelay'
-import { FailureNotice } from './FailureNotice'
-import { AnswerView } from './AnswerView'
-import { QuestionForm } from './QuestionForm'
+import { useImperativeHandle } from 'react'
+import type { Ref } from 'react'
+import type { ConversationAccess } from '../api/conversations.ts'
+import type { QuestionFields } from '../api/questions.ts'
+import { publicEnv } from '../config/public-env.ts'
+import { useQuestion } from '../hooks/useQuestion.ts'
+import type { RunState } from '../hooks/useQuestion.ts'
+import { useRetryDelay } from '../hooks/useRetryDelay.ts'
+import { FailureNotice } from './FailureNotice.tsx'
+import { AnswerView } from './AnswerView.tsx'
+import { QuestionForm } from './QuestionForm.tsx'
 
 const progress = {
   connecting: '질문을 보내고 있습니다.',
@@ -50,25 +54,54 @@ function RunStatus({
   )
 }
 
-export function QuestionPage() {
-  const { run, result, submit, cancel } = useQuestion(publicEnv.apiBaseUrl)
+export function QuestionPage({
+  conversation,
+  fields,
+  onChange,
+  onSettled,
+  seenRequestIds = [],
+  onAnswer,
+  disabled = false,
+  ref,
+}: {
+  conversation?: ConversationAccess
+  fields?: QuestionFields
+  onChange?: (fields: QuestionFields) => void
+  onSettled?: () => void
+  onAnswer?: (requestId: string) => void
+  seenRequestIds?: readonly string[]
+  disabled?: boolean
+  ref?: Ref<{ cancel: () => void }>
+} = {}) {
+  const {
+    run,
+    result: latest,
+    submit,
+    cancel,
+  } = useQuestion(publicEnv.apiBaseUrl, conversation, onSettled, onAnswer)
+  useImperativeHandle(ref, () => ({ cancel }))
+  const result = latest
   const waitSeconds = useRetryDelay(run.status === 'failed' ? run.error : null)
   return (
     <>
       <QuestionForm
-        onSubmit={publicEnv.apiBaseUrl ? submit : undefined}
+        onSubmit={publicEnv.apiBaseUrl && !disabled ? submit : undefined}
+        value={fields}
+        onChange={onChange}
         cooldownSeconds={waitSeconds}
       />
       <RunStatus run={run} cancel={cancel} waitSeconds={waitSeconds} />
-      {result ? (
+      {result && !seenRequestIds.includes(result.answer.request_id) ? (
         <p className="answered-question preserve-lines">
           답변한 질문: {result.question}
         </p>
       ) : null}
-      <AnswerView
-        answer={result?.answer ?? null}
-        apiBaseUrl={publicEnv.apiBaseUrl}
-      />
+      {result || !conversation ? (
+        <AnswerView
+          answer={result?.answer ?? null}
+          apiBaseUrl={publicEnv.apiBaseUrl}
+        />
+      ) : null}
     </>
   )
 }

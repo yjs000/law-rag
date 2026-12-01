@@ -21,12 +21,17 @@ const empty: QuestionFields = {
 export function QuestionForm({
   onSubmit,
   cooldownSeconds = 0,
+  value,
+  onChange,
 }: {
   cooldownSeconds?: number
+  value?: QuestionFields
+  onChange?: (fields: QuestionFields) => void
   onSubmit?: (request: QuestionRequest) => Promise<void>
 }) {
   const id = useId()
-  const [fields, setFields] = useState<QuestionFields>(empty)
+  const [localFields, setFields] = useState<QuestionFields>(empty)
+  const fields = value ?? localFields
   const [attempted, setAttempted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [details, setDetails] = useState(false)
@@ -39,7 +44,8 @@ export function QuestionForm({
     : { errors: {} }
 
   function change(field: keyof QuestionFields, value: string) {
-    setFields((previous) => ({ ...previous, [field]: value }))
+    if (onChange) onChange({ ...fields, [field]: value })
+    else setFields((previous) => ({ ...previous, [field]: value }))
     setFailure((previous) =>
       previous?.retryNotBeforeMs && previous.retryNotBeforeMs > Date.now()
         ? previous
@@ -81,7 +87,7 @@ export function QuestionForm({
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`}>
+    <section className="question-form" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`}>태양광 법률 질문</h2>
       <form
         noValidate

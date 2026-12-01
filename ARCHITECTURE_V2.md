@@ -2630,3 +2630,43 @@ flowchart TD
 ```
 
 근거: [문맥 컴파일](apps/api/src/law_rag_api/question_context.py), [소유권·snapshot 검사](apps/api/src/law_rag_api/recorded_context.py), [저장과 공개 경계](apps/api/src/law_rag_api/question_recording.py), [기존 서비스 연결](apps/api/src/law_rag_api/question_service.py), [모델 요청](apps/api/src/law_rag_api/nvidia_generation.py), [추가 질문 게이트](apps/api/src/law_rag_api/answer_gate.py), [실제DB·모델 중 정정·검사/저장 경쟁 검사](apps/api/tests/test_recorded_context.py). 검색용 과거 발언은 검색 질의에만 들어가며 게이트의 현재 질문을 바꾸지 않는다. 모델에 전달한 기억·발언은 공식 근거 목록에 추가하지 않는다. 최종 저장 잠금 안에서 다시 검증해 사전 검사 직후 정정이 끼어드는 경쟁도 막는다. 실패·취소·재생의 기존 경계는 유지한다. 현재 입력 순번과 불변 원문·기억 이력으로 사실 출처를 추적하며 새 스키마·요약 서비스는 추가하지 않았다. 제공자 응답의 입력/출력 토큰은 기존 계측을 재사용하고 문맥 UTF-8 바이트와 구분한다. 합성 제공자+실제DB 구조 검증은 RAG-124의 실제 법률 의미 정확성 평가를 대체하지 않는다.
+
+## Project 2 — 브라우저 대화 목록·다시 열기·입력 보존 (RAG-113)
+
+API 주소가 설정된 앱은 소유권이 있는 대화 화면을 사용한다. 저장된 자격정보가 없으면 페이지 진입만으로 소유자·대화를 만들지 않는다. 사용자의 새 대화 시작으로 발급·저장을 진행한다. 대화의 자동 만료는 없고 브라우저 자격정보 소실 시 복구·다른 기기 이전은 지원하지 않는다.
+
+```mermaid
+flowchart TD
+    App["App / API base URL"] --> Credential["버전1 localStorage credential 읽기 / API 환경별 namespace"]
+    Credential -->|존재| Owner["GET anonymous-owners/current / Authorization만 / cache에는 owner UUID만"]
+    Credential -->|없음| Wait["새 대화·목록 선택 안내 / 자동 발급·모델 호출 없음"]
+    Wait --> New["새 대화 시작 / 동기 ref·mutation pending으로 중복 방지"]
+    New --> Lock["브라우저 Web Lock / 저장 가능성 probe / 기존 credential 재확인"]
+    Lock -->|아직 없음| Issue["POST anonymous-owners / 새 credential 응답 / 보관 실패 시 메모리 pending으로 재발급 방지"]
+    Issue --> Persist["localStorage 저장·다시 읽어 확인 / cookie 없음"]
+    Lock -->|기존 저장값| Owner
+    Persist --> Owner
+    Owner -->|사용자 새 대화 요청일 때만| Create["POST conversations / commit된 UUID / 원래 선택은 성공 전 유지"]
+    Owner --> Queries["TanStack Query / owner UUID·API 주소로 분리 / 목록·선택 상세 병렬 GET"]
+    Queries --> List["목록20개·opaque cursor / 더 보기 / GET 실패 재시도는 읽기만"]
+    Queries --> Detail["원문·최종 기록50개·고정 through cursor / UUID·순번·terminal schema 검증 / draft progress 거부"]
+    Create --> URL["conversation UUID URL pushState / 뒤로·앞으로 popstate / invalid URL 요청 안 함"]
+    List --> URL
+    URL --> Switch["이전 실행 abort·late result 무효화 / 선택 heading 초점 / 대화 key로 화면 분리"]
+    Switch --> Draft["대화별 메모리 초안 + owner/conversation별 sessionStorage / 검증 실패 입력도 원문 유지"]
+    Draft -->|저장 실패| DraftError["메모리 입력 보존 / 새로고침 전 복사 안내 / 기존 저장본 삭제 없음"]
+    Draft --> Submit["원래 QuestionRequest 검증 / 내부 ID를 본문에 추가 안 함"]
+    Submit --> Key["localStorage 제출 ledger / 원문 SHA-256·UUID key·pending/terminal / 원문 중복 보관 없음"]
+    Key -->|동일 pending| Reuse["같은 key 재사용 / 다른 입력은 상태 확인 필요 / 자동 재전송 없음"]
+    Key -->|명확한 최종 뒤 새 사용자 제출| Fresh["새 logical key / 저장 확인 후 단일 POST"]
+    Reuse --> Stream["conversation_id query / Authorization·Idempotency-Key header / credentials omit·redirect error"]
+    Fresh --> Stream
+    Stream --> Response["진행 표시·취소 / 검증 terminal만 표시 / readonly 기록 invalidate"]
+    Detail --> History["이전 user 원문·확인 action·completed/failed/cancelled / 현재 답변과 중복 제거"]
+    Response --> History
+    History --> Source["최신 AnswerView 인스턴스 유지 / 기록 GET 도착이 열린 출처 dialog를 닫지 않음"]
+    Response --> Ack["실제 terminal 또는 같은 request ID의 저장된 최종 run으로 ledger 확인"]
+    Credential -->|다른 탭에서 변경·삭제| Changed["관련 GET 취소·cache 분리 / credential 재검증 / 자동 회전·기존 데이터 삭제 없음"]
+```
+
+근거: [ConversationWorkspace](apps/web/src/components/ConversationWorkspace.tsx), [기록 표시](apps/web/src/components/ConversationHistory.tsx), [소유권 hook](apps/web/src/hooks/useAnonymousOwner.ts), [대화 API 검증](apps/web/src/api/conversations.ts), [브라우저 저장](apps/web/src/api/conversation-session.ts), [제출 ledger](apps/web/src/api/submission-ledger.ts), [SSE hook](apps/web/src/hooks/useQuestion.ts), [브라우저 검사](apps/web/tests/screen/conversations.spec.ts). 초안은 현재 탭의 입력 보존용이며 서버 기록의 보관·소유권과 별개다. 브라우저 저장이 실패해도 현재 창의 메모리 초안을 유지하며 내용을 조용히 자르지 않는다. 알 수 없는 전송 결과의 조회·새 시작 안내는 RAG-114에서 보완한다. 기존 무대화 질문 컴포넌트의 전송·출처 검사는 독립 fixture로 유지하고, 실제 앱의 소유권/대화 흐름은 별도로 검증한다. Playwright는 별도 포트를 지정할 수 있으며 다른 서버를 재사용하거나 종료하지 않는다.
