@@ -13,6 +13,7 @@ from .errors import ErrorResponse, error_response
 from .events import Cancelled, Failed, FailureCode
 from .execution import Terminal
 from .question_failures import QUESTION_ERRORS, question_failure
+from .question_idempotency import submission_key
 from .question_recording import question_recording, run_recorded_question
 from .question_service import run_question
 from .question_stream import stream_router
@@ -57,6 +58,7 @@ def question_router(settings: Settings) -> APIRouter:
         response: Response,
         conversation_id: UUID | None = None,
     ) -> Terminal:
+        key = submission_key(conversation_id, request.headers.get("idempotency-key"))
         if conversation_id is not None:
             require_browser_mutation(request, settings)
         try:
@@ -64,10 +66,12 @@ def question_router(settings: Settings) -> APIRouter:
                 request.state.request_id,
                 conversation_id,
                 request.headers.get("authorization"),
+                key,
                 body,
                 settings,
             ) as record:
                 if record is not None:
+                    request.state.request_id = record.request_id
                     terminal = await run_recorded_question(record, body, run_question)
                 else:
                     report = await run_question(request.state.request_id, body, settings)

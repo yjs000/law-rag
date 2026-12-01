@@ -1,7 +1,7 @@
 import asyncio
 import json
 import os
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from asgi_harness import HTTPHarness
@@ -84,7 +84,7 @@ def test_json_and_stream_commit_input_before_model_and_terminal_before_publicati
             path,
             params={"conversation_id": conversation},
             json={"question": "  원래 질문  "},
-            headers=auth(token) | {"Origin": ORIGIN},
+            headers=auth(token) | {"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
         )
         assert response.status_code == 200
         terminal = (
@@ -115,7 +115,7 @@ def test_disabled_execution_is_recorded_as_failed_without_provider_calls(engine,
             path,
             params={"conversation_id": conversation},
             json={"question": "기록할 질문"},
-            headers=auth(token) | {"Origin": ORIGIN},
+            headers=auth(token) | {"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
         )
         assert response.status_code == 503
         detail = client.get(f"/conversations/{conversation}", headers=auth(token)).json()
@@ -138,7 +138,7 @@ def test_ownership_failure_never_starts_a_model_or_creates_a_record(engine, monk
                 path,
                 params={"conversation_id": conversation},
                 json={"question": "질문"},
-                headers=auth(other) | {"Origin": ORIGIN},
+                headers=auth(other) | {"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
             )
             assert response.status_code == 404
             assert (
@@ -146,7 +146,7 @@ def test_ownership_failure_never_starts_a_model_or_creates_a_record(engine, monk
                     path,
                     params={"conversation_id": conversation},
                     json={"question": "질문"},
-                    headers={"Origin": ORIGIN},
+                    headers={"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
                 ).status_code
                 == 401
             )
@@ -183,7 +183,7 @@ def test_terminal_storage_failure_does_not_publish_completed_or_erase_input(
                 path,
                 params={"conversation_id": conversation},
                 json={"question": "보존할 입력"},
-                headers=auth(token) | {"Origin": ORIGIN},
+                headers=auth(token) | {"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
             )
             if path == "/questions":
                 assert response.status_code == 503
@@ -235,6 +235,7 @@ def test_disconnect_cancels_worker_and_records_terminal_without_writing_after_cl
         )
         harness.scope["headers"] += [
             (b"origin", ORIGIN.encode()),
+            (b"idempotency-key", str(uuid4()).encode()),
             (b"authorization", auth(token)["Authorization"].encode()),
         ]
         task = asyncio.create_task(harness.run())
@@ -279,7 +280,7 @@ def test_failure_after_acceptance_records_fixed_terminal_without_drafts(
             path,
             params={"conversation_id": conversation},
             json={"question": "실패해도 남길 원문"},
-            headers=auth(token) | {"Origin": ORIGIN},
+            headers=auth(token) | {"Origin": ORIGIN, "Idempotency-Key": str(uuid4())},
         )
         terminal = (
             response.json() if path == "/questions" else parse_frames(response.text)[-1]["data"]

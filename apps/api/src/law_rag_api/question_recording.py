@@ -11,6 +11,7 @@ from uuid import UUID
 
 from anyio import CancelScope
 from pydantic import SecretStr, ValidationError
+from sqlalchemy import text
 
 from .anonymous_ownership import (
     bearer_digest,
@@ -32,6 +33,7 @@ from .events import (
 )
 from .execution import ExecutionLimits, ExecutionReport, Terminal
 from .question_failures import question_failure
+from .question_idempotency import existing_submission, question_fingerprint
 from .settings import Settings
 
 RECORD_SECONDS = 5
@@ -59,11 +61,14 @@ class QuestionRunner(Protocol):
 class RecordedQuestion:
     request_id: UUID
     conversation_id: UUID
+    key: UUID = field(repr=False)
     settings: Settings = field(repr=False)
     authorization: SecretStr = field(repr=False)
     sequence: EventSequence = field(init=False, repr=False)
     terminal: Terminal | None = field(default=None, init=False, repr=False)
     last_phase: int = field(default=-1, init=False)
+    replayed: bool = field(default=False, init=False)
+    running: bool = field(default=False, init=False)
     reference_clock: datetime | None = field(default=None, init=False)
     started: bool = field(default=False, init=False)
     finished: bool = field(default=False, init=False)
@@ -86,9 +91,27 @@ class RecordedQuestion:
             await require_owned_conversation(
                 connection, owner, self.conversation_id, for_update=True
             )
-            clock = await begin_question_run(
-                connection, self.conversation_id, self.request_id, question
+            clock = (await connection.execute(text("SELECT clock_timestamp()"))).scalar_one()
+            fingerprint = question_fingerprint(question, clock)
+            existing = await existing_submission(
+                connection, self.conversation_id, self.key, fingerprint
             )
+            if existing is not None:
+                self.request_id, self.terminal = existing
+                self.sequence = EventSequence(self.request_id)
+                self.replayed = True
+                self.running = self.terminal is None
+                self.finished = True  # This request owns no execution or cleanup write.
+            else:
+                clock = await begin_question_run(
+                    connection,
+                    self.conversation_id,
+                    self.request_id,
+                    question,
+                    key=self.key,
+                    fingerprint=fingerprint,
+                    clock=clock,
+                )
         self.reference_clock = clock.astimezone(UTC)
         self.started = True
 
@@ -167,13 +190,18 @@ async def question_recording(
     request_id: UUID,
     conversation_id: UUID | None,
     authorization: str | None,
+    key: UUID | None,
     question: QuestionRequest,
     settings: Settings,
 ) -> AsyncIterator[RecordedQuestion | None]:
     if conversation_id is None:
         yield None
         return
-    record = RecordedQuestion(request_id, conversation_id, settings, SecretStr(authorization or ""))
+    if key is None:
+        raise PublicHTTPError(422, "invalid_request")
+    record = RecordedQuestion(
+        request_id, conversation_id, key, settings, SecretStr(authorization or "")
+    )
     failure: BaseException | None = None
     try:
         await record.start(question)
@@ -192,6 +220,15 @@ async def run_recorded_question(
     *,
     on_event: Callable[[Event], None] | None = None,
 ) -> Terminal:
+    if record.replayed:
+        if record.running or record.terminal is None:
+            raise PublicHTTPError(409, "request_in_progress")
+        # SSE replay is a new one-event stream. Its answer/request identity remains unchanged.
+        terminal = record.terminal
+        if on_event is not None:
+            terminal = terminal.model_copy(update={"sequence": 1})
+            on_event(terminal)
+        return terminal
     if not record.started or record.reference_clock is None:
         raise RecordProtocolError
 

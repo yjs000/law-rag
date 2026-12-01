@@ -32,7 +32,14 @@ async def append_message(
 
 
 async def begin_question_run(
-    connection: AsyncConnection, conversation: UUID, request_id: UUID, question: QuestionRequest
+    connection: AsyncConnection,
+    conversation: UUID,
+    request_id: UUID,
+    question: QuestionRequest,
+    *,
+    key: UUID,
+    fingerprint: str,
+    clock: datetime,
 ) -> datetime:
     message = await append_message(
         connection, conversation, "user", question.model_dump(mode="json")
@@ -40,9 +47,17 @@ async def begin_question_run(
     row = (
         await connection.execute(
             text("""INSERT INTO chat.runs(
-        request_id,conversation_id,user_message_id,state)
-        VALUES(:request,:conversation,:message,'running') RETURNING started_at"""),
-            {"request": request_id, "conversation": conversation, "message": message},
+        request_id,conversation_id,user_message_id,state,client_key,input_fingerprint,started_at)
+        VALUES(:request,:conversation,:message,'running',:key,:fingerprint,:clock)
+        RETURNING started_at"""),
+            {
+                "request": request_id,
+                "conversation": conversation,
+                "message": message,
+                "key": key,
+                "fingerprint": fingerprint,
+                "clock": clock,
+            },
         )
     ).scalar_one()
     if not isinstance(row, datetime):

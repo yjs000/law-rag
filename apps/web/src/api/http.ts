@@ -3,6 +3,7 @@ export type ApiErrorCode =
   | 'invalid_request'
   | 'not_found'
   | 'http_error'
+  | 'request_in_progress'
   | 'state_conflict'
   | 'internal_error'
   | 'ai_disabled'
@@ -18,6 +19,8 @@ const messages: Record<ApiErrorCode, string> = {
   invalid_request: '입력 내용을 확인해 주세요.',
   not_found: '요청한 자료를 찾을 수 없습니다.',
   http_error: '요청을 처리할 수 없습니다.',
+  request_in_progress:
+    '이 질문을 처리하고 있습니다. 대화에서 진행 상태를 확인해 주세요.',
   state_conflict:
     '자료가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.',
   internal_error: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',

@@ -2504,3 +2504,32 @@ flowchart TD
 ```
 
 근거: [conversation_records.py](apps/api/src/law_rag_api/conversation_records.py), [question_recording.py](apps/api/src/law_rag_api/question_recording.py), [question_routes.py](apps/api/src/law_rag_api/question_routes.py), [question_stream.py](apps/api/src/law_rag_api/question_stream.py), [실제 DB·저장 실패·연결 종료 검사](apps/api/tests/test_question_recording.py). 진행 중 모델 호출 동안 DB 트랜잭션을 유지하지 않으며, 기존 법률 검증을 통과한 최종 이벤트만 완료 기록이 된다. 타임아웃은 고정 실패로 기록한다. 프로세스 강제 종료·DB 장애 후 복구는 후속 RAG-149이며, 외부 제공자의 연산 취소나 정확히 한 번 과금은 보장하지 않는다. 중복 제출 제어는 RAG-112에서 연결한다.
+
+## Project 2 — 제출 멱등 키와 저장 결과 재생 (RAG-112)
+
+대화에 기록하는 질문에는 UUID `Idempotency-Key`가 필수다. 대화 없는 기존 요청은 이 헤더를 받지 않는다. 키를 재사용해도 원문·모델 실행은 추가하지 않는다. 재생은 과거 저장 결과이며 최신 자료 재조회가 아니다. 서버의 서울 기준일이 바뀌면 같은 키를 새 질문으로 재사용하지 않고 충돌 처리한다. 기록·소유권의 자동 만료는 추가하지 않는다.
+
+```mermaid
+flowchart TD
+    Request["JSON/SSE 질문 / conversation_id·Idempotency-Key"] --> Validate["UUID 헤더 조합·Origin·JSON / Bearer 소유권"]
+    Validate --> Lock["최대5초 tx / 대화 FOR UPDATE"]
+    Lock --> Identity["원문 DTO·서울 기준일·계약 버전 SHA-256 / 같은 대화·키 조회"]
+    Identity -->|없음| Insert["원문·running·불변 key/fingerprint 원자적 INSERT / DB 대화+키 UNIQUE"]
+    Insert --> Commit["commit 후 한 요청만 기존 모델 실행 / DB tx 종료"]
+    Identity -->|다른 내용·기준일| Conflict["409 state_conflict / 기존 실행 불변 / 모델 호출 없음"]
+    Identity -->|같은 입력·running| Running["409 request_in_progress / 기존 request_id / 자동 재시도 금지"]
+    Identity -->|같은 입력·최종 상태| Replay["저장 terminal 타입·request_id·state 검사 / 모델 호출 없음"]
+    Replay --> JSON["JSON은 원래 최종 이벤트·상태코드 재생"]
+    Replay --> SSE["SSE는 저장 최종 이벤트 1개 / 전송 sequence만1 / answer·request_id 불변"]
+    Commit --> Durable["RAG-111 최종 저장·실패·취소 처리 / 실패·취소도 같은 키로 재실행 안 함"]
+    JSON --> Header["서버가 조회한 원래 request_id를 body·SSE ID·응답 헤더에 일치 / no-store"]
+    SSE --> Header
+    Running --> Header
+    Lock -->|타 소유자·미존재| Reject["401/404 / 실행 존재·결과 노출 없음"]
+    Durable --> Close["DB·생산자 정리 / RAG-149 강제 종료 복구는 후속"]
+    Header --> Close
+    Conflict --> Close
+    Reject --> Close
+```
+
+근거: [멱등 계약](apps/api/src/law_rag_api/question_idempotency.py), [호출 경계](apps/api/src/law_rag_api/question_recording.py), [0013 키 제약](apps/api/migrations/versions/0013_question_idempotency.py), [최초 동시 제출·진행 중 재전송·교차 전송 재생 검사](apps/api/tests/test_question_idempotency.py). 인증 후 같은 대화 잠금을 잡고 기존 실행 조회와 신규 입력 생성을 직렬화한다. 모델 실행 중에는 잠금을 유지하지 않는다. 기존 migration 이전 기록은 키 쌍이 null이며 새 키로 재실행한 것으로 위장하지 않는다. 프로세스 강제 종료 후 running 기록은 자동 모델 재시도로 우회하지 않는다. DB 마이그레이션은 명시적 적용이며 공유·운영 환경에 자동 적용하지 않는다.

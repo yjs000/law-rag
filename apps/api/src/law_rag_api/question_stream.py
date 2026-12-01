@@ -25,6 +25,7 @@ from .events import (
 )
 from .execution import ExecutionReport, Terminal
 from .question_failures import QUESTION_ERRORS, question_failure
+from .question_idempotency import submission_key
 from .question_recording import (
     RecordedQuestion,
     RecordProtocolError,
@@ -156,16 +157,22 @@ def stream_router(settings: Settings) -> APIRouter:
     ) -> AsyncGenerator[PreparedStream, None]:
         if request.headers.get("last-event-id") is not None:
             raise PublicHTTPError(422, "invalid_request")
+        key = submission_key(conversation_id, request.headers.get("idempotency-key"))
         if conversation_id is not None:
             require_browser_mutation(request, settings)
         async with question_recording(
             request.state.request_id,
             conversation_id,
             request.headers.get("authorization"),
+            key,
             body,
             settings,
         ) as record:
-            if settings.ai_mode != "live":
+            if record is not None:
+                request.state.request_id = record.request_id
+                if record.running:
+                    raise PublicHTTPError(409, "request_in_progress")
+            if settings.ai_mode != "live" and not (record is not None and record.replayed):
                 if record is not None:
                     await record.complete(
                         Failed(

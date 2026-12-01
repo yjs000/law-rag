@@ -129,30 +129,35 @@ test('uses bounded requests without credentials, redirects or cache', async (con
   assert.equal(fetch.mock.calls.length, 1)
 })
 
-test('state conflicts keep inputs available and require an explicit refresh', async (context) => {
-  let calls = 0
-  context.mock.method(globalThis, 'fetch', async () => {
-    calls++
-    return Response.json(
-      {
-        request_id: id,
-        code: 'state_conflict',
-        retryable: false,
-        message: 'private record value',
+for (const code of ['state_conflict', 'request_in_progress'] as const) {
+  test(`${code} keeps input and avoids automatic retry`, async (context) => {
+    let calls = 0
+    context.mock.method(globalThis, 'fetch', async () => {
+      calls++
+      return Response.json(
+        {
+          request_id: id,
+          code,
+          retryable: false,
+          message: 'private record value',
+        },
+        { status: 409 },
+      )
+    })
+    await assert.rejects(
+      fetchApiJson('http://test/history', { timeoutMs: 1000 }),
+      (error) => {
+        assert.ok(error instanceof ApiError)
+        assert.equal(error.code, code)
+        assert.equal(error.retryable, false)
+        assert.match(
+          error.message,
+          code === 'state_conflict' ? /최신 내용/ : /처리하고/,
+        )
+        assert.ok(!error.message.includes('private record value'))
+        return true
       },
-      { status: 409 },
     )
+    assert.equal(calls, 1)
   })
-  await assert.rejects(
-    fetchApiJson('http://test/history', { timeoutMs: 1000 }),
-    (error) => {
-      assert.ok(error instanceof ApiError)
-      assert.equal(error.code, 'state_conflict')
-      assert.equal(error.retryable, false)
-      assert.match(error.message, /최신 내용/)
-      assert.ok(!error.message.includes('private record value'))
-      return true
-    },
-  )
-  assert.equal(calls, 1)
-})
+}
