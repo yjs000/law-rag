@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import Field
 
+from .answer_policy import explicit_refusal_reason, refusal_answer
 from .answering import AnswerDraft, GenerationResult, GraphError, ValidationCode, ValidationDecision
 from .contracts import Answer, Contract, InsufficientEvidence, NeedsClarification, QuestionRequest
 from .evidence_pack import EvidencePack
@@ -63,6 +64,9 @@ class RAGWorkflow:
         # A verifier is required. There is deliberately no permissive default.
         async def plan(state: _State) -> dict[str, object]:
             selected = plan_search(state.question, now=state.now)
+            if reason := explicit_refusal_reason(state.question.question):
+                refused = refusal_answer(state.request_id, selected.as_of, reason)
+                return {"plan": selected, "result": _terminal(refused)}
             if isinstance(selected, ClarificationPlan):
                 answer = NeedsClarification(
                     request_id=state.request_id,

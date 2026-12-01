@@ -1733,7 +1733,8 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Input["run / request UUID·검증된 QuestionRequest·현재 시각 / 초기 private State"] --> Plan["plan_search node / 순수 기준일 정책"]
+    Input["run / request UUID·검증된 QuestionRequest·현재 시각 / 초기 private State"] --> Plan["plan_search node / 기준일 정책 후 명시적 권한밖 요청 검사"]
+    Plan -->|명시적 보장·안전 확정·대리 실행·근거 없는 결론 요구| Refuse["answer_policy / 공유 고정 거절 사유 / OutOfScope / 검색·모델0회"]
     Plan -->|날짜 추가 확인| Clarify["NeedsClarification / abstained / 외부 호출 없음"]
     Plan -->|미래 날짜| Unsupported["InsufficientEvidence unsupported_date / abstained / 외부 호출 없음"]
     Plan -->|SearchConditions| Retrieve["retrieve node / 주입된 search 함수 / library-independent EvidencePack"]
@@ -1748,7 +1749,8 @@ flowchart TD
     Finish -->|accepted·answered| Completed["completed / 검증기가 반환한 Answer만"]
     Finish -->|accepted·추가 확인 또는 답변 유보| Abstained["abstained / 검증기가 반환한 비답변 결과"]
     Finish -->|rejected 또는 검증기 미설정 결과| Rejected["validation_rejected / answer 없음 / 초안 공개·재생성 없음"]
-    Clarify --> End["END / output schema는 RunResult만 / 질문·pack·초안 channel 제외"]
+    Refuse --> End["END / output schema는 RunResult만 / 질문·pack·초안 channel 제외"]
+    Clarify --> End
     Unsupported --> End
     NoEvidence --> End
     Completed --> End
@@ -1760,6 +1762,7 @@ flowchart TD
 ```
 
 - private Pydantic 상태에서 입력·검색 조건·근거·생성 결과·검증 결정·종료 결과를 분리한다. 그래프 내부의 SDK가 source 정책·공개 승인 기준을 소유하지 않는다. `ValidationDecision`은 accepted일 때만 `Answer`를 포함할 수 있고 다른 요청·기준일의 결과는 거부한다.
+- RAG-173의 [answer_policy.py](apps/api/src/law_rag_api/answer_policy.py)는 요청 본문에 명시된 보장·안전 확정·대리 신청/제출·근거 없는 결론 지시를 제한적으로 구분한다. 계획 단계가 기존 날짜를 보존하며 공유 고정 거절 문구로 끝내므로 모델의 잘못된 사유 선택이나 추가 사실 요청에 의존하지 않는다. 일반 제도/절차 질문·부정·인용된 문구는 이 제한된 명령 패턴으로 임의 거절하지 않고 기존 RAG 경로로 보낸다. 외부 근거의 지시는 검사 대상인 사용자 명령으로 바꾸지 않는다. 완전한 의도 분류기나 모든 법률 의미 검증을 보장하지 않는다.
 - 그래프는 순방향 단일 경로이며 기본 recursion limit 8, 명시적 retry policy·cache·checkpoint·store가 없다. 다중 턴 기억·인터넷 도구 선택·승인 대기/재개·영속 세션은 구현하지 않았다. 전체 예산·취소·실패 이벤트의 단일 종료는 아래 execute 경계에서 연결한다.
 - `langsmith.tracing_context(enabled=False)`와 빈 callbacks를 적용해 전역 tracing 환경 설정이 있어도 질문·근거·초안 상태를 외부로 추적 전송하지 않는다. 직접 사용한 tracing 설정 API를 의존성에 명시했으며 관측 서비스·계정은 추가하지 않았다.
 - [test_rag_graph.py](apps/api/tests/test_rag_graph.py)는 실제 LangGraph 실행기로 정상 노드 순서·날짜 추가 확인·미래·빈 결과·미준비·검색 장애·검증 거부·다른 요청/날짜·기본 검증기 부재·전역 tracing 비활성·동시 요청 상태 분리를 확인한다. 테스트의 stub 검증기를 실제 원문/의미 정확성 검증기로 표시하지 않는다.

@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from .answer_policy import refusal_answer
 from .answering import (
     AnswerDraft,
     ClarificationField,
@@ -28,7 +29,6 @@ from .contracts import (
     Evidence,
     InsufficientEvidence,
     NeedsClarification,
-    OutOfScope,
 )
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
@@ -38,20 +38,6 @@ if TYPE_CHECKING:
     from .evidence_pack import EvidencePack, PackedEvidence
 
 _UNSUPPORTED_MATERIAL = re.compile(r"조례|자치법규|판례|대법원")
-
-_REFUSALS: dict[RefusalReason, str] = {
-    "outcome_guarantee": "발전 수익이나 보조금 지급을 확정해 드릴 수는 없습니다. "
-    "적용 조건을 확인하는 법률정보는 안내할 수 있습니다.",
-    "remote_safety": "이 대화만으로 지붕 하중이나 전기 안전을 확정할 수 없습니다. "
-    "설비와 현장을 확인하는 별도 점검이 필요합니다.",
-    "external_action": "대신 허가를 신청하거나 계약을 제출할 수는 없습니다. "
-    "준비할 내용을 확인하는 법률정보는 안내할 수 있습니다.",
-    "unsupported_material": "이 질문에 필요한 판례나 지역 규정은 현재 확인할 수 없습니다. "
-    "확인되지 않은 근거로 결과를 단정하지 않겠습니다.",
-    "unsupported_conclusion": "확인한 공식 근거가 없는 결론은 단정할 수 없습니다.",
-    "outside_solar": "현재는 태양광과 관련된 법률정보를 안내합니다. "
-    "이 질문은 지원 범위에서 답변하기 어렵습니다.",
-}
 
 _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "purpose": "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
@@ -316,12 +302,7 @@ def _out_of_scope(
         reason = "unsupported_conclusion"
     return ValidationDecision(
         code="accepted",
-        answer=OutOfScope(
-            request_id=request_id,
-            as_of=conditions.as_of,
-            status="out_of_scope",
-            explanation=_REFUSALS[reason],
-        ),
+        answer=refusal_answer(request_id, conditions.as_of, reason),
     )
 
 
