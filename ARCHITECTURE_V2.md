@@ -1,9 +1,9 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-12-01 KST. 코드 기준: 현재 작업 트리. 최근 확인한 READY Production 커밋: API `bce1a8c`, 웹 `2535f57`. 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
+확인일: 2026-12-02 KST. 코드 기준: 현재 작업 트리. 최근 확인한 READY Production 커밋: API `bce1a8c`, 웹 `2535f57`. 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
 
-실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
+실선은 구현된 연결이다. 미구현 기능은 7절에 별도로 기록하고, Project 2의 신규 구현은 뒤쪽 관련 절에 구분한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
 
 ## 1. 실행 구조와 책임
@@ -62,7 +62,7 @@ flowchart LR
 | DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
 
 브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
-질문·출처 엔드포인트는 구현했다. 웹의 질문·SSE 진행·취소·최종 결과 표시는 연결했다. 인증·지속 대화 기억은 없다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
+질문·출처 엔드포인트는 구현했다. 웹의 질문·SSE 진행·취소·최종 결과 표시는 연결했다. 로그인과 질문 흐름의 지속 대화 연결은 없다. 익명 소유권·대화 조회·기억 계약은 뒤 Project 2 절에 구분한다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
 
 ## 2. 설정 로드와 초기화
 
@@ -2228,7 +2228,7 @@ flowchart TD
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 평가 기준은 [Linear 정본](https://linear.app/zigu2357/document/89cd6e310926)과 [quality-policy.json](apps/api/evaluation/quality-policy.json)에 정의했고, 실행기와 오프라인 집계·검토 연결/비교는 구현했고, 전체 기준선·실제 의미 검토·수용은 아직 완료하지 않았다. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
 - 오류·한도·복구 안내와 모바일/접근성 최종 점검. 인용 선택의 실제 원문·버전 확인 패널은 연결했다. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
-- 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
+- 대화 기록의 질문 실행 연결·맥락 선택·인터넷 도구·사람 확인·영속 중단과 재개. 익명 소유권·대화 조회·기억 계약 및 평가 입력은 뒤 Project 2 절에 구현했다.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.
 
 이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.
@@ -2300,11 +2300,11 @@ flowchart TD
     Detail["GET /conversations/UUID / limit1~50"] --> Cursor
     Cursor --> Auth
     Auth -->|생성| Insert["같은 소유자의 대화 INSERT / commit 후201"]
-    Auth -->|목록| OwnerCursor["커서 owner와 요청 owner 일치 / 불일치422"]
+    Auth -->|목록| OwnerCursor["커서 owner·실재 앵커 시각/UUID 검사 / 불일치422"]
     OwnerCursor --> Keyset["소유자 WHERE 강제 / 생성 시각·UUID 내림차순 / limit+1"]
     Keyset --> Page["최대limit개·다음 cursor 또는 null / 빈 목록200"]
     Auth -->|상세| Owned["owner·conversation 동시 검사 / 타 소유자·미존재 동일404"]
-    Owned --> Position["메시지 커서의 owner·conversation·순번 검사 / 불일치422"]
+    Owned --> Position["메시지 커서 owner·conversation·bigint 범위·실재 순번 검사 / 불일치422"]
     Position --> Watermark["첫 페이지에서 최대 메시지 순번 고정 / 이후 추가는 새 조회에서만 포함"]
     Watermark --> Messages["대화 WHERE·ordinal 범위 / 순서대로limit+1 / 같은 입력의 실행 상태 LEFT JOIN"]
     Messages --> Stored["원문 payload·시각·실행ID/상태 / 다음 cursor 또는 null"]

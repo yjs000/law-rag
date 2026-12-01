@@ -147,3 +147,51 @@ def test_page_size_is_bounded(engine, limit):
             client.get("/conversations", params={"limit": limit}, headers=auth(token)).status_code
             == 422
         )
+
+
+def test_unknown_and_out_of_range_cursor_positions_are_input_errors(engine):
+    from datetime import UTC, datetime
+
+    from law_rag_api.conversation_routes import ListCursor, MessageCursor, encode_cursor
+
+    with api() as client:
+        token = issue(client)
+        owner = UUID(
+            client.get("/anonymous-owners/current", headers=auth(token)).json()["owner_id"]
+        )
+        conversation = create(client, token)
+        cursor = encode_cursor(
+            ListCursor(owner_id=owner, before_time=datetime.now(UTC), before_id=uuid4())
+        )
+        assert (
+            client.get("/conversations", params={"cursor": cursor}, headers=auth(token)).status_code
+            == 422
+        )
+        cursor = encode_cursor(
+            MessageCursor(owner_id=owner, conversation_id=UUID(conversation), after=1, through=2)
+        )
+        assert (
+            client.get(
+                f"/conversations/{conversation}", params={"cursor": cursor}, headers=auth(token)
+            ).status_code
+            == 422
+        )
+        import base64
+        import json
+
+        cursor = base64.urlsafe_b64encode(
+            json.dumps(
+                {
+                    "owner_id": str(owner),
+                    "conversation_id": conversation,
+                    "after": 1,
+                    "through": 2**80,
+                }
+            ).encode()
+        ).decode()
+        assert (
+            client.get(
+                f"/conversations/{conversation}", params={"cursor": cursor}, headers=auth(token)
+            ).status_code
+            == 422
+        )

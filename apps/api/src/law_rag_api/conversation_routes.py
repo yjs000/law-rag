@@ -63,8 +63,8 @@ class ListCursor(Contract):
 class MessageCursor(Contract):
     owner_id: UUID
     conversation_id: UUID
-    after: int = Field(ge=1, strict=True)
-    through: int = Field(ge=1, strict=True)
+    after: int = Field(ge=1, le=2**63 - 1, strict=True)
+    through: int = Field(ge=1, le=2**63 - 1, strict=True)
 
 
 def encode_cursor(cursor: ListCursor | MessageCursor) -> str:
@@ -118,6 +118,16 @@ def conversation_router(settings: Settings) -> APIRouter:
             owner = await require_owner(connection, authorization)
             if position and position.owner_id != owner:
                 raise PublicHTTPError(422, "invalid_request")
+            if (
+                position
+                and await connection.scalar(
+                    text("""SELECT conversation_id FROM chat.conversations
+                    WHERE owner_id=:owner AND conversation_id=:id AND created_at=:time"""),
+                    {"owner": owner, "id": position.before_id, "time": position.before_time},
+                )
+                is None
+            ):
+                raise PublicHTTPError(422, "invalid_request")
             clause = (
                 " AND (created_at,conversation_id)<(:before_time,:before_id)" if position else ""
             )
@@ -168,6 +178,14 @@ def conversation_router(settings: Settings) -> APIRouter:
                 or position.after > position.through
             ):
                 raise PublicHTTPError(422, "invalid_request")
+            if position:
+                anchors = await connection.scalar(
+                    text("""SELECT count(*) FROM chat.messages WHERE conversation_id=:id
+                        AND ordinal IN (:after,:through)"""),
+                    {"id": conversation_id, "after": position.after, "through": position.through},
+                )
+                if anchors != (1 if position.after == position.through else 2):
+                    raise PublicHTTPError(422, "invalid_request")
             created_at = await connection.scalar(
                 text("SELECT created_at FROM chat.conversations WHERE conversation_id=:id"),
                 {"id": conversation_id},
