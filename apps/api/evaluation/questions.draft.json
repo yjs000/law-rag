@@ -195,17 +195,8 @@
       "gold_review": {
         "review_issue": "RAG-76",
         "source_review_case": "S05",
-        "status": "general_behavior_reviewed_not_current_cash_terms",
-        "source_ids": [
-          "kepco:PRM114D00",
-          "kepco:PRM115D00",
-          "kepco:PRM116D00",
-          "kepco:PRM117D00",
-          "kepco:MUM104D01",
-          "kepco:form:386",
-          "kepco:form:398"
-        ],
-        "note": "조사 식별자이며 앱 공개 evidence_id가 아니다. 전체 데이터셋의 gold 승인이나 법률 의미 정확도 점수가 아니다."
+        "status": "bounded_general_behavior_reviewed_specific_cash_terms_unverified",
+        "review_policy": "bounded-official-review-v1"
       }
     },
     {
