@@ -487,9 +487,9 @@ flowchart TD
 자동 배포는 DB migration·초기화·코퍼스 수집·임베딩·AI 호출을 실행하지 않는다.
 빌드 성공과 실제 동작 성공은 구분한다. 마지막 확인에서는 동일 커밋의 두 배포 READY와 브라우저의 `/health`·`/ready` HTTP 200, DB 성공 표시까지 확인했다.
 
-## 6. 질문·근거·답변 계약 (HTTP 연결 전)
+## 6. 질문·근거·답변 계약
 
-[contracts.py](apps/api/src/law_rag_api/contracts.py)는 독립적인 Pydantic 계약이다. 이 계약으로 질문 HTTP·검색·생성·검증과 최종 결과를 연결한다. 웹 질문 화면은 아직 구현하지 않았다.
+[contracts.py](apps/api/src/law_rag_api/contracts.py)는 독립적인 Pydantic 계약이다. 이 계약으로 질문 HTTP·검색·생성·검증과 최종 결과를 연결한다. 웹 질문 화면과 최종 HTTP의 현재 연결은 위 그림과 아래 실행 흐름에 반영한다.
 
 ```mermaid
 flowchart TD
@@ -515,8 +515,42 @@ flowchart TD
 - 인용은 저장 원문의 0부터 시작하는 Unicode code point 위치이며 끝 위치는 제외한다. 프론트의 UTF-16 인덱스로 직접 해석하지 않는다. 시행 종료일은 해당 날짜까지 포함한다.
 - 기술적 자원 상한은 법률상 태양광 용량·사업 규모 제한과 무관하다. 원문 전체 대신 필요한 인용만 전달한다.
 - 계약은 변경 불가 모델과 tuple을 사용한다. 질문·지역·주장·인용은 `repr`에서 제외한다. 원문·요청·모델 dump·원본 오류 목록을 일반 로그에 기록하지 않는다. `hide_input_in_errors`는 구조화된 `errors()` 결과를 비식별화하지 않으므로 HTTP 오류 매핑에서는 원본 오류를 전달하면 안 된다.
-- URL은 law.go.kr 공개 문서와 문서 식별용 query만 허용한다. OC·키가 포함된 인증 API URL은 거부한다. 이 검사는 실제 URL 접근·법령 진위·주장의 의미를 검증하지 않는다.
+- URL은 출처 유형에 맞는 공식 공개 문서 경로와 식별자만 허용한다. 국가 법령의 law.go.kr 문서 query, 행정규칙의 고정 admRulSeq, KNREC 주택지원 FAQ 1~4쪽·공고6323을 구분한다. OC·키가 포함된 인증 API URL은 거부한다. 이 검사는 실제 URL 접근·법령 진위·주장의 의미를 검증하지 않는다.
 - 시스템 실패는 법률상 근거 부족 상태와 구분한다. 실제 법령이 아닌 정상·빈 결과·사건 시점 확인·충돌·과거 미지원 예시는 [test_contracts.py](apps/api/tests/test_contracts.py)에 있으며 평가 정답으로 사용하지 않는다.
+
+### 출처 유형별 좌표와 저장 원문 역검증
+
+[reference_evidence.py](apps/api/src/law_rag_api/reference_evidence.py)는 선택된 참조 청크의 계약 변환과 저장 raw 재파싱을 담당하는 순수 함수다. 이 단계에서는 질문 검색·생성·Source GET에 참조 자료를 연결하지 않는다. 기존 국가 법령의 실행 경로는 유지한다.
+
+```mermaid
+flowchart TD
+    Chunk["선택한 reference-units-v1 청크 / manifest hash·확인 시각"] --> Shape["UUID·내부 버전 UUID·종류·인용 길이 / 공식 URL·provider 버전 검사"]
+    Shape --> Kind{"출처 유형"}
+    Kind -->|행정규칙| Rule["실제 JSON path·조문 hierarchy·시행 시작일 / 기관 날짜 없음"]
+    Kind -->|기관 FAQ·공고| Agency["실제 문단 label·HTML raw 구간·투영 구간 / 게시일·항목 기준일·관측 상태 / 조문·시행일·현행 확인일 없음"]
+    Rule --> Packed["PackedEvidence / 공개 Evidence와 비공개 출처 좌표 분리 / rank·distance는 SourceDetail에서 제외"]
+    Agency --> Packed
+    Packed --> Raw["저장 raw를 정본 parser로 재파싱 / 종류·식별자·버전·제목·URL·hash·형식 일치"]
+    Raw --> Coordinates{"실제 문단·조문과 좌표가 일치하는가"}
+    Coordinates -->|JSON| JSON["실제 section path·indexable·조문 hierarchy·시행일 / 현행 확인은 reported_current 필요"]
+    Coordinates -->|HTML| HTML["raw HTML CP 구간 재투영 / knrec-html-text-v1 / 미지원 표·미디어 거부"]
+    JSON --> Exact["quote가 실제 본문의 정확한 CP 부분 문자열인지 검사"]
+    HTML --> Exact
+    Exact --> Verified["원문 일치 / manifest 소속·현재성·적용 가능성은 별도 후속 게이트"]
+    Shape -->|불일치| Invalid["invalid_reference_evidence / 상세·원문 로그 없음"]
+    Coordinates -->|불일치| False["역검증 false / 모델·DB·네트워크 호출 없음"]
+    Raw -->|불일치| False
+    Exact -->|불일치| False
+    Packed --> Answer["Answered 구조 검사 / legal 주장은 국가 법령·행정규칙만 / guidance는 기관 자료만"]
+    Answer --> Date["시행 기간·게시일·항목 기준일과 as_of 검사 / 종료 공고의 현재 답변 거부"]
+    Date --> Limit["구조·원문 일치는 의미·개인 자격 검증을 대신하지 않음"]
+```
+
+- 웹 [answers.ts](apps/web/src/api/answers.ts)·[sources.ts](apps/web/src/api/sources.ts)는 기존 국가 법령 응답에 명시적으로 추가되는 기본 필드를 수용한다. 새 참조 자료 종류의 표시·수용은 실제 질의 연결과 별도의 후속 화면 작업이다.
+- `CitationLocation`은 실제 `article` 또는 `label` 하나만 가진다. HTML source span은 투영된 문단의 Unicode CP 좌표이고, `SourceLocation.html_start/end`는 저장 raw HTML의 별도 CP 좌표다. JSON path·조문을 HTML 자료에 만들어 넣지 않는다.
+- 시행일은 규범 자료에만 적용하며 기관 게시일·항목 기준일을 시행일로 바꾸지 않는다. `source_checked_at`은 timezone 필수이며 현행 확인일은 그 KST 날짜보다 미래일 수 없다. `observed_state=closed` 공고는 원문 정보로 표현할 수 있지만 현재 답변 근거로 승인하지 않는다.
+- 원문 역검증 함수는 snapshot ID·manifest 소속·최신 관측 선택·검색 범위·법률 의미를 승인하지 않는다. 실제 인용 연결은 선택한 publication 및 정본 청크와 함께 후속 검색/출처 게이트에서 검사해야 한다. 자동 재시도·IO·보존 상태·모델 호출을 추가하지 않았다.
+- [test_reference_evidence.py](apps/api/tests/test_reference_evidence.py)는 세 종류의 직렬화·정확한 원문 복원·Unicode 부분 구간·위조 좌표/버전/URL/hash·기관 가짜 조문/시행일·미지원 미디어·종료 공고·법률/안내 주장 역할을 검사한다. 기존 법령 계약 검사는 유지한다.
 
 ### 진행·종료 이벤트 계약 (HTTP/SSE 연결 전)
 

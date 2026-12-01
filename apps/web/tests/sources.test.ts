@@ -75,3 +75,26 @@ test('source lookup is a bounded GET pinned to the selected ID and calendar day'
     'test-v1',
   )
 })
+
+test('accepts explicit field coordinate defaults from Python without permitting fake HTML coordinates', () => {
+  const value = sourceDetail()
+  const input = {
+    ...value,
+    item: {
+      ...value.item,
+      locations: value.item.locations.map((span) => ({
+        ...span,
+        kind: 'field',
+        html_start: null,
+        html_end: null,
+        text_projection: null,
+      })),
+    },
+  }
+  assert.equal(
+    parseSourceDetail(input, selected()).item.locations[0].kind,
+    'field',
+  )
+  input.item.locations[0].kind = 'html_projection'
+  assert.throws(() => parseSourceDetail(input, selected()), ApiError)
+})

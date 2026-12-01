@@ -6,10 +6,11 @@ provenance shape; matching quotes back to persisted raw sources is a later gate.
 
 import math
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Self
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from pydantic import Field, StrictInt, StrictStr, ValidationError
+from pydantic import Field, StrictInt, StrictStr, ValidationError, model_validator
 
 from .contracts import CalendarDate, CitationLocation, Contract, Evidence, calendar_date
 from .law_chunks import CHUNK_SCHEMA
@@ -33,10 +34,42 @@ class ProvisionLabel(Contract):
 class SourceLocation(Contract):
     chunk_start: int = Field(ge=0, strict=True)
     chunk_end: int = Field(gt=0, strict=True)
-    source_path: tuple[StrictStr | StrictInt, ...] = Field(min_length=1)
+    source_path: tuple[StrictStr | StrictInt, ...]
     source_start: int = Field(ge=0, strict=True)
     source_end: int = Field(gt=0, strict=True)
-    hierarchy: tuple[ProvisionLabel, ...] = Field(min_length=1, max_length=4)
+    hierarchy: tuple[ProvisionLabel, ...] = Field(max_length=4)
+    kind: Literal["field", "html_projection"] = "field"
+    html_start: int | None = Field(default=None, ge=0, strict=True)
+    html_end: int | None = Field(default=None, gt=0, strict=True)
+    text_projection: Literal["knrec-html-text-v1"] | None = None
+
+    @model_validator(mode="after")
+    def coordinate_system(self) -> Self:
+        if (
+            self.chunk_end <= self.chunk_start
+            or self.source_end <= self.source_start
+            or self.chunk_end - self.chunk_start != self.source_end - self.source_start
+        ):
+            raise ValueError("source coordinates must describe the same ordered text range")
+        if self.kind == "field":
+            if (
+                not self.source_path
+                or not self.hierarchy
+                or any(
+                    v is not None for v in [self.html_start, self.html_end, self.text_projection]
+                )
+            ):
+                raise ValueError("field provenance requires its actual path and hierarchy")
+        elif (
+            self.source_path
+            or self.hierarchy
+            or self.html_start is None
+            or self.html_end is None
+            or self.html_end <= self.html_start
+            or self.text_projection is None
+        ):
+            raise ValueError("HTML projection requires raw bounds without invented field hierarchy")
+        return self
 
 
 class SourceEvidence(Contract):
@@ -45,11 +78,40 @@ class SourceEvidence(Contract):
     snapshot_id: UUID
     raw_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    source_format: Literal["JSON", "XML"]
+    source_format: Literal["JSON", "XML", "HTML"]
     unit_path: tuple[StrictStr | StrictInt, ...]
     locations: tuple[SourceLocation, ...] = Field(min_length=1, repr=False)
     source_checked_at: datetime
     verified_current_on: CalendarDate | None
+
+    @model_validator(mode="after")
+    def source_coordinate_type(self) -> Self:
+        if self.source_checked_at.tzinfo is None or self.source_checked_at.utcoffset() is None:
+            raise ValueError("source verification clock requires timezone")
+        if (
+            self.verified_current_on is not None
+            and self.verified_current_on
+            > self.source_checked_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+        ):
+            raise ValueError("source verification cannot predate the verified day")
+        if self.evidence.source_kind in {"agency_guidance", "agency_notice"}:
+            if (
+                self.source_format != "HTML"
+                or self.unit_path
+                or self.verified_current_on is not None
+                or len(self.locations) != 1
+                or any(p.kind != "html_projection" for p in self.locations)
+            ):
+                raise ValueError("agency provenance must remain dated HTML information")
+        elif (
+            not self.unit_path
+            or any(p.kind != "field" for p in self.locations)
+            or self.source_format == "HTML"
+            or self.evidence.source_kind == "administrative_rule"
+            and (self.source_format != "JSON" or len(self.locations) != 1)
+        ):
+            raise ValueError("legal provenance requires real source fields")
+        return self
 
 
 class PackedEvidence(SourceEvidence):
