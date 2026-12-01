@@ -83,6 +83,8 @@ type ValidationCode = Literal[
     "unsupported_claim",
     "unsupported_quantity",
     "source_exception_mismatch",
+    "source_scope_mismatch",
+    "source_role_mismatch",
     "missing_guidance_date",
     "conflicting_guidance_date",
     "missing_source_condition",
