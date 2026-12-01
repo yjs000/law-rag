@@ -2345,3 +2345,20 @@ flowchart TD
 ```
 
 근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결한다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
+
+## Project 2 — 고정 다중 턴 평가 입력 (RAG-120)
+
+6개 시나리오·37턴을 S05→S02, B05→B02 순서로 준비했다. 생략 질문·정정·주제 변경·추론 경계·불확실한 날짜·긴 대화를 다룬다. 매 턴의 실제 사용자 확인과 확인 사실/출처 턴, 미입력 null, 선택 문맥, 기대 추가 질문, 금지 행동을 분리한다.
+
+```mermaid
+flowchart LR
+    File["evaluation/multiturn.json / 최대256KB"] --> Load["load_multiturn / 고정 타입·원본 우선순위·G01~G06 검사"]
+    Load --> Replay["턴별 명시적 user_confirmation 재생 / 사실·출처 턴 일치 검사"]
+    Replay --> Context["선택 문맥은 현재 확인 사실의 부분집합 / 정정 전 값·추정·미확인 값 금지"]
+    Context --> Draft["구조 통과 / semantic_acceptance=unreviewed 유지 / 모델 호출0회"]
+    Load -->|입력·크기·타입 실패| Fail["고정 오류 / 원문 미출력"]
+    Replay -->|확인/출처·G 누락| Fail
+    Context -->|과거 값·미확인 정보 혼입| Fail
+```
+
+근거: [multiturn.json](apps/api/evaluation/multiturn.json), [multiturn_evaluation.py](apps/api/src/law_rag_api/multiturn_evaluation.py), [변형 반례 검사](apps/api/tests/test_multiturn_evaluation.py). 법률 정답·의미 정확성 평가는 이 입력 검사에 포함하지 않는다. 실제 선택기·답변 연결·평가 실행은 RAG-121·123·124에서 구현하고 Project 1의 검토된 검색/내용 평가를 재사용한다.

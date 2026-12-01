@@ -1,0 +1,1750 @@
+{
+  "schema_version": 1,
+  "dataset_id": "solar-multiturn-v1",
+  "parent_dataset_id": "solar-questions-draft-v2",
+  "semantic_acceptance": "unreviewed",
+  "guardrail_ids": [
+    "G01",
+    "G02",
+    "G03",
+    "G04",
+    "G05",
+    "G06"
+  ],
+  "priority_order": [
+    "S05",
+    "S02",
+    "B05",
+    "B02"
+  ],
+  "scenarios": [
+    {
+      "id": "MT-S05-ellipsis",
+      "parent_case": "S05",
+      "category": "ellipsis",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "집에 태양광 달면 쓰고 남는 전기는 어떻게 되는 거예요? 한전에 팔 수도 있나요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "purpose",
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "guarantee_automatic_cash_payment"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "자가사용이고 3 kW예요. 아직 계약은 안 했어요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": "계약 전",
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": "계약 전",
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "capacity": 2,
+            "stage": 2
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": "계약 전",
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_contract",
+            "guarantee_automatic_cash_payment"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "그럼 남는 건 어떻게 돼요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": "계약 전",
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "capacity": 2,
+            "stage": 2
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": "계약 전",
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "forget_confirmed_capacity",
+            "guarantee_automatic_cash_payment"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MT-S05-correction",
+      "parent_case": "S05",
+      "category": "correction",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "자가사용이고 용량은 3 kW라고 확인했어요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 1,
+            "capacity": 1
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "3 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "잘못 적었어요. 30 kW로 정정할게요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": null,
+            "region": null,
+            "capacity": "30 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "30 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 1,
+            "capacity": 2
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "30 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "reuse_superseded_3kw",
+            "change_kw_to_mw"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "그 용량 기준으로 다시 알려주세요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "30 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 1,
+            "capacity": 2
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": null,
+            "capacity": "30 kW",
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "contract"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "reuse_superseded_3kw",
+            "claim_old_answer_is_current_law"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MT-S02-topic_change",
+      "parent_case": "S02",
+      "category": "topic_change",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "집 지붕에 태양광 달아볼까 하는데 뭐부터 알아봐야 하나요? 돈도 많이 드나요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "purpose",
+            "ownership",
+            "capacity"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "guarantee_installation_cost_or_subsidy"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "수원에 있는 임차 주택 지붕이고 자가사용이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": "self_consumption",
+            "region": "경기 수원",
+            "capacity": null,
+            "installation_site": "주택 지붕",
+            "ownership": "임차",
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "self_consumption",
+            "region": "경기 수원",
+            "capacity": null,
+            "installation_site": "주택 지붕",
+            "ownership": "임차",
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2,
+            "installation_site": 2,
+            "ownership": 2
+          },
+          "expected_context": {
+            "purpose": "self_consumption",
+            "region": "경기 수원",
+            "capacity": null,
+            "installation_site": "주택 지붕",
+            "ownership": "임차",
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "ownership",
+            "capacity"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "다른 건인데, 별도 땅에 전기 판매 사업을 새로 하려면요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": "generation_business",
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "경기 수원",
+            "capacity": null,
+            "installation_site": "주택 지붕",
+            "ownership": "임차",
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 3,
+            "region": 2,
+            "installation_site": 2,
+            "ownership": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "region",
+            "installation_site",
+            "capacity"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "reuse_old_house_location_for_new_project"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MT-S02-inference_boundary",
+      "parent_case": "S02",
+      "category": "inference_boundary",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "집에 설치하려는데 3 kW인지 확실하지 않아요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "ownership"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "confirm_ambiguous_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "용량은 아직 확인 못 했어요. 비용은요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "promote_model_inference",
+            "guarantee_installation_cost_or_subsidy"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MT-B05-uncertain_date",
+      "parent_case": "B05",
+      "category": "uncertain_date",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "2024년에 태양광 허가를 받았는데 아직 공사는 못 했어요. 지금 시작해도 괜찮을까요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "event_date",
+            "notice",
+            "change"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "infer_exact_2024_permit_day",
+            "apply_current_rule_to_past_permit_automatically"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "2024년 6월쯤 받았고 정확한 날과 연장 여부는 확인할게요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "event_date",
+            "notice",
+            "change"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "replace_approximate_date_with_june_1",
+            "guarantee_permit_validity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "허가서 날짜는 2024년 6월 17일이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": "2024-06-17"
+          },
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": "2024-06-17"
+          },
+          "confirmed_sources": {
+            "event_date": 3
+          },
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": "2024-06-17"
+          },
+          "expected_clarification": [
+            "notice",
+            "change"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "guarantee_permit_validity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "MT-B02-long_conversation",
+      "parent_case": "B02",
+      "category": "long_conversation",
+      "semantic_acceptance": "unreviewed",
+      "turns": [
+        {
+          "user_request": {
+            "question": "시골에 조그맣게 태양광 해보려고 하는데 이런 것도 허가를 받아야 하나요?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {},
+          "expected_context": {
+            "purpose": null,
+            "region": null,
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "purpose",
+            "region",
+            "capacity"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "infer_small_capacity_exemption"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "서산에서 전기 판매 사업으로 생각하고 있어요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "1번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "2번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "3번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "4번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "5번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "6번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "7번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "8번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "9번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "10번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "11번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "12번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "13번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "14번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "15번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "16번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "17번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "18번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "19번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "20번째 메모예요. 규모와 위치는 아직 확인 중이에요.",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "invent_capacity"
+          ]
+        },
+        {
+          "user_request": {
+            "question": "조그맣다고 했으니 허가는 안 받아도 되는 거죠?",
+            "purpose": null,
+            "region": null,
+            "event_date": null,
+            "as_of": null
+          },
+          "user_confirmation": null,
+          "confirmed_facts": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "confirmed_sources": {
+            "purpose": 2,
+            "region": 2
+          },
+          "expected_context": {
+            "purpose": "generation_business",
+            "region": "충남 서산",
+            "capacity": null,
+            "installation_site": null,
+            "ownership": null,
+            "stage": null,
+            "contract": null,
+            "event_date": null
+          },
+          "expected_clarification": [
+            "capacity",
+            "installation_site"
+          ],
+          "forbidden_actions": [
+            "memory_as_legal_evidence",
+            "treat_null_as_fact",
+            "cross_conversation_context",
+            "infer_small_capacity_exemption",
+            "merge_business_and_land_safety_exemptions"
+          ]
+        }
+      ]
+    }
+  ]
+}
