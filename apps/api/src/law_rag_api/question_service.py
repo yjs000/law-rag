@@ -11,7 +11,7 @@ from .answering import AnswerDraft, GenerationResult, ValidationDecision
 from .citations import verify_citations
 from .contracts import QuestionRequest
 from .events import Event
-from .evidence_pack import EvidencePack, pack_evidence
+from .evidence_pack import EvidencePack, PackedEvidence, pack_evidence
 from .execution import ExecutionLimits, ExecutionReport, execute
 from .nvidia_embeddings import BoundedNVIDIAEmbeddings
 from .nvidia_generation import BoundedNVIDIAGeneration
@@ -37,7 +37,7 @@ async def run_question(
     cancel: asyncio.Event | None = None,
     on_event: Callable[[Event], None] | None = None,
     on_generation_usage: Callable[[int | None, int | None, float], None] | None = None,
-    on_validation: Callable[[str, str], None] | None = None,
+    on_validation: Callable[[str, str, tuple[PackedEvidence, ...]], None] | None = None,
 ) -> ExecutionReport:
     if settings.ai_mode != "live":
         raise QuestionServiceError("ai_disabled")
@@ -76,7 +76,7 @@ async def run_question(
             citations = await verify_citations(conditions, pack, draft, database_url=database_url)
             decision = decide_answer(request, conditions, pack, draft, citations)
             if on_validation is not None:
-                on_validation(citations.code, decision.code)
+                on_validation(citations.code, decision.code, citations.evidence)
             return decision
 
         return await execute(

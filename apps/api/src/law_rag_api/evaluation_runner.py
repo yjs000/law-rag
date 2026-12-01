@@ -27,7 +27,7 @@ from .evaluation_records import (
     write_record,
 )
 from .events import Completed, Event, Failed, Progress
-from .evidence_pack import EvidencePack, evidence_from_hit
+from .evidence_pack import EvidencePack, PackedEvidence, evidence_from_hit
 from .execution import ExecutionLimits
 from .nvidia_embeddings import BASE_URL, BoundedNVIDIAEmbeddings
 from .nvidia_generation import GENERATION_MODEL
@@ -183,7 +183,7 @@ async def run_evaluation(
                 phase = "accepted"
                 phase_started = started
                 durations: dict[str, float] = {}
-                validation: dict[str, str] = {}
+                validation: dict[str, object] = {}
                 usage: dict[str, int | float | None] = {}
 
                 def set_phase(value: str, target: dict[str, float] = durations) -> None:
@@ -197,9 +197,16 @@ async def run_evaluation(
                         set_phase(event.phase)
 
                 def validated(
-                    source_code: str, decision_code: str, target: dict[str, str] = validation
+                    source_code: str,
+                    decision_code: str,
+                    items: tuple[PackedEvidence, ...],
+                    target: dict[str, object] = validation,
                 ) -> None:
-                    target.update(source_check_code=source_code, validation_code=decision_code)
+                    target.update(
+                        source_check_code=source_code,
+                        validation_code=decision_code,
+                        cited_items=items,
+                    )
 
                 def generation_usage(
                     input_tokens: int | None,

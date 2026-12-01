@@ -160,6 +160,10 @@ def test_answer_mode_reuses_real_graph_and_records_usage_without_approving_seman
     assert receipt.phase == "validating" and receipt.terminal.answer.evidence
     assert receipt.source_check_code == "valid" and receipt.validation_code == "accepted"
     assert receipt.phase_ms["generating"] > 0
+    assert (
+        receipt.cited_items
+        and receipt.cited_items[0].evidence == receipt.terminal.answer.evidence[0]
+    )
     assert receipt.semantic_review == record.quality_acceptance == "unreviewed"
 
 

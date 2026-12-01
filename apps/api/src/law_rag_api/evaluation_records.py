@@ -39,23 +39,24 @@ class CaseRecord(Contract):
     case_id: str
     mode: EvaluationMode
     outcome: Literal["completed", "failed", "cancelled", "not_ready"]
-    failure_code: str | None = None
+    failure_code: str | None = Field(default=None, max_length=100, pattern=r"^[a-z0-9_]+$")
     phase: str | None = None
     answer_status: str | None = None
     search_status: str | None = None
     plan_result: str | None = None
-    model_calls: int | None = Field(default=0, ge=0, le=2)
-    reserved_calls: int | None = Field(default=0, ge=0, le=2)
+    model_calls: int | None = Field(default=0, ge=0, le=2, strict=True)
+    reserved_calls: int | None = Field(default=0, ge=0, le=2, strict=True)
     elapsed_ms: float = Field(ge=0, allow_inf_nan=False)
     retrieval_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     generation_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    input_tokens: int | None = Field(default=None, ge=0)
-    output_tokens: int | None = Field(default=None, ge=0)
+    input_tokens: int | None = Field(default=None, ge=0, strict=True)
+    output_tokens: int | None = Field(default=None, ge=0, strict=True)
     monetary_cost: None = None
     source_check_code: str | None = None
     validation_code: str | None = None
     phase_ms: dict[str, float] = Field(default_factory=dict)
     retrieval_items: tuple[PackedEvidence, ...] = Field(default=(), max_length=30, repr=False)
+    cited_items: tuple[PackedEvidence, ...] = Field(default=(), max_length=30, repr=False)
     terminal: Terminal | None = Field(default=None, repr=False)
     semantic_review: Literal["unreviewed"] = "unreviewed"
 
