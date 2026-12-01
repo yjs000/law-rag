@@ -13,7 +13,9 @@ class RequestLifetime:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        managed = path == "/questions" or path.startswith(("/questions/", "/sources/"))
+        managed = path == "/questions" or path.startswith(
+            ("/questions/", "/sources/", "/anonymous-owners", "/conversations")
+        )
         if scope["type"] != "http" or not managed:
             await self.app(scope, receive, send)
             return

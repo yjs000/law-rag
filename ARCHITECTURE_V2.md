@@ -2255,3 +2255,36 @@ flowchart TD
 ```
 
 근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·API 소유권 검증(RAG-108·110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
+
+
+## Project 2 — 무만료 익명 자격정보 경계 (RAG-108)
+
+발급·조회·폐기 API는 기존 대화 UUID와 별개인 bearer로 소유권을 확인한다. 토큰 원문은 발급 응답에만 반환하며 서버에는 SHA-256 digest만 저장한다. 로그인·다른 기기 이전·분실 복구·시간 기반 만료는 없다. 브라우저 저장소 연결과 대화 CRUD는 후속 RAG-110·113에서 구현한다.
+
+```mermaid
+flowchart TD
+    HTTP["1KiB 제한 / POST anonymous-owners 또는 current/discard"] --> Origin["명시 WEB_ORIGIN·JSON 검사 / 누락·null·미허용 Origin 거부"]
+    Origin --> Issue{"발급 / 폐기"}
+    Issue -->|발급| New["기존 Authorization 헤더 있으면409 / 32바이트 무작위 토큰 생성"]
+    New --> Insert["DB에는 SHA-256 digest만 INSERT / 응답 전 commit"]
+    Insert --> Credential["201 토큰 단1회 JSON / no-store / 쿠키 없음"]
+    Issue -->|폐기| Digest["Bearer 형식 검사 / digest 계산 / 형식 오류401"]
+    Digest --> Delete["같은 digest 소유자 DELETE / FK cascade / 한 트랜잭션"]
+    Delete --> Success["commit 후204 / 이미 폐기된 digest의 재시도도204"]
+    Get["GET anonymous-owners/current / Cookie 권한 없음"] --> Header["누락·잘못된 Bearer401 / DB 연결 전 검사"]
+    Header --> Owner["digest로 owner 조회·FOR KEY SHARE / 없으면401"]
+    Owner --> Info["owner UUID만 반환 / 자격정보 미반환"]
+    Owner --> Scoped["require_owned_conversation / 동일 owner·conversation FK 확인 / 타 소유자와 미존재 모두404"]
+    Insert -->|DB 실패| Fail["rollback / 고정503 / 원문·자격정보·DB 오류 미노출"]
+    Delete -->|DB 실패| Fail
+    Owner -->|DB 실패| Fail
+    HTTP --> Lifetime["RequestLifetime / 연결 종료 시 취소·await 정리"]
+    Lifetime --> Cleanup["DB context 종료·engine dispose / 대기 트랜잭션 없음"]
+    Credential --> Cleanup
+    Success --> Cleanup
+    Info --> Cleanup
+    Fail --> Cleanup
+    CORS["CORS / 명시 origin·Authorization·Content-Type 허용 / allow_credentials=False"] --> HTTP
+```
+
+근거: [anonymous_ownership.py](apps/api/src/law_rag_api/anonymous_ownership.py), [main.py](apps/api/src/law_rag_api/main.py), [request_lifetime.py](apps/api/src/law_rag_api/request_lifetime.py), [실제 DB/API 검사](apps/api/tests/test_anonymous_ownership.py). 소유권 잠금은 명시적 폐기와 저장의 경합을 직렬화하며 HTTP 종료 전에 트랜잭션을 닫는다. 후속 실행·재개는 모델 호출 동안 이 잠금을 유지하지 않고 저장 전에 다시 검사해야 한다. 폐기는 현재 chat 기록만 정리하며 후속 사실/checkpoint는 이 소유권 삭제 경계에 연결한다. 법률 근거·기존 질문 API의 권한·AI 활성화 정책은 변경하지 않는다.
