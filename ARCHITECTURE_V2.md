@@ -660,6 +660,46 @@ flowchart TD
 - 이 단계는 HWPX를 열지 않으므로 압축/XML 추출기를 추가하지 않았다. 첨부 locator는 데이터일 뿐 실행 권한이 아니며 단건 HTML 조회 중 추가 다운로드를 하지 않는다. 전체 원문은 비공개 후속 저장 대상이고 공개 fixture는 합성 구조 자료다.
 - [test_agency_documents.py](apps/api/tests/test_agency_documents.py)는 날짜 혼재·종료/정정·첨부 미확보·동일 URL 변경·범위 복원·다른 카테고리/페이지·잘림·구조/크기·429·취소·무추적을 검증한다.
 
+### 이종 공식 자료 정본·조회 관측 저장
+
+[reference_models.py](apps/api/src/law_rag_api/reference_models.py), [reference_storage.py](apps/api/src/law_rag_api/reference_storage.py), [명시적 수동 명령](apps/api/src/law_rag_api/store_reference.py), [migration0009](apps/api/migrations/versions/0009_reference_snapshots.py)는 private legal 스키마에 행정규칙·기관 안내·공고를 저장한다. 기존 법령 테이블과 벡터 테이블은 유지한다.
+
+```mermaid
+flowchart TD
+    CLI["store_reference / kind·명시 rule ID+version 또는 FAQ page·공고6323"] --> Config{"DB 설정 / localhost·개발 환경 또는 명시 allow-remote"}
+    Config -->|실패| Reject["고정 오류·종료 / 외부 수집·DB 연결 없음"]
+    Config -->|통과| Read["행정규칙 또는 KNREC 단건 읽기 / HTTP 완료·자원 닫기 / 모델 없음"]
+    Read -->|인증·조회·취소 실패| ReadFail["안전한 오류 / 취소130 / DB 연결 안 함"]
+    Read --> Document["변경 불가 읽기 정본 / 조회 시각 포함"]
+    Document --> Canonical["저장 직전 raw를 같은 계약으로 재파싱 / 요청 식별자·URL·hash·본문 위치·메타데이터 일치 검사"]
+    Canonical -->|불일치·형식 실패| Reject
+    Canonical -->|통과| Meta["JSONB 정본 metadata / 날짜·현행 관측·항목별 기준일·종료·첨부 unread / effective_until 미확인 NULL"]
+    Meta --> Begin["단일 DB 트랜잭션 / SQL10초·lock5초 / HTTP·모델 없음"]
+    Begin --> Source["reference_sources / source_kind+external_id unique / namespace source_key PK / 충돌 시 재사용"]
+    Source --> Snapshot["reference_snapshots / source_key+version_key+raw hash unique / raw·형식·최초조회·정본 metadata"]
+    Snapshot --> New{"새 snapshot인가"}
+    New -->|예| Observation["reference_observations / snapshot ID+조회시각 복합 PK / 중복은 재사용"]
+    New -->|아니요| Compare{"기존 metadata·형식 일치"}
+    Compare -->|불일치| Conflict["reference_metadata_conflict / 덮어쓰기 없이 rollback"]
+    Compare -->|일치| Observation
+    Observation --> Commit["commit / StoredReference / snapshot ID·신규여부·조회 관측 신규여부"]
+    Begin -->|DB 실패·중간 단계 실패| Rollback["전체 rollback / 안전한 reference_storage_unavailable / 기존 자료 유지"]
+    Snapshot -. DB 제약 .-> Integrity["raw SHA-256·크기·형식·JSON object 검사 / FK 삭제 제한"]
+    Observation -. UPDATE·DELETE .-> Immutable["기존 append-only trigger 재사용 / snapshot·관측 수정·삭제 거부"]
+    Snapshot -. UPDATE·DELETE .-> Immutable
+    Source -. 브라우저 접근 .-> Private["세 테이블 RLS 활성 / PUBLIC·anon·authenticated 권한 회수 / 공개 정책 없음"]
+    Commit --> Close["engine dispose / DB 연결 반환 / raw·URL·키 미출력"]
+    Conflict --> Close
+    Rollback --> Close
+    Close --> Boundary["원문 저장 완료 / 검색 ready·법률 적용 승인 아님 / RAG-82 색인·발행은 미구현"]
+```
+
+- `administrative_rule:33702`와 법령의 숫자 ID·기관 자료 ID를 섞지 않는다. 행정규칙은 공식 버전 일련번호와 raw hash를 함께 보존하고, 기관 HTML 버전은 raw hash다. 같은 버전·URL의 원문 변경도 이전 snapshot을 덮어쓰지 않는다.
+- 동일 raw를 다시 조회하면 snapshot을 재사용하고 별도의 조회시각 관측을 추가한다. 동일 snapshot·동일 시각의 재실행은 관측도 중복 생성하지 않는다. 새 확인 시각으로 최초 수집 시각이나 원문을 변경하지 않는다.
+- 모델이 만든 메타데이터를 저장하지 않는다. 입력 dataclass라도 raw 재파싱 결과와 일치해야 저장하며, 기존 snapshot의 메타데이터 충돌은 자동 수정하지 않는다. NULL 날짜·현행 플래그·종료/첨부 미검토 상태를 유효기간이나 법률 승인으로 승격하지 않는다.
+- 로컬 개발 DB에 migration0009를 명시 적용하고 실제 행정규칙·FAQ page1·공고를 각각 저장했다(3 sources·3 snapshots·3 observations, 모델0회). 새 프로세스의 동일 raw·조회시각 재실행도 snapshot/관측 신규0개였다. 기존 국가 법령6개 raw hash·snapshot과 벡터1276행(v1/v2 포함)을 보존했다. 운영 DB에는 적용하지 않았다.
+- [저장 통합검사](apps/api/tests/test_reference_storage.py)는 타입/숫자 ID 충돌·버전/원문 변경·정확한 위치·조회시각·중간 실패 원자성·변조 거부·append-only·브라우저 역할 차단을 검증한다. [수동 명령 검사](apps/api/tests/test_store_reference.py)는 원격/Production 명시 확인·HTTP 종료 후 DB 연결·취소를 검사한다. 기존 [법령 migration 검사](apps/api/tests/test_source_schema.py)의 모델 대조·왕복·정본 호환도 유지한다.
+
 ### 법령 JSON 도메인 변환
 
 [law_documents.py](apps/api/src/law_rag_api/law_documents.py)는 전송·DB·모델 SDK 없이 byte 원문과 timezone이 있는 수집 시각을 받아 변경 불가 LawDocument·Provision을 만든다.
