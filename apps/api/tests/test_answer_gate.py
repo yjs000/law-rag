@@ -544,6 +544,67 @@ def test_explicit_source_scope_and_requester_role_are_preserved(context, quote, 
     assert (result.answer is None) == (expected != "accepted")
 
 
+@pytest.mark.parametrize(
+    ("quote", "text", "expected"),
+    [
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량이 사용량보다 많으면 차액을 현금으로 받습니다.",
+            "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량이 사용량보다 많으면 전력량 차이를 별도 기준에 따라 처리합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량 차이를 금액으로 환산한 차액을 지급합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량 차이는 금전 차액이 아닙니다.",
+            "accepted",
+        ),
+        (
+            "합성: 요금의 차액 지급은 별도 기준에 따른다.",
+            "발전량에 따른 차액을 현금으로 받습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "이웃 간 거래(수요관리사업자 중개) 방식으로 거래합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개로 거래합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개 요청을 전기판매사업자가 처리합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개가 아니라 전기판매사업자의 중개입니다.",
+            "accepted",
+        ),
+    ],
+)
+def test_source_quantity_kind_and_broker_noun_phrase(context, quote, text, expected):
+    # Synthetic wording isolates the gate; it does not replace real source verification.
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = context[1].items[0].evidence.model_copy(update={"quote": quote})
+    actual = _source_relation_error(text, [source])
+    assert actual == (None if expected == "accepted" else expected)
+    guidance = source.model_copy(update={"source_kind": "agency_guidance"})
+    assert _source_relation_error(text, [guidance]) is None
+
+
 def test_relation_checks_do_not_assign_normative_scope_to_agency_guidance(context):
     from law_rag_api.answer_gate import _source_relation_error
 
