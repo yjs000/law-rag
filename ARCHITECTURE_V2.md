@@ -2131,7 +2131,7 @@ flowchart TD
     Date -->|검색 안 함| Receipt
     Raw --> Receipt
     Mode -->|answer| Question["기존 run_question·LangGraph·인용/공개 gate / query1+생성1 / 기존 종료·자원 정리"]
-    Question --> Metadata["선택적 metadata observer / 토큰·생성 시간·인용/답변 검증 코드만 / 초안·추론 없음"]
+    Question --> Metadata["선택적 관측 callback / 토큰·시간·검증 코드·제한된 정본 인용 좌표 / 초안·추론 없음"]
     Metadata --> Receipt["사례 JSON / 실제·예약 호출·단계 시간·실패·계획 결과 / 허용된 최종 응답 또는 검색 인용 / 의미 unreviewed"]
     Receipt --> Update["사례 파일·run.json 원자적 갱신 / 전체 계획·선택·실제 기록 ID 구분"]
     Update -->|다음 사례| Case
@@ -2143,10 +2143,45 @@ flowchart TD
     Failed --> Final
 ```
 
-- LangSmith tracing을 명시적으로 끄며 외부 평가 업로드·새 서비스·유료 도구를 추가하지 않는다. `run_question`의 선택적 관측 callback은 사용량과 검증 코드만 전달한다. 기존 HTTP는 callback을 전달하지 않으며 공개 응답·검증 정책을 바꾸지 않는다.
+- LangSmith tracing을 명시적으로 끄며 외부 평가 업로드·새 서비스·유료 도구를 추가하지 않는다. `run_question`의 선택적 관측 callback은 사용량·검증 코드·정본 인용 위치를 전달한다. 원문 전문이나 생성 초안을 전달하지 않는다. 기존 HTTP는 callback을 전달하지 않으며 공개 응답·검증 정책을 바꾸지 않는다.
 - 검색 모드는 생성/의미 평가와 구분한다. 날짜 추가 확인 계획을 실제 생성 답변으로 바꾸지 않으며 원래 질문·미입력 사실을 보존한다. 답변 모드는 기존 실행·질문 시작 간격·제공자 제한을 사용하고 실패를 다른 사례로 숨겨 재호출하지 않는다.
 - 비공개 산출물에는 필요한 제한된 인용/최종 답변만 있고 raw 전체·비밀값·개인정보·중간 추론을 남기지 않는다. 출력에는 고정 ID·상태·오류·건수·시간과 운영자용 산출물 위치만 나온다. 실패·취소에는 부분 기록과 아직 실행하지 않은 사례를 보존한다. `quality_acceptance=unreviewed`이며 완료 상태·정상 프로세스 종료만으로 품질을 승인하지 않는다.
 - [test_evaluation_runner.py](apps/api/tests/test_evaluation_runner.py)는 원래 요청 보존·입력/우선순위 변조 거부·네트워크 없는 dry-run·폴더/파일 권한·실제 DB와 기존 그래프·사용량·오류 비식별화·공유 접근 실패 중단·취소 기록을 검사한다. 집계/의미 검토/비교는 후속 평가 단위다.
+
+### 평가 영수증의 오프라인 집계·명시적 의미 검토·비교
+
+[report_evaluation.py](apps/api/src/law_rag_api/report_evaluation.py)는 DB·모델·외부 서비스를 호출하지 않는다.
+[evaluation_report.py](apps/api/src/law_rag_api/evaluation_report.py)는 고정 입력과 실행 영수증의 관계를 검사하고,
+[evaluation_reviews.py](apps/api/src/law_rag_api/evaluation_reviews.py)는 명시적인 검토를 정확한 실행/사례 bytes에 연결한다.
+
+```mermaid
+flowchart TD
+    CLI["report_evaluation / 저장소 밖 평가 폴더 / reviews·compare·template 선택"] --> Read["run.json·사례 파일 각각2MiB 상한 / typed 재검사 / ID·모드·상태·실제 파일 집합·clock / 읽는 동안 manifest 불변"]
+    Read -->|불일치·누락·중복·불능 수치·원본 오류 문자열| Reject["고정 오류 / 실패를 제외한 정상 표본으로 집계하지 않음"]
+    Read --> Input["고정 입력/rubric/정책 hash·필수22건 대조"]
+    Input --> Template{"새 검토 template인가"}
+    Template -->|예| Pending["실행 manifest·사례 SHA256 / 모든 차원·G01~06 unreviewed / 기존 검토 덮지 않음"]
+    Template -->|아니요| Review["명시적 reviews 선택 / run ID·manifest hash·입력 hash·사례 hash / 검토자 종류·timezone 시각·이유·실제 인용 ID"]
+    Review -->|다른 실행·변경된 응답·가이드라인 누락·근거 없는 체크| Reject
+    Review --> Auto["실행 결과·후보 상태 일치 진단 / 기준일·출처·코퍼스 identity / typed 인용 및 실행 당시 raw 검사 코드 / 의미와 구분"]
+    Auto --> Manual["주장 뒷받침·적용/사실·쉬운 설명·G01~06 별도 행렬 / 미검토·비평가를 pass로 바꾸지 않음"]
+    Manual --> Counts["계획·선택·실제 시도·미시도·실패·취소·미준비 / 전체 분모 보존 / 빈 분모 null"]
+    Counts --> Usage["알려진/모르는 실제·예약 호출 / 생성 토큰과 미확인 임베딩 토큰 구분 / n·p50·nearest-rank p95 / 실패 시간 별도 / 미확인 금액 null"]
+    Usage --> Gate["필수 사례/구조/의미 검토 부족은 not_ready / 실패·범위/날짜·명시적 의미/G 위반은 fail / 평균 상쇄 없음"]
+    Gate --> Summary["비공개 summary.json / 사례별 상태·고정 오류·측정치 / 인용문·모델 본문·검토 메모 제외"]
+    Summary --> Compare{"이전 실행 비교를 요청했는가"}
+    Compare -->|아니요| Done["운영자에게 고정 건수·판정·파일명만 출력"]
+    Compare -->|예| Basis["같은 입력/정책·모드·한국 기준일인지 검사 / 다른 identity 필드 공개 / 원래 metadata 값·본문은 제외"]
+    Basis -->|다름| Incompatible["input_compatible false / 사례 수치 차이 단정 없음"]
+    Basis -->|같음| Delta["사례별 전후 결과·오류·검토 변화 / 사용량·시간 비교 / 변경 효과의 통제 실험이라고 주장하지 않음"]
+    Incompatible --> File["comparison.json / 기존 정본 영수증·검토 파일 보존"]
+    Delta --> File
+    File --> Done
+```
+
+- 인용의 자동 검사는 wire/좌표 구조와 **실행 당시 보관 원문 검증 영수증**을 확인한다. 집계기가 원문 DB를 새로 읽어 독립 검증했다고 표시하지 않는다. 정본 인용은 선택적인 비공개 `cited_items`에 저장하며 API 공개 응답에는 추가하지 않는다. 실제 source/version/snapshot/manifest가 실행 시작 identity와 달라지면 비교 조건 변경을 드러낸다.
+- 의미 검토는 생성하지 않는다. 검토 template도 미검토 상태이며 다른 실행·변경된 사례에 재사용할 수 없다. `pass`는 해당 고정 응답의 명시적 검토 범위에 대한 판정이며 전문가 인증·일반 법률 정확도 수치가 아니다. 현재 승인 gold가 없으므로 gold recall은 null이고 후보 대응 측정은 후속 기준선 작업이다.
+- [test_evaluation_report.py](apps/api/tests/test_evaluation_report.py)는 실패 분모·빈 통계·미확인 호출/토큰·구조/의미 분리·검토 hash/이유/가이드라인/인용 연결·G 위반 비상쇄·누락/고아 영수증·잘못된 snapshot/clock·비교 조건·비식별 출력·원자적 쓰기 실패의 기존 파일 보존을 검사한다.
 
 ## 7. 검증 근거와 현재 미구현 영역
 
@@ -2167,7 +2202,7 @@ flowchart TD
 제품 범위와 답변 정책은 [Linear 태양광 법률 지원 범위·답변 정책](https://linear.app/zigu2357/document/a781a288b071)이 정본이다.
 일반 사용자의 자가소비·소규모 발전사업을 모두 대상으로 하며, 아래 기능은 이 정책의 기준일·사실 확인·근거 부족·범위 밖·시스템 실패 구분을 따르도록 구현한다.
 
-- 고정 평가셋의 검색/인용/의미적 품질 기준선. 평가 기준은 [Linear 정본](https://linear.app/zigu2357/document/89cd6e310926)과 [quality-policy.json](apps/api/evaluation/quality-policy.json)에 정의했고, 측정 실행·의미 검토·수용은 아직 완료하지 않았다. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
+- 고정 평가셋의 검색/인용/의미적 품질 기준선. 평가 기준은 [Linear 정본](https://linear.app/zigu2357/document/89cd6e310926)과 [quality-policy.json](apps/api/evaluation/quality-policy.json)에 정의했고, 실행기와 오프라인 집계·검토 연결/비교는 구현했고, 전체 기준선·실제 의미 검토·수용은 아직 완료하지 않았다. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
 - 오류·한도·복구 안내와 모바일/접근성 최종 점검. 인용 선택의 실제 원문·버전 확인 패널은 연결했다. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
 - 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.

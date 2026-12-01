@@ -119,7 +119,25 @@ uv run --directory apps/api python -m law_rag_api.evaluate --mode answer --case 
 식별자와 계획·선택·기록된 사례를 담고, 사례 파일은 최종 결과 또는 검색 근거와 실패/단계/사용량을 담는다.
 키·DB URL·원문 전문·중간 추론은 기록하지 않는다. 로컬 응답·인용 파일을 Git/Linear에 그대로 올리지 않는다.
 실행 완료/종료코드0은 의미 정확성 통과가 아니며 `quality_acceptance`는 `unreviewed`로 남는다.
-집계·의미 검토·이전 결과 비교는 후속 평가 작업에서 수행한다.
+자동 구조 집계와 명시적인 의미 검토를 분리해 출력한다. 실제 질문 해결·법률 의미의 검토 없이 통과로 처리하지 않는다.
+
+```bash
+uv run --directory apps/api python -m law_rag_api.report_evaluation "$EVALUATION_DIR" --review-template
+uv run --directory apps/api python -m law_rag_api.report_evaluation "$EVALUATION_DIR" --reviews "$EVALUATION_DIR/reviews.json"
+uv run --directory apps/api python -m law_rag_api.report_evaluation "$EVALUATION_DIR" --compare "$PREVIOUS_EVALUATION_DIR"
+```
+
+위 변수에는 실행기가 출력한 저장소 밖 폴더를 지정한다. 집계 명령은 DB·모델을 호출하지 않는다.
+`summary.json`은 고정 사례별 실행/구조/의미 상태와 건수·측정치를 담고 응답·인용문·검토 메모는 제외한다.
+빈 분모·미확인 토큰·단가는 null이며 제공자 생성 토큰과 미확인 임베딩 토큰을 섞지 않는다.
+후보 근거 대응·gold recall의 실제 측정과 전체 의미 검토는 별도 기준선/내용 검토 작업이다.
+
+`--review-template`는 실제 기록된 사례에 대해 모두 미검토인 `reviews.json`을 새로 만들며 기존 검토를 덮지 않는다.
+검토는 실행 설정과 사례 파일의 hash·입력 버전에 묶는다. 검토자 종류/시각·판정 이유·주장/적용/쉬운 설명과
+G01~G06·실제 인용 ID를 명시해야 하며 전문가 검토를 받았다고 추정하지 않는다. 단순 인용 valid나 상태 일치는 의미 pass가 아니다.
+부분 실행·실패·미검토를 숨기지 않고, G 위반은 다른 점수로 상쇄하지 않는다.
+비교는 같은 입력/정책·모드·한국 기준일을 확인하고 설정 변경과 사례별 실패/검토 차이를 표시한다.
+변경 효과를 통제한 실험이라고 자동 주장하지 않으며 의미 검토까지 비교하려면 `--previous-reviews`도 명시한다.
 
 ## 공식 참고
 
