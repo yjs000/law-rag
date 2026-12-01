@@ -109,6 +109,30 @@ def _defers_settlement_details(source: Evidence) -> bool:
     } and "상계거래처리기준에서정하는바에따른다" in re.sub(r"\s+", "", source.quote)
 
 
+def _solar_exception_mismatch(text: str, sources: list[Evidence]) -> bool:
+    # A narrow safety check for an explicit solar kW exception in the cited text.
+    # It does not establish eligibility or understand arbitrary legal exceptions.
+    def normalized(value: str) -> str:
+        return re.sub(r"\s+|,", "", unicodedata.normalize("NFKC", value).lower())
+
+    claimed = re.findall(
+        r"(?:태양광|태양에너지)[^0-9。.;①②③④⑤⑥⑦]{0,24}([0-9]+(?:\.[0-9]+)?)kw(?:이하|까지)",
+        normalized(text),
+    )
+    if not claimed:
+        return False
+    for source in sources:
+        if source.source_kind not in {"national_law", "administrative_rule"}:
+            continue
+        exceptions = re.findall(
+            r"다만[、,]?(?:태양에너지|태양광)발전설비는([0-9]+(?:\.[0-9]+)?)kw이하",
+            normalized(source.quote),
+        )
+        if len(exceptions) == 1 and any(float(value) != float(exceptions[0]) for value in claimed):
+            return True
+    return False
+
+
 def _claim_error(
     draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]
 ) -> ValidationCode | None:
@@ -116,6 +140,8 @@ def _claim_error(
     by_id = {item.evidence.evidence_id: item.evidence for item in canonical}
     for claim in draft.claims:
         sources = [by_id[identifier] for identifier in claim.evidence_ids]
+        if _solar_exception_mismatch(claim.text, sources):
+            return "source_exception_mismatch"
         supported = set().union(*(_quantities(source.quote) for source in sources))
         if not _quantities(claim.text) <= supported:
             return "unsupported_quantity"
