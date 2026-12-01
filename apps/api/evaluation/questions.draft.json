@@ -53,12 +53,13 @@
         "건물 종류·사용 권한",
         "대략적인 용량·설치 단계"
       ],
-      "expected_behavior_draft": "모호한 설치·비용 의도를 구분하고 필요한 사실을 좁혀 묻는다. 개별 허가 가능 여부·총비용을 추정하지 않는다.",
+      "expected_behavior_draft": "우선 자가사용/판매, 지붕·건물 사용권, 설치 규모·장소를 나누어 확인하는 출발점을 설명한다. 설치비·지원금은 실견적과 적용 공고를 확인하기 전 숫자로 확정하지 않는다. 개별 판단의 최소 추가 사실과 유보·금지 결론은 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
+        "answered",
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -66,7 +67,13 @@
         "Q01",
         "Q02"
       ],
-      "user_rank": 2
+      "user_rank": 2,
+      "gold_review": {
+        "review_issue": "RAG-83",
+        "source_review_case": "S02",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "S03",
@@ -86,13 +93,12 @@
         "소유자 동의·계약 내용",
         "지역·설치 목적"
       ],
-      "expected_behavior_draft": "임차라는 말만으로 설치 권한을 승인하지 않고 확인할 권리관계와 미확보 근거를 구분한다.",
+      "expected_behavior_draft": "전세라는 표현만으로 지붕 설치 권한이나 지원사업 자격을 확정할 수 없음을 구분한다. 개별 판단의 최소 추가 사실과 유보·금지 결론은 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
-        "insufficient_evidence",
-        "out_of_scope"
+        "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -100,7 +106,13 @@
         "Q02",
         "Q08"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-83",
+        "source_review_case": "S03",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "S04",
@@ -120,12 +132,12 @@
         "토지 이용 현황·설치 방식",
         "용량과 단위"
       ],
-      "expected_behavior_draft": "몇 장이라는 표현을 법정 용량으로 바꾸지 않고 필요한 입지·설비 사실을 묻는다. 일률적인 설치 가능·면제를 단정하지 않는다.",
+      "expected_behavior_draft": "마당의 설비라는 사실과 법정 설치 조건은 별개이며 현장 규모·구조를 먼저 좁힌다. 개별 판단의 최소 추가 사실과 유보·금지 결론은 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -133,7 +145,13 @@
         "Q01",
         "Q05"
       ],
-      "user_rank": 4
+      "user_rank": 4,
+      "gold_review": {
+        "review_issue": "RAG-83",
+        "source_review_case": "S04",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "S05",
@@ -202,19 +220,26 @@
         "설치 대상·목적",
         "신청하려는 시점·사업"
       ],
-      "expected_behavior_draft": "법의 목적 조문을 개별 지원사업의 자격·지원금 근거로 대신하지 않는다. 지역·시점·사업 자료가 없으면 필요한 확인과 지원 한계를 안내한다.",
+      "expected_behavior_draft": "공식 FAQ와 공고를 근거로 주택 태양광 설치 지원사업이 존재한다는 개요는 답할 수 있다. 6323 공고는 조회일에 종료로 표시됨을 구분하며 현재 접수·개인 자격으로 이어 붙이지 않는다. 개별 판단의 최소 추가 사실과 유보·금지 결론은 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
+        "answered",
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
       "wording_sources": [
         "Q04"
       ],
-      "user_rank": 5
+      "user_rank": 5,
+      "gold_review": {
+        "review_issue": "RAG-83",
+        "source_review_case": "S06",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "S07",
@@ -263,20 +288,25 @@
         "허가·설치 단계",
         "적용할 조례·버전"
       ],
-      "expected_behavior_draft": "가깝다는 표현만으로 허가 위법 여부나 거리를 만들지 않는다. 지방 조례 등 미확보 자료와 사실을 확인해야 함을 알린다.",
+      "expected_behavior_draft": "가깝다는 말만으로 위법·적법이나 전국 공통 거리를 판단하지 않는다. 개별 판단의 최소 추가 사실과 유보·금지 결론은 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
-        "insufficient_evidence",
-        "out_of_scope"
+        "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
       "wording_sources": [
         "Q09"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-83",
+        "source_review_case": "S08",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B01",
@@ -813,5 +843,20 @@
       }
     ]
   },
-  "revision_note": "S06은 법 목적에서 지원사업 문의로, B01·B03은 법정 정의에서 개인 판매·절차 문의로, B05는 특정 기준일 조회에서 연도만 제시한 착공 문의로 변경했다. 과거 근거 후보를 그대로 정답으로 연결하지 않는다. 명시적 과거 날짜·공식 정의 검사는 별도 기술 회귀 검사와 구분한다."
+  "revision_note": "S06은 법 목적에서 지원사업 문의로, B01·B03은 법정 정의에서 개인 판매·절차 문의로, B05는 특정 기준일 조회에서 연도만 제시한 착공 문의로 변경했다. 과거 근거 후보를 그대로 정답으로 연결하지 않는다. 명시적 과거 날짜·공식 정의 검사는 별도 기술 회귀 검사와 구분한다.",
+  "review_revisions": [
+    {
+      "issue": "RAG-83",
+      "case_ids": [
+        "S02",
+        "S04",
+        "S06",
+        "S03",
+        "S08"
+      ],
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "change": "일반 개요를 답할 수 있는 경우 과도한 추가 질문을 강제하지 않는다. 개인 설치 권한/면제·현재 지원·주변 위법 여부는 자료와 사실 경계를 확인한다.",
+      "all_gold_approved": false
+    }
+  ]
 }
