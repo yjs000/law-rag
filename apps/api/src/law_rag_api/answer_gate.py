@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from decimal import Decimal, localcontext
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -86,20 +87,62 @@ def _literal_known_facts(query: str) -> set[ClarificationField]:
     return known
 
 
+_UNIT_ALIASES = {
+    "킬로와트시": "kwh",
+    "킬로와트": "kw",
+    "메가와트": "mw",
+    "와트": "w",
+    "제곱미터": "m2",
+    "퍼센트": "%",
+    **{
+        unit: unit
+        for unit in (
+            "kwh",
+            "kw",
+            "mw",
+            "w",
+            "%",
+            "원",
+            "개월",
+            "년",
+            "일",
+            "시간",
+            "미터",
+            "m2",
+            "m",
+            "가구",
+            "세대",
+            "배",
+        )
+    },
+}
+_UNIT_ALIASES["미터"] = "m"
 _QUANTITY = re.compile(
-    r"(?<![0-9A-Za-z_.])[-+]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?\s*"
-    r"(?:kwh|kw|mw|w|%|퍼센트|억\s*원|만\s*원|천\s*원|원|개월|년|일|시간|미터|m2|m|가구|세대|배)"
-    r"(?![a-z0-9])"
+    r"(?<![0-9A-Za-z_.,])(?P<number>[-+]?[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*"
+    r"(?P<scale>천|만|억)?\s*(?P<unit>"
+    + "|".join(re.escape(unit) for unit in sorted(_UNIT_ALIASES, key=len, reverse=True))
+    + r")(?![a-z0-9])"
 )
+_SCALE = {None: 1, "천": 1000, "만": 10000, "억": 100000000}
 _AGENCY_DECISION = re.compile(
     r"(?:지원|보조금|신청|접수|허가|검사|지급).{0,16}"
     r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)|현재(?:에도)?\s*적용"
 )
 
 
-def _quantities(value: str) -> set[str]:
+def _quantities(value: str) -> set[tuple[Decimal, str]]:
+    # Exact spelling equivalence only. No cross-unit conversion or applicability inference.
     normalized = unicodedata.normalize("NFKC", value).lower()
-    return {re.sub(r"\s+|,", "", match[0]) for match in _QUANTITY.finditer(normalized)}
+    with localcontext() as context:
+        # Multiplication by a Korean magnitude must not round long source numbers.
+        context.prec = max(28, len(normalized) + 8)
+        return {
+            (
+                Decimal(match["number"].replace(",", "")) * _SCALE[match["scale"]],
+                _UNIT_ALIASES[match["unit"]],
+            )
+            for match in _QUANTITY.finditer(normalized)
+        }
 
 
 def _defers_settlement_details(source: Evidence) -> bool:

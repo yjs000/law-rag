@@ -619,3 +619,55 @@ def test_relation_checks_do_not_assign_normative_scope_to_agency_guidance(contex
         )
     )
     assert _source_relation_error("이격거리 규제가 적용되지 않습니다.", [source]) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "claim", "expected"),
+    [
+        ("합성: 설비용량 1킬로와트", "설비용량 1kW", "accepted"),
+        ("합성: 면적 10제곱미터", "면적 10㎡", "accepted"),
+        ("합성: 면적 1천제곱미터", "면적 1,000m²", "accepted"),
+        ("합성: 설비용량 1kW", "설비용량 1킬로와트", "accepted"),
+        ("합성: 전력량 10킬로와트시", "전력량 10kWh", "accepted"),
+        ("합성: 금액 1만원", "금액 10000원", "accepted"),
+        ("합성: 면적 1,000.5㎡", "면적 1000.50제곱미터", "accepted"),
+        ("합성: 비율 10퍼센트", "비율 10%", "accepted"),
+        ("합성: 설비용량 1킬로와트", "설비용량 2kW", "unsupported_quantity"),
+        ("합성: 설비용량 1kW", "설비용량 2킬로와트", "unsupported_quantity"),
+        ("합성: 설비용량 10kW", "전력량 10kWh", "unsupported_quantity"),
+        ("합성: 전력량 10킬로와트시", "설비용량 10킬로와트", "unsupported_quantity"),
+        ("합성: 설비용량 1MW", "설비용량 1000kW", "unsupported_quantity"),
+        ("합성: 면적 10㎡", "거리 10m", "unsupported_quantity"),
+        ("합성: 금액 1만원", "금액 1억원", "unsupported_quantity"),
+        ("합성: 비율 10%", "비율 -10퍼센트", "unsupported_quantity"),
+        ("합성: 면적 1000.5㎡", "면적 1001㎡", "unsupported_quantity"),
+        (
+            "합성: 금액 1234567890123456789012345678901원",
+            "금액 1234567890123456789012345678902원",
+            "unsupported_quantity",
+        ),
+    ],
+)
+def test_exact_quantity_spellings_preserve_value_dimension_and_sign(
+    context, source, claim, expected
+):
+    from law_rag_api.contracts import CitationLocation
+
+    original = context[1].items[0]
+    evidence = original.evidence.model_copy(
+        update={
+            "quote": source,
+            "location": CitationLocation(article="제1조", start=0, end=len(source)),
+        }
+    )
+    item = original.model_copy(update={"evidence": evidence})
+    result = decide(
+        context,
+        generated=AnswerDraft.model_validate(
+            draft(claims=[{"text": claim, "evidence_ids": [evidence.evidence_id]}])
+        ),
+        pack=context[1].model_copy(update={"items": (item,)}),
+        checked=CitationCheck(code="valid", evidence=(item,)),
+    )
+    assert result.code == expected
+    assert (result.answer is None) == (expected != "accepted")
