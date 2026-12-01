@@ -21,8 +21,8 @@ export async function streamQuestion(
 ): Promise<Terminal> {
   const checked = questionRequestSchema.safeParse(question)
   if (!checked.success) throw new ApiError('invalid_request')
-  const timeout = options.timeoutMs ?? 70_000
-  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 70_000)
+  const timeout = options.timeoutMs ?? 300_000
+  if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 300_000)
     throw new ApiError('invalid_request')
   options.signal?.throwIfAborted()
   const transport = new AbortController()

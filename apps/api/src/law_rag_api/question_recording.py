@@ -34,10 +34,10 @@ from .events import (
 from .execution import ExecutionLimits, ExecutionReport, Terminal
 from .question_failures import question_failure
 from .question_idempotency import existing_submission, question_fingerprint
+from .request_limits import EXECUTION_TIMEOUT_SECONDS, TRANSPORT_TIMEOUT_SECONDS
 from .settings import Settings
 
 RECORD_SECONDS = 5
-RECORDED_REQUEST_SECONDS = 60
 
 
 class RecordProtocolError(Exception):
@@ -239,7 +239,10 @@ async def run_recorded_question(
             on_event(event)
 
     try:
-        seconds = RECORDED_REQUEST_SECONDS - (time.monotonic() - record.entered) - RECORD_SECONDS
+        seconds = min(
+            EXECUTION_TIMEOUT_SECONDS,
+            TRANSPORT_TIMEOUT_SECONDS - (time.monotonic() - record.entered) - RECORD_SECONDS,
+        )
         if seconds <= 0:
             raise TimeoutError
         async with asyncio.timeout(seconds):

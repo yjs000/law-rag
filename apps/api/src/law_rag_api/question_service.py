@@ -18,6 +18,7 @@ from .nvidia_generation import BoundedNVIDIAGeneration, GenerationError
 from .provider_budget import open_provider_budget
 from .question_admission import question_slot
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
+from .request_limits import GENERATION_TIMEOUT_SECONDS, VALIDATION_RESERVE_SECONDS
 from .retrieval import retrieve_published
 from .search_policy import SearchConditions
 from .settings import Settings
@@ -65,8 +66,16 @@ async def run_question(
         async def generate(
             value: QuestionRequest, pack: EvidencePack, seconds: float
         ) -> GenerationResult:
+            if seconds <= VALIDATION_RESERVE_SECONDS:
+                raise GenerationError("generation_timeout")
             try:
-                result = await generator.generate(value, pack, total_seconds=min(45, seconds))
+                result = await generator.generate(
+                    value,
+                    pack,
+                    total_seconds=min(
+                        GENERATION_TIMEOUT_SECONDS, seconds - VALIDATION_RESERVE_SECONDS
+                    ),
+                )
             except GenerationError as error:
                 if error.output_failure is not None and on_generation_failure is not None:
                     on_generation_failure(error.output_failure)

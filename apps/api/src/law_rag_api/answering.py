@@ -20,6 +20,8 @@ type ClarificationField = Literal[
     "contract",
     "change",
     "distance",
+    "reported_rule",
+    "installation_form",
 ]
 
 type RefusalReason = Literal[
@@ -37,7 +39,14 @@ class AnswerDraft(Contract):
 
     status: Literal["answered", "needs_clarification", "insufficient_evidence", "out_of_scope"]
     claims: tuple[Claim, ...] = Field(max_length=30, repr=False)
-    questions: tuple[ClarificationField, ...] = Field(max_length=3, repr=False)
+    questions: tuple[ClarificationField, ...] = Field(
+        max_length=3,
+        repr=False,
+        description=(
+            "Missing facts only. reported_rule: which procedure/threshold the user heard about; "
+            "installation_form: intended height and how the installation is fixed to the ground."
+        ),
+    )
     reason: Literal["not_found"] | None
     explanation: RefusalReason | None = Field(repr=False)
 
@@ -85,6 +94,7 @@ type ValidationCode = Literal[
     "source_exception_mismatch",
     "source_scope_mismatch",
     "source_role_mismatch",
+    "source_quantity_kind_mismatch",
     "missing_guidance_date",
     "conflicting_guidance_date",
     "missing_source_condition",

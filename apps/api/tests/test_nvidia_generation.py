@@ -305,7 +305,7 @@ def test_empty_or_oversized_input_is_not_sent(context):
         {"max_tokens": 0},
         {"max_tokens": 4097},
         {"request_seconds": float("nan")},
-        {"total_seconds": 121},
+        {"total_seconds": 291},
         {"reasoning_effort": "unexpected"},
     ],
 )

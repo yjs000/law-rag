@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .database import create_async_database_engine
+from .request_limits import EXECUTION_TIMEOUT_SECONDS
 
 
 class ProviderBudgetError(Exception):
@@ -66,7 +67,7 @@ class ProviderBudget:
         if (
             type(timeout_seconds) not in {int, float}
             or not math.isfinite(timeout_seconds)
-            or not 0 < timeout_seconds <= 120
+            or not 0 < timeout_seconds <= EXECUTION_TIMEOUT_SECONDS
         ):
             raise ProviderBudgetError("invalid_provider_wait")
         try:

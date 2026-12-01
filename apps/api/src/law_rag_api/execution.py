@@ -18,6 +18,7 @@ from .events import Cancelled, Completed, Event, EventSequence, Failed, FailureC
 from .evidence_pack import EvidencePack, EvidencePackError
 from .nvidia_generation import GenerationError
 from .rag_graph import RAGWorkflow, RunResult, Validate
+from .request_limits import EXECUTION_TIMEOUT_SECONDS
 from .retrieval import RetrievalError
 from .search_policy import SearchConditions
 
@@ -29,14 +30,14 @@ type Phase = Literal["accepted", "retrieving", "generating", "validating"]
 
 @dataclass(frozen=True)
 class ExecutionLimits:
-    total_seconds: float = 60
+    total_seconds: float = EXECUTION_TIMEOUT_SECONDS
     max_model_calls: int = 2
 
     def __post_init__(self) -> None:
         if (
             type(self.total_seconds) not in {int, float}
             or not math.isfinite(self.total_seconds)
-            or not 0 < self.total_seconds <= 120
+            or not 0 < self.total_seconds <= EXECUTION_TIMEOUT_SECONDS
             or type(self.max_model_calls) is not int
             or not 0 <= self.max_model_calls <= 2
         ):

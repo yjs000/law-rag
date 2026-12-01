@@ -11,10 +11,10 @@
   },
   "scripts": {
     "dev:web": "npm run dev --workspace @law-rag/web",
-    "dev:api": "uv run --directory apps/api uvicorn law_rag_api.main:app --reload --no-access-log",
+    "dev:api": "uv run --directory apps/api python --check-hash-based-pycs always -m uvicorn law_rag_api.main:app --reload --no-access-log",
     "build": "npm run build --workspace @law-rag/web",
     "check:web": "npm run check --workspace @law-rag/web",
-    "check:api": "uv run --directory apps/api ruff check . && uv run --directory apps/api ruff format --check . && uv run --directory apps/api mypy src && uv run --directory apps/api pytest",
+    "check:api": "uv run --directory apps/api ruff check . && uv run --directory apps/api ruff format --check . && uv run --directory apps/api mypy src && uv run --directory apps/api python --check-hash-based-pycs always -m pytest",
     "check": "npm run check:web && npm run check:api",
     "format": "prettier --write package.json README.md apps/web && uv run --directory apps/api ruff format .",
     "format:check": "prettier --check package.json README.md apps/web"

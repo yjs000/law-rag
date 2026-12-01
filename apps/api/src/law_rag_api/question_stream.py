@@ -33,9 +33,10 @@ from .question_recording import (
     run_recorded_question,
 )
 from .question_service import run_question
+from .request_limits import TRANSPORT_TIMEOUT_SECONDS
 from .settings import Settings
 
-STREAM_TIMEOUT_SECONDS = 65
+STREAM_TIMEOUT_SECONDS = TRANSPORT_TIMEOUT_SECONDS
 _PHASES = PROGRESS_PHASE_ORDER
 
 

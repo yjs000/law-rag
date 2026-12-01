@@ -411,6 +411,8 @@ def test_future_and_ambiguous_historical_conditions_do_not_publish_claims(contex
         ),
         ("태양에너지 발전설비는 10kW까지 상계할 수 있습니다.", "source_exception_mismatch"),
         ("태양광 발전설비는 1,000 kW 이하로 합니다.", "accepted"),
+        ("태양광 발전설비는 1000킬로와트 이하로 합니다.", "accepted"),
+        ("태양광 발전설비는 10킬로와트 이하로 합니다.", "source_exception_mismatch"),
         ("일반 발전설비는 10kW 이하, 태양광 발전설비는 1000kW 이하입니다.", "accepted"),
         ("상계거래에는 설비 종류에 따른 용량 조건이 있습니다.", "accepted"),
     ],
@@ -470,6 +472,21 @@ def test_solar_exception_check_requires_an_explicit_normative_source_exception(c
             "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
             "지붕형 태양광발전설비는 이격거리 규제가 적용되지 않습니다.",
             "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "자가소비용·지붕형 태양광은 개발행위허가 시 이격거리 적용 예외가 인정됩니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리 적용 예외가 인정됩니다.",
+            "accepted",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "모든 이격거리 적용 예외가 인정된다고 단정할 수 없습니다.",
+            "accepted",
         ),
         (
             "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
@@ -544,6 +561,67 @@ def test_explicit_source_scope_and_requester_role_are_preserved(context, quote, 
     assert (result.answer is None) == (expected != "accepted")
 
 
+@pytest.mark.parametrize(
+    ("quote", "text", "expected"),
+    [
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량이 사용량보다 많으면 차액을 현금으로 받습니다.",
+            "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량이 사용량보다 많으면 전력량 차이를 별도 기준에 따라 처리합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량 차이를 금액으로 환산한 차액을 지급합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전량 차이는 금전 차액이 아닙니다.",
+            "accepted",
+        ),
+        (
+            "합성: 요금의 차액 지급은 별도 기준에 따른다.",
+            "발전량에 따른 차액을 현금으로 받습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "이웃 간 거래(수요관리사업자 중개) 방식으로 거래합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개로 거래합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개 요청을 전기판매사업자가 처리합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자의 중개가 아니라 전기판매사업자의 중개입니다.",
+            "accepted",
+        ),
+    ],
+)
+def test_source_quantity_kind_and_broker_noun_phrase(context, quote, text, expected):
+    # Synthetic wording isolates the gate; it does not replace real source verification.
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = context[1].items[0].evidence.model_copy(update={"quote": quote})
+    actual = _source_relation_error(text, [source])
+    assert actual == (None if expected == "accepted" else expected)
+    guidance = source.model_copy(update={"source_kind": "agency_guidance"})
+    assert _source_relation_error(text, [guidance]) is None
+
+
 def test_relation_checks_do_not_assign_normative_scope_to_agency_guidance(context):
     from law_rag_api.answer_gate import _source_relation_error
 
@@ -558,3 +636,109 @@ def test_relation_checks_do_not_assign_normative_scope_to_agency_guidance(contex
         )
     )
     assert _source_relation_error("이격거리 규제가 적용되지 않습니다.", [source]) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "claim", "expected"),
+    [
+        ("합성: 설비용량 1킬로와트", "설비용량 1kW", "accepted"),
+        ("합성: 면적 10제곱미터", "면적 10㎡", "accepted"),
+        ("합성: 면적 1천제곱미터", "면적 1,000m²", "accepted"),
+        ("합성: 설비용량 1kW", "설비용량 1킬로와트", "accepted"),
+        ("합성: 전력량 10킬로와트시", "전력량 10kWh", "accepted"),
+        ("합성: 금액 1만원", "금액 10000원", "accepted"),
+        ("합성: 면적 1,000.5㎡", "면적 1000.50제곱미터", "accepted"),
+        ("합성: 비율 10퍼센트", "비율 10%", "accepted"),
+        ("합성: 설비용량 1킬로와트", "설비용량 2kW", "unsupported_quantity"),
+        ("합성: 설비용량 1kW", "설비용량 2킬로와트", "unsupported_quantity"),
+        ("합성: 설비용량 10kW", "전력량 10kWh", "unsupported_quantity"),
+        ("합성: 전력량 10킬로와트시", "설비용량 10킬로와트", "unsupported_quantity"),
+        ("합성: 설비용량 1MW", "설비용량 1000kW", "unsupported_quantity"),
+        ("합성: 면적 10㎡", "거리 10m", "unsupported_quantity"),
+        ("합성: 금액 1만원", "금액 1억원", "unsupported_quantity"),
+        ("합성: 비율 10%", "비율 -10퍼센트", "unsupported_quantity"),
+        ("합성: 면적 1000.5㎡", "면적 1001㎡", "unsupported_quantity"),
+        (
+            "합성: 금액 1234567890123456789012345678901원",
+            "금액 1234567890123456789012345678902원",
+            "unsupported_quantity",
+        ),
+    ],
+)
+def test_exact_quantity_spellings_preserve_value_dimension_and_sign(
+    context, source, claim, expected
+):
+    from law_rag_api.contracts import CitationLocation
+
+    original = context[1].items[0]
+    evidence = original.evidence.model_copy(
+        update={
+            "quote": source,
+            "location": CitationLocation(article="제1조", start=0, end=len(source)),
+        }
+    )
+    item = original.model_copy(update={"evidence": evidence})
+    result = decide(
+        context,
+        generated=AnswerDraft.model_validate(
+            draft(claims=[{"text": claim, "evidence_ids": [evidence.evidence_id]}])
+        ),
+        pack=context[1].model_copy(update={"items": (item,)}),
+        checked=CitationCheck(code="valid", evidence=(item,)),
+    )
+    assert result.code == expected
+    assert (result.answer is None) == (expected != "accepted")
+
+
+@pytest.mark.parametrize(
+    ("field", "question", "expected"),
+    [
+        (
+            "reported_rule",
+            "태양광 몇 킬로까지는 그냥 해도 된다고 들었는데 맞나요?",
+            "어떤 허가나 신고가 면제된다는 말을 들으셨나요?",
+        ),
+        (
+            "installation_form",
+            "마당에 태양광 몇 장 놓고 집에서 쓰려고 하는데 그냥 설치해도 되나요?",
+            "설비의 대략적인 높이와 땅에 고정하는 방식",
+        ),
+        (
+            "stage",
+            "집 근처에 태양광 들어온다는데 이렇게 가까워도 되는 건가요?",
+            "현재 설치 계획이나 허가·공사는 어느 단계인가요?",
+        ),
+    ],
+)
+def test_missing_rule_and_installation_facts_use_bounded_neutral_questions(
+    context, field, question, expected
+):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=[field])
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=question
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.code == "accepted"
+    assert expected in result.answer.questions[0]
+    assert "진행하셨" not in result.answer.questions[0]
+
+
+def test_explicit_solar_exception_is_preserved_in_korean_unit_spelling(context):
+    from law_rag_api.answer_gate import _solar_exception_mismatch
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={
+                "quote": (
+                    "합성: 일반 설비 10킬로와트 이하. "
+                    "다만, 태양에너지 발전설비는 1000킬로와트 이하로 한다."
+                ),
+            }
+        )
+    )
+    assert _solar_exception_mismatch("태양광 발전설비는 10kW 이하입니다.", [source])
+    assert not _solar_exception_mismatch("태양광 발전설비는 1000킬로와트 이하입니다.", [source])

@@ -24,6 +24,8 @@ def config(mode="live"):
 
 def runner(engine, calls):
     async def run(request_id, question, settings, *, on_event=None, now=None, limits=None):
+        # The recording path must preserve the shared five-minute policy, not the old 60s cap.
+        assert limits is not None and 60 < limits.total_seconds <= 290
         calls.append(question.model_dump(mode="json"))
         assert set(calls[-1]) == {"question", "region", "purpose", "as_of", "event_date"}
         with engine.begin() as connection:

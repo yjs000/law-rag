@@ -12,11 +12,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .database import create_async_database_engine, schema_is_missing
+from .request_limits import ADMISSION_TIMEOUT_SECONDS, QUESTION_LEASE_SECONDS
 
-# No more than two bounded 120-second executions; crashed workers expire after 150s.
+# No more than two bounded executions; a crashed worker lease outlives cleanup.
 MAX_CONCURRENT_QUESTIONS = 2
 QUESTION_START_INTERVAL_SECONDS = 3
-LEASE_SECONDS = 150
+LEASE_SECONDS = QUESTION_LEASE_SECONDS
 CLEANUP_SECONDS = 10
 
 
@@ -117,8 +118,8 @@ async def question_slot(
     try:
         await acquire_question(engine, request_id, rpm=rpm)
         acquired = True
-        # This outer deadline includes adapter setup; the inner workflow is <=120s.
-        async with asyncio.timeout(125):
+        # Includes adapter setup; the inner workflow reserves verification/cleanup time.
+        async with asyncio.timeout(ADMISSION_TIMEOUT_SECONDS):
             yield
     finally:
 
