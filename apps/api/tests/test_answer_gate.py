@@ -400,3 +400,64 @@ def test_future_and_ambiguous_historical_conditions_do_not_publish_claims(contex
     past = replace(selected, as_of=pack.as_of - timedelta(days=1), mode="historical")
     result = decide(context, conditions=past, pack=pack.model_copy(update={"as_of": past.as_of}))
     assert result.answer.status == "needs_clarification"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "태양광 설비용량 10kW 이하인 경우 상계거래, 초과하면 이웃간 거래입니다.",
+            "source_exception_mismatch",
+        ),
+        ("태양에너지 발전설비는 10kW까지 상계할 수 있습니다.", "source_exception_mismatch"),
+        ("태양광 발전설비는 1,000 kW 이하로 합니다.", "accepted"),
+        ("일반 발전설비는 10kW 이하, 태양광 발전설비는 1000kW 이하입니다.", "accepted"),
+        ("상계거래에는 설비 종류에 따른 용량 조건이 있습니다.", "accepted"),
+    ],
+)
+def test_explicit_solar_capacity_exception_is_not_reassigned_to_the_general_limit(
+    context, text, expected
+):
+    from law_rag_api.contracts import CitationLocation
+
+    quote = "합성 예시: 발전설비용량 10kW 이하. 다만, 태양에너지 발전설비는 1000kW 이하로 한다."
+    original = context[1].items[0]
+    evidence = original.evidence.model_copy(
+        update={
+            "quote": quote,
+            "location": CitationLocation(article="제1조", start=0, end=len(quote)),
+        }
+    )
+    item = original.model_copy(update={"evidence": evidence})
+    pack = context[1].model_copy(update={"items": (item,)})
+    result = decide(
+        context,
+        generated=AnswerDraft.model_validate(
+            draft(
+                claims=[
+                    {
+                        "text": text,
+                        "evidence_ids": [evidence.evidence_id],
+                    }
+                ]
+            )
+        ),
+        pack=pack,
+        checked=CitationCheck(code="valid", evidence=(item,)),
+    )
+    assert result.code == expected
+    assert (result.answer is None) == (expected != "accepted")
+
+
+def test_solar_exception_check_requires_an_explicit_normative_source_exception(context):
+    from law_rag_api.answer_gate import _solar_exception_mismatch
+
+    source = context[1].items[0].evidence
+    assert not _solar_exception_mismatch("태양광 설비용량 10kW 이하입니다.", [source])
+    guidance = source.model_copy(
+        update={
+            "source_kind": "agency_guidance",
+            "quote": "다만, 태양에너지 발전설비는 1000kW 이하로 한다.",
+        }
+    )
+    assert not _solar_exception_mismatch("태양광 설비용량 10kW 이하입니다.", [guidance])
