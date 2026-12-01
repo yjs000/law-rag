@@ -331,6 +331,8 @@ def decide_answer(
     pack: EvidencePack,
     draft: AnswerDraft,
     citations: CitationCheck,
+    *,
+    confirmed_fact_keys: frozenset[ClarificationField] = frozenset(),
 ) -> ValidationDecision:
     if pack.status == "not_ready":
         raise GraphError("corpus_not_ready")
@@ -375,7 +377,7 @@ def decide_answer(
         if _UNSUPPORTED_MATERIAL.search(conditions.query):
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
-            omitted = _literal_known_facts(conditions.query)
+            omitted = _literal_known_facts(conditions.query) | set(confirmed_fact_keys)
             fields = draft.questions
             if re.search(
                 r"(?:점검|검사).{0,12}(?:연락|통보)|(?:연락|통보).{0,16}(?:점검|검사)",

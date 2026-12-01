@@ -2597,3 +2597,36 @@ flowchart TD
 ```
 
 근거: [context_budget.py](apps/api/src/law_rag_api/context_budget.py), [원문 사전 상한·추가 페이지](apps/api/src/law_rag_api/context_loading.py), [바이트 경계·불완전 packet 차단 검사](apps/api/tests/test_context_budget.py), [실제 DB 추가 조회·상한 검사](apps/api/tests/test_context_loading.py). 사실 예산 초과나 필수 선행 발언 누락이면 확인 후 재질문해야 한다. `not_confirmed_fact_keys`는 현재 확인값이 없다는 뜻이며 0·false·해당 없음으로 대체하지 않는다. 제외된 이전 주제 키와 바이트 때문에 제외한 항목은 따로 보존한다. 추가 조회는 주제 시작과 현재 입력 순번 안에서만 가능하며 원문·토큰·비밀값을 로그에 남기지 않는다. 이 단계는 모델을 호출하지 않으므로 실제 토큰·비용 측정 성공을 주장하지 않는다.
+
+## Project 2 — 선택 사실의 검색·생성·추가 질문 연결 (RAG-123)
+
+대화에 기록한 live 질문만 서버가 현재 실행의 원문 ID로 문맥을 준비한다. 사용자가 보낸 원문 DTO는 그대로 저장하고, 확인된 목적·지역·사건 날짜만 별도의 유효 검색 DTO에 채운다. 용량 등은 단위·출처·버전을 유지한 비법률 문맥으로 전달한다. 선택·추가 조회·검색 질의 크기가 불충분하면 고정 추가 질문으로 종료하며 모델을 호출하지 않는다.
+
+```mermaid
+flowchart TD
+    Recorded["RAG-111/112 / 원문·running 선저장 / 같은 키 재생은 문맥 재실행 없음"] --> Prepare["최대5초 인증·대화 잠금 / 현재 실행 user_message_id로 선택121·예산122 / 필요 시 추가페이지1회"]
+    Prepare -->|부족·충돌·긴 검색질의·날짜 미확인| Clarify["accepted + 코드가 만든 needs_clarification / 원문·입력 유지 / 모델0회"]
+    Prepare --> Compile["원문 question 불변 / 현재 명시 필드 우선 / 확인된 purpose·region·event_date 타입 검증"]
+    Compile --> Snapshot["선택 원문 ID·기억 버전·주제 범위 SHA-256 / 읽기 tx 종료"]
+    Snapshot --> Execute["기존 실행290초·모델최대2회·공유 계정 예산 / 모델 중 DB tx 없음"]
+    Execute --> Search["검색만 같은주제 user 발언+확인값으로 보완 / 최대4000 codepoints / 공식 자료 검색·EvidencePack 재사용"]
+    Search --> Generate["기존 NVIDIA 단일요청 / 원래 질문·확인 사실·미확인 발언 역할 분리 / 문맥32KiB·전체 prompt 기존상한 검사"]
+    Generate --> Gate["기존 원문 인용 검증·답변 공개 게이트 / 기억 ID는 evidence_id 아님 / 확인된 사실의 중복 질문 제외"]
+    Gate --> Guard["최대5초 재인증·선택 snapshot 재검사 / 최종 이벤트는 아직 비공개"]
+    Guard -->|변경| Changed["이전 조건의 답변 대신 고정 재확인 / 추가 모델 호출 없음"]
+    Guard -->|검사 실패| Failed["timeout/upstream_unavailable / 정상 답변으로 바꾸지 않음"]
+    Guard -->|유효| Finalize["최대5초 tx / 대화 FOR UPDATE / 같은 트랜잭션에서 snapshot 재검사와 terminal 저장"]
+    Changed --> Finalize
+    Failed --> Finalize
+    Clarify --> Finalize
+    Finalize -->|검사와 저장 사이 정정 경쟁| Canonical["공개 전 최종 needs_clarification 확정 / 정정 쓰기는 같은 대화 잠금으로 직렬화"]
+    Canonical --> Commit["assistant 최종 이벤트·run 상태 commit 확인 / JSON·SSE에 저장한 이벤트 하나만 전달"]
+    Finalize -->|유효| Commit
+    Finalize -->|저장 실패| Storage["완료 미공개 / 원문 유지 / 불확실한 running은149 복구 대상"]
+    Execute -->|취소| Cancel["provider/생산자 cancel·await / bounded 취소 기록 / 닫힌 연결 출력 없음"]
+    Commit --> Close["DB·HTTP·생산자 정리"]
+    Storage --> Close
+    Cancel --> Close
+```
+
+근거: [문맥 컴파일](apps/api/src/law_rag_api/question_context.py), [소유권·snapshot 검사](apps/api/src/law_rag_api/recorded_context.py), [저장과 공개 경계](apps/api/src/law_rag_api/question_recording.py), [기존 서비스 연결](apps/api/src/law_rag_api/question_service.py), [모델 요청](apps/api/src/law_rag_api/nvidia_generation.py), [추가 질문 게이트](apps/api/src/law_rag_api/answer_gate.py), [실제DB·모델 중 정정·검사/저장 경쟁 검사](apps/api/tests/test_recorded_context.py). 검색용 과거 발언은 검색 질의에만 들어가며 게이트의 현재 질문을 바꾸지 않는다. 모델에 전달한 기억·발언은 공식 근거 목록에 추가하지 않는다. 최종 저장 잠금 안에서 다시 검증해 사전 검사 직후 정정이 끼어드는 경쟁도 막는다. 실패·취소·재생의 기존 경계는 유지한다. 현재 입력 순번과 불변 원문·기억 이력으로 사실 출처를 추적하며 새 스키마·요약 서비스는 추가하지 않았다. 제공자 응답의 입력/출력 토큰은 기존 계측을 재사용하고 문맥 UTF-8 바이트와 구분한다. 합성 제공자+실제DB 구조 검증은 RAG-124의 실제 법률 의미 정확성 평가를 대체하지 않는다.

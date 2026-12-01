@@ -2,14 +2,16 @@
 
 import re
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from pydantic import Field
 
 from .contracts import Contract, QuestionRequest
-from .current_memory import CurrentFactSelection
 from .memory_contracts import MemorySource, MemoryVersion, OriginalRecord, verify_original
+
+if TYPE_CHECKING:
+    from .current_memory import CurrentFactSelection
 
 CONTEXT_FACT_KEYS = (
     "purpose",
@@ -102,7 +104,7 @@ def select_context(
     conversation: UUID,
     current: ContextRecord,
     recent: list[ContextRecord],
-    confirmed: CurrentFactSelection,
+    confirmed: "CurrentFactSelection",
     evidence: list[FactEvidence],
     *,
     boundary: int = 1,

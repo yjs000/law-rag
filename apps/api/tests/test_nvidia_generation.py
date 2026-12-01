@@ -382,3 +382,40 @@ def test_non_text_and_tool_outputs_are_rejected_without_retaining_payload(
     assert error.value.code == "invalid_generation_output" and error.value.output_failure == kind
     assert "private" not in str(error.value)
     assert len(calls) == gate.calls == 1 and sessions[0].closed
+
+
+def test_context_is_separate_untrusted_user_data_and_never_added_to_legal_evidence(context):
+    from test_context_budget import selected
+
+    from law_rag_api.context_budget import budget_context
+    from law_rag_api.question_context import compile_question_context
+
+    original, selection, _ = selected(previous=["설비에 관한 질문"], facts={"capacity": "3 kW"})
+    plan = compile_question_context(
+        original, budget_context(original, selection), now=context[1].items[0].source_checked_at
+    )
+    model, gate, calls, _ = client([response()])
+    result = asyncio.run(model.generate(original, context[1], context=plan.packet))
+    assert result.input_tokens == 100 and result.output_tokens == 20
+    assert len(calls) == gate.calls == 1
+    prompt = json.loads(calls[0]["messages"][1]["content"])
+    assert prompt["conversation_context"]["facts"][0]["value"] == "3 kW"
+    assert prompt["conversation_context"]["authority"] == "context_not_legal_evidence"
+    assert prompt["evidence"] == [context[1].items[0].evidence.model_dump(mode="json")]
+    assert str(selection.facts[0].memory_id) not in json.dumps(prompt["evidence"])
+
+
+def test_context_memory_identifier_cannot_become_an_official_citation(context):
+    from test_context_budget import selected
+
+    from law_rag_api.context_budget import budget_context
+
+    original, selection, _ = selected(previous=["설비 확인"], facts={"capacity": "3 kW"})
+    packet = budget_context(original, selection).packet
+    content = json.dumps(
+        draft(claims=[{"text": "확정 주장", "evidence_ids": [str(selection.facts[0].memory_id)]}])
+    )
+    model, gate, calls, _ = client([response(content)])
+    with pytest.raises(GenerationError) as failure:
+        asyncio.run(model.generate(original, context[1], context=packet))
+    assert failure.value.output_failure == "unknown_evidence" and gate.calls == len(calls) == 1
