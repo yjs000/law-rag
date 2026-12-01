@@ -671,3 +671,38 @@ def test_exact_quantity_spellings_preserve_value_dimension_and_sign(
     )
     assert result.code == expected
     assert (result.answer is None) == (expected != "accepted")
+
+
+@pytest.mark.parametrize(
+    ("field", "question", "expected"),
+    [
+        (
+            "reported_rule",
+            "태양광 몇 킬로까지는 그냥 해도 된다고 들었는데 맞나요?",
+            "어떤 허가나 신고가 면제된다는 말을 들으셨나요?",
+        ),
+        (
+            "installation_form",
+            "마당에 태양광 몇 장 놓고 집에서 쓰려고 하는데 그냥 설치해도 되나요?",
+            "설비의 대략적인 높이와 땅에 고정하는 방식",
+        ),
+        (
+            "stage",
+            "집 근처에 태양광 들어온다는데 이렇게 가까워도 되는 건가요?",
+            "현재 설치 계획이나 허가·공사는 어느 단계인가요?",
+        ),
+    ],
+)
+def test_missing_rule_and_installation_facts_use_bounded_neutral_questions(
+    context, field, question, expected
+):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=[field])
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=question
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.code == "accepted"
+    assert expected in result.answer.questions[0]
+    assert "진행하셨" not in result.answer.questions[0]
