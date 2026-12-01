@@ -21,6 +21,7 @@ import { ApiError } from '../api/http.ts'
 import type { QuestionFields } from '../api/questions.ts'
 import { reconcileSubmission } from '../api/submission-ledger.ts'
 import { useAnonymousOwner } from '../hooks/useAnonymousOwner.ts'
+import { MemoryPanel } from './MemoryPanel.tsx'
 import { ConversationHistory } from './ConversationHistory.tsx'
 import { FailureNotice } from './FailureNotice.tsx'
 import { QuestionForm } from './QuestionForm.tsx'
@@ -549,6 +550,13 @@ export function ConversationWorkspace({ baseUrl }: { baseUrl: string }) {
               </button>
             ) : null}
           </>
+        ) : null}
+        {access && usable && detail.data ? (
+          <MemoryPanel
+            key={`memory:${namespace}`}
+            baseUrl={baseUrl}
+            access={access}
+          />
         ) : null}
         {access && !showFreshDraft ? (
           <DraftQuestion

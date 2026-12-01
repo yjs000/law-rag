@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
+from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -17,7 +18,7 @@ from .anonymous_ownership import (
 from .contracts import Contract
 from .current_memory import ActiveMemoryPage, active_memory_page
 from .errors import PublicHTTPError
-from .memory_contracts import MemoryVersion
+from .memory_contracts import MemorySource, MemoryVersion, OriginalRecord, verify_original
 from .memory_records import (
     MemoryChange,
     MemoryProposal,
@@ -28,6 +29,13 @@ from .memory_records import (
     propose_memory,
 )
 from .settings import Settings
+
+
+class MemoryOriginal(Contract):
+    memory_id: UUID
+    version: int
+    source: MemorySource
+    original_text: str = Field(repr=False)
 
 
 class MemoryHistory(Contract):
@@ -107,6 +115,53 @@ def memory_router(settings: Settings) -> APIRouter:
                 raise public_memory_error(error) from None
             except IntegrityError:
                 raise PublicHTTPError(409, "state_conflict") from None
+
+    @router.get(
+        "/conversations/{conversation_id}/memories/{memory_id}/source",
+        response_model=MemoryOriginal,
+    )
+    async def original(
+        request: Request,
+        conversation_id: UUID,
+        memory_id: UUID,
+        version: Annotated[int, Query(ge=1, le=2**31 - 1)],
+    ) -> MemoryOriginal:
+        authorization = request.headers.get("authorization")
+        bearer_digest(authorization)
+        async with ownership_connection(settings) as connection:
+            owner = await require_owner(connection, authorization)
+            await require_owned_conversation(connection, owner, conversation_id)
+            row = (
+                (
+                    await connection.execute(
+                        text("""SELECT * FROM chat.memory_versions
+                    WHERE conversation_id=:conversation AND memory_id=:memory
+                    AND version=:version"""),
+                        {"conversation": conversation_id, "memory": memory_id, "version": version},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise PublicHTTPError(404, "not_found")
+            memory = memory_from_row(row)
+            record = (
+                (
+                    await connection.execute(
+                        text("""SELECT message_id,conversation_id,role,payload FROM chat.messages
+                    WHERE conversation_id=:conversation AND message_id=:message"""),
+                        {"conversation": conversation_id, "message": memory.source.message_id},
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            original = OriginalRecord.model_validate(dict(record))
+            value = verify_original(memory, original)
+            return MemoryOriginal(
+                memory_id=memory_id, version=version, source=memory.source, original_text=value
+            )
 
     @router.get(
         "/conversations/{conversation_id}/memories/{memory_id}/history",

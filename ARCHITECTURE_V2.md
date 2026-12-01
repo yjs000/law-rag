@@ -2703,3 +2703,29 @@ flowchart TD
 GET 상태 조회는 기록 페이지의 50개 제한과 독립적이며 DB 쓰기·모델 실행을 하지 않는다. 원래 요청은 결과가 불확실한 동안만 ledger에 추가 보관한다. 여러 탭의 새 key 발급·진행 ACK·최종 ACK·조회 ACK를 같은 Web Lock으로 직렬화하고 과거 요청의 늦은 응답은 새 key에 반영하지 않는다. 이전 진행 중 응답이 이미 확인한 최종 상태를 되돌리지 않는다. 명시적 재전송은 같은 원문·key를 사용하므로 서버 RAG-112의 중복 실행 차단이 적용된다. 기본 기준일이 달라져 서버 입력 fingerprint가 달라진 요청은 충돌로 안내하며 새 요청으로 자동 우회하지 않는다. 외부 모델 과금의 exactly-once와 법률 답변 품질은 이 검사의 보장 범위가 아니다.
 
 근거: [소유권 상태 조회](apps/api/src/law_rag_api/conversation_routes.py), [DB·HTTP 검사](apps/api/tests/test_submission_status.py), [복구 UI](apps/web/src/components/SubmissionRecovery.tsx), [제출 ledger](apps/web/src/api/submission-ledger.ts), [복구 hook](apps/web/src/hooks/useQuestion.ts), [실제 브라우저 실패 검사](apps/web/tests/screen/conversation-recovery.spec.ts). 280px·긴 한글·유효하지 않은 초안·입력 보관 재시도·선택 유지·수동 GET·동일 key 재전송·명시적 자격정보 새 시작·초점 복귀를 확인한다. 브라우저 오류 주입 검사는 모델/네트워크 응답 fixture이며 실제 API/DB 검증과 구분한다.
+
+
+## Project 2 — 기억 목록·확인·정정·원래 발언 (RAG-118)
+
+선택한 대화의 조건 목록은 사용자가 펼칠 때 소유권 GET으로 읽는다. 확인 사실·미확인 정보·모델 추정을 구분하고 법률 근거로 취급하지 않는다. 수정·확인·제외는 기존 MemoryChange API를 호출하며 모델을 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    Open["조건 목록 열기"] --> List["owner/conversation별 TanStack GET memories / 20개 cursor / retry false"]
+    List --> Card["종류·확인 상태·현재 값 / 정정 입력 / 목록 접어도 편집 상태 유지"]
+    Card --> Source["원래 발언 보기 / GET memories/id/source?version=n"]
+    Source --> Own["bearer 소유권 / 같은 대화·기억·정확한 버전 / 원본 메시지·경로·code point span 재검증"]
+    Own --> Text["검증한 원문 text·source 반환 / no-store / 쓰기·모델 없음"]
+    Text --> View["클라이언트 ID·버전·source·Unicode span 검증 / 원문 heading 초점 / 닫기 원버튼 초점"]
+    Card --> Submit["동일 행 mutation pending 중 중복 방지 / expected_version + confirm/correct/retract"]
+    Submit --> Tx["기존 API conversation FOR UPDATE / 버전 대조 / 증명 메시지와 새 버전 원자적 저장"]
+    Tx -->|성공| Refresh["조건·대화 기록 GET invalidate / 제외된 행 제거 시 목록 heading 초점"]
+    Tx -->|409 또는 실패| Keep["정정 입력 보존 / 자동 재저장 없음 / 조건 GET 새로 확인"]
+    Keep -->|최신 버전 변경| Review["저장 비활성 / 최신 내용 명시적 검토 / 입력은 그대로"]
+    Review --> Submit
+    List -->|실패·기존 data 있음| Cached["이전에 읽은 조건임을 표시 / 입력·기존 기록 유지 / 수동 GET 재시도"]
+```
+
+원문 조회는 최신 버전으로 자동 대체하지 않으며 과거 버전의 최초 발언도 다시 확인할 수 있다. 정정 후 새 버전은 기존 서버 규칙대로 사용자의 정정 증명 메시지를 출처로 삼는다. 원문은 text로 렌더링하고 외부 문서 지시를 실행하지 않는다. 설치 목적은 기존 enum 값을 한국어 선택지로 편집한다. 실패·버전 충돌·목록 접기에도 편집 입력을 자르거나 지우지 않는다. 서로 다른 창의 동시 정정은 기존 expected_version 검증으로 하나만 허용하며 원격 네트워크 과금 exactly-once를 주장하지 않는다.
+
+근거: [기억 API](apps/api/src/law_rag_api/memory_routes.py), [원문 검증](apps/api/src/law_rag_api/memory_contracts.py), [화면](apps/web/src/components/MemoryPanel.tsx), [Zod API](apps/web/src/api/memories.ts), [원문 소유권·버전 검사](apps/api/tests/test_memory_source.py), [브라우저 검사](apps/web/tests/screen/memories.spec.ts). 실제 280px 브라우저에서 정정409·조회/저장503·긴 한글·키보드 열기/닫기·검토 후 저장·제외 후 초점 복귀를 검사하며, 응답 fixture 기반 UI 검사는 실제 API/DB 검사와 구분한다.
