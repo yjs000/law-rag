@@ -162,4 +162,43 @@ def test_whole_unit_with_unsupported_image_is_excluded_without_losing_provenance
         any(item["reason"] == "inline_image_not_supported" for item in d.metadata["unprocessed"])
         for d in result.documents
     )
-    assert all(d.metadata["chunk_schema"] == "law-units-v2" for d in result.documents)
+    assert all(d.metadata["chunk_schema"] == "law-units-v3" for d in result.documents)
+
+
+def test_schema_revision_never_reuses_old_chunk_ids(monkeypatch):
+    from law_rag_api import law_chunks
+
+    doc = make_document()
+    with monkeypatch.context() as old:
+        old.setattr(law_chunks, "CHUNK_SCHEMA", "law-units-v2")
+        previous = chunks(doc)
+    current = chunks(doc)
+    assert not {d.id for d in previous.documents} & {d.id for d in current.documents}
+    assert [d.page_content for d in previous.documents] == [
+        d.page_content for d in current.documents
+    ]
+    assert all(d.metadata["chunk_schema"] == "law-units-v3" for d in current.documents)
+
+
+def test_headings_never_become_chunks_and_keep_excluded_field_paths():
+    payload = json.loads((FIXTURES / "official_law_excerpt.json").read_bytes())
+    payload["법령"]["조문"]["조문단위"].insert(
+        0,
+        {
+            "조문번호": "1",
+            "조문여부": "전문",
+            "조문내용": "제1장 총칙",
+        },
+    )
+    doc = parse_law_json(json.dumps(payload, ensure_ascii=False).encode(), collected_at=NOW)
+    result = chunks(doc)
+    assert all("제1장 총칙" not in d.page_content for d in result.documents)
+    assert all(d.metadata["unit_path"] != ["법령", "조문", "조문단위", 0] for d in result.documents)
+    assert all(
+        any(
+            s["source_path"] == ["법령", "조문", "조문단위", 0]
+            and s["reason"] == "non_operative_context"
+            for s in d.metadata["unprocessed"]
+        )
+        for d in result.documents
+    )

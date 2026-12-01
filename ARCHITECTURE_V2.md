@@ -914,10 +914,16 @@ flowchart TD
     Decode --> Identity{"법령 ID·버전키·시행일이 입력과 일치"}
     Identity -->|아니요| Fail["고정 LawParseError / 부분 결과 반환 없음 / 원문 미노출"]
     Identity -->|예| Main["조문단위 순서 유지 / singleton·list 구분한 field path"]
-    Main --> Walk["조·항·호·목 재귀 / 번호·가지번호·제목 계층 보존"]
+    Main --> Kind{"조문여부 / 이전 허용 스냅샷의 누락은 조문 호환"}
+    Kind -->|조문 또는 누락| Walk["조·항·호·목 재귀 / 번호·가지번호·제목 계층 보존"]
+    Kind -->|전문| Heading["장·절 표제는 main으로 만들지 않음 / raw·원래 행 위치 보존 / non_operative_context"]
+    Kind -->|알 수 없는 명시 값| Fail
     Walk --> Text["각 내용 문자열·배열의 정확한 Unicode 유지 / 필드 사이에만 줄바꿈 삽입"]
     Text --> Span["단위 내 start·end / 원문 field path / 법률 계층 기록"]
-    Span --> Supplement["부칙단위별 중첩 문자열 배열 / 빈 단위도 보존 / 공포일과 시행일 분리"]
+    Span --> MainCheck{"모든 조문단위 처리 후 main 단위 존재"}
+    Heading --> MainCheck
+    MainCheck -->|아니요| Fail
+    MainCheck -->|예| Supplement["부칙단위별 중첩 문자열 배열 / 빈 단위도 보존 / 공포일과 시행일 분리"]
     Supplement --> Image{"원문 필드에 내장 이미지 표기 존재"}
     Image -->|예| Preserve["단위 text·span·raw 보존 / has_unsupported_image / 정확한 필드 미처리 위치"]
     Image -->|아니요| Exclude["별표·첨부 미지원 / 개정문·이유 비규범 문맥 / 새 최상위 절 미처리 위치 명시"]
@@ -934,7 +940,7 @@ flowchart TD
 
 - 위치는 전송 JSON의 byte offset이나 XML의 byte offset이 아니다. 원본을 안전하게 디코딩한 필드 트리의 경로와 Unicode code point 구간이며 end는 제외한다. XML entity는 디코딩된 값으로 대조한다. 원본 bytes·형식·SHA256은 별도로 유지한다.
 - 텍스트를 trim·정규식 치환·Unicode 재조합하지 않는다. 긴 조문도 자르지 않는다. 원문 필드 사이에 삽입한 줄바꿈은 인용 가능한 원문 span으로 취급하지 않는다. 동일 문자열이 반복돼도 문자열 검색 대신 정확한 필드 경로로 구분한다.
-- 내장 `<img>`·image data URI가 있는 원문 필드는 미지원 위치로 기록하고 전체 단위를 청크 생성에서 제외한다. 이미지 표의 값을 텍스트로 추정하지 않는다. 원문과 모든 span은 유지하며 다른 청크에도 미처리 위치를 전한다. 이 처리 변경은 `law-units-v2` 규격과 새 ID로 구분해 기존 vector를 덮어쓰지 않는다.
+- 내장 `<img>`·image data URI가 있는 원문 필드는 미지원 위치로 기록하고 전체 단위를 청크 생성에서 제외한다. 이미지 표의 값을 텍스트로 추정하지 않는다. 원문과 모든 span은 유지하며 다른 청크에도 미처리 위치를 전한다. 이미지 제외는 유지하며 현재 규격 `law-units-v3`는 장·절 표제 제외와 함께 새 ID로 구분해 기존 vector를 덮어쓰지 않는다.
 - 부칙의 공포일을 시행일로 간주하지 않는다. 조문 시행일이 없으면 미확인으로 유지한다. 부칙의 적용 판단과 별표·첨부 해석은 이 함수의 결과만으로 확정하지 않는다.
 - 별표·첨부·개정문·이유와 새 최상위 절은 스냅샷에 그대로 보존하고 `unprocessed`에 위치·이유를 남긴다. 지원하지 않는 자료를 검색 가능한 근거라고 표시하지 않는다. `test_law_normalization.py`는 JSON/XML 역추적, 계층·가지번호, 중복 문장, 한글·emoji·공백, 긴 조문, 부칙·빈 단위, 미처리 표시와 실패 경계를 검증한다.
 
@@ -971,6 +977,28 @@ flowchart TD
 - 각 Document에는 법령 ID·MST·버전·snapshot ID·원문 hash·형식·제목·공개 법령 링크·수집 시각·법령 시행일·단위의 확인된 날짜·각 원문 필드 구간을 JSON으로 직렬화 가능한 형태로 담는다. 미처리 절을 포함한 모든 필드 경로는 배열로 통일해 JSON 저장·재조회 후에도 메타데이터 형태가 동일하다. 인증된 API URL을 재사용하지 않고 숫자 MST로 공개 링크를 만든다.
 - 같은 원문·참조·설정의 재실행은 같은 ID를 만든다. 원문·스냅샷·버전·분할 설정 변경은 다른 ID가 된다. 부칙의 적용일 미확인, 별표·첨부 미처리 표시는 모든 청크에도 보존하며 이 메타데이터만으로 날짜 적합성이나 검색 공개를 승인하지 않는다.
 - [test_law_chunks.py](apps/api/tests/test_law_chunks.py)는 JSON/XML 청크와 원문 조각 복원, 겹침·누락 없음, 안정적 ID, 긴 한글·emoji, 빈 구간, 메타데이터 직렬화, 비밀값 없는 링크, 상한 실패를 검증한다. [LangChain Document](https://reference.langchain.com/python/langchain-core/documents/base/Document)는 텍스트·메타데이터 저장 타입으로 사용한다.
+
+### 조문 표제 제외와 청크 규격 전환
+
+```mermaid
+flowchart TD
+    Code["현재 CHUNK_SCHEMA law-units-v3 / 정규화·저장·manifest·검색·근거 경계가 공유"] --> Existing{"현재 규격의 완성 manifest 존재"}
+    Existing -->|아니요 / v1·v2만 존재| NotReady["corpus_not_ready / 이전 규격 검색 안 함 / query 모델 호출0"]
+    NotReady --> Manual["운영자 명시 index_snapshot / retained raw 재검증·표제 제외 / 원래 조문 경로 보존"]
+    Manual --> New["v3 UUID5 / 이전 청크와 다른 ID / 원문·과거 vector 삭제·덮어쓰기 없음"]
+    New --> Partial["배치 적재 / 불완전 v3는 검색 공개 안 됨 / 실패는 수동 재실행"]
+    Partial --> Publish{"전체 청크·provenance·최신 확인 일치"}
+    Publish -->|아니요| NotReady
+    Publish -->|예| Atomic["기존 publish_snapshot / 한 트랜잭션에서 v3 manifest·ready 전환"]
+    Atomic --> Ready["v3 공개 view만 / 날짜·범위·원문·인용 재검증 유지"]
+    Existing -->|예| Ready
+```
+
+- 명시한 `조문여부=전문`은 장·절 표제 등 비규범 문맥으로 기록한다. `조문`은 정상 처리하고 알 수 없는 명시 값은 고정 `unsupported_provision_kind`로 실패한다. 이 필드가 없던 기존 허용 스냅샷은 기존 조문 계약을 유지하며 표제를 텍스트 모양으로 추측해 분류하지 않는다.
+- 같은 번호를 가진 표제와 실제 조문을 구분하고 실제 행 인덱스·가지번호·삭제 조문·raw를 보존한다. 표제 제외 위치는 `unprocessed`에 남으며 청크의 메타데이터에도 전달한다. 표제만 있으면 `missing_main_units`로 실패한다.
+- v1/v2는 보관되지만 현재 검색 규격이 아니다. 준비된 v3가 없으면 질의 임베딩 전에 자료 미준비로 끝낸다. 배포·앱 시작이 재임베딩이나 운영 DB 전환을 실행하지 않는다. [정규화 검사](apps/api/tests/test_law_normalization.py)·[청크 검사](apps/api/tests/test_law_chunks.py)·[실제 DB 전환 검사](apps/api/tests/test_retrieval.py)는 JSON/XML 표제 제외·미지원 값·정확한 원문 위치, 새 ID와 과거 행 보존, 이전 규격 거부 후 완성 manifest 전환을 확인한다.
+
+- 실제 전기사업법 원문에서 표제16개 제외와 실제 제7조의 원래 행 위치 보존을 확인했다. 로컬 개발 코퍼스는 명시적으로3개 snapshot·251개 v3 청크를 적재·전환했다(선정 임베딩33회). 기존 v1 244행·v2 251행은 보존했고 같은 CLI의 새 프로세스 재실행은 모델0회로 재사용했다. 기준일의3개 source 선택 ready를 확인했다. 운영 DB·운영 AI 활성화는 이 검증에 포함하지 않는다.
 
 ### PGVectorStore 저장·재조회와 정확 검색
 
