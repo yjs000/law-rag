@@ -10,8 +10,15 @@ from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .contracts import Contract, Text
-from .memory_contracts import MemorySource, MemoryVersion, OriginalRecord, verify_original
+from .contracts import Contract
+from .memory_contracts import (
+    FactKey,
+    MemorySource,
+    MemoryValue,
+    MemoryVersion,
+    OriginalRecord,
+    verify_original,
+)
 
 
 class MemoryRecordError(Exception):
@@ -21,8 +28,8 @@ class MemoryRecordError(Exception):
 
 
 class MemoryProposal(Contract):
-    fact_key: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
-    value: Text = Field(max_length=2000, repr=False)
+    fact_key: FactKey
+    value: MemoryValue = Field(repr=False)
     kind: Literal["unconfirmed_information", "model_inference"]
     source: MemorySource
 
@@ -36,7 +43,7 @@ class MemoryProposal(Contract):
 class MemoryChange(Contract):
     expected_version: int = Field(ge=1, le=2**31 - 1, strict=True)
     action: Literal["confirm", "correct", "retract"]
-    value: Text | None = Field(default=None, max_length=2000, repr=False)
+    value: MemoryValue | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def explicit_edit(self) -> Self:

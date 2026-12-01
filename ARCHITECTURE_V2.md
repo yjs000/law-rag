@@ -2451,3 +2451,28 @@ flowchart TD
 ```
 
 근거: [current_memory.py](apps/api/src/law_rag_api/current_memory.py), [memory_routes.py](apps/api/src/law_rag_api/memory_routes.py), [정정·철회·충돌·상한·페이지 검사](apps/api/tests/test_current_memory.py). 현재 질문의 관련성·주제 변경·문맥 예산은 RAG-121·122에서 추가로 제한한다. 확인된 기억도 현재 법률 근거로 사용하지 않는다.
+
+## Project 2 — 사람 확인 내용과 응답 바인딩 (RAG-139)
+
+사실 확인·중요 판단·조사 방향의 코드 계약이다. 실제 HTTP 확인/재개·영속 대기·dialog는 아직 연결하지 않았다. 계약의 저장 JSON과 API/화면 DTO 예시는 [Linear 정본](https://linear.app/zigu2357/document/23600e86246d)에서 같은 합성 요청·hash로 검증했다.
+
+```mermaid
+flowchart TD
+    Input["ConfirmationRequest / 서버 owner·conversation·execution·state version"] --> Type["고정 kind·조사방향 / 사실 키·값/버전·기준일·자료 version/snapshot/hash"]
+    Type --> Bound["canonical 요청·계약 버전·실제 next action/표시 문구 SHA-256"]
+    Bound --> JSON["JSON round trip / 동일 바인딩"]
+    Bound --> View["confirmation_view / 사용자 문구·사실·선택·다음 행동 / 닫힌 상태 응답 없음"]
+    Response["ConfirmationResponse / ID·기대 버전·표시 hash·confirm/edit/reject"] --> Resolve["resolve_confirmation / 인증된 actor owner·현재 상태/사실/자료 snapshot·서버 시계"]
+    Bound --> Resolve
+    Resolve -->|다른 소유자·stale·hash 변경·만료·이미 처리| Stop["고정 실패 / 다음 행동 없음"]
+    Resolve -->|confirm| Allow["코드가 정한 다음 행동만 / 사실 반영·법률자료 조사·제시한 조사방향"]
+    Resolve -->|edit| Edit["허용된 사실/방향만 수정 / next_action=null / 재검증·새 확인 필요"]
+    Resolve -->|reject| Reject["rejected / next_action=null"]
+    Type --> NoExternal["외부 제출·계약 action·임의 tool 이름 없음 / 법률 정확성 승인 아님"]
+    JSON -.-> Future["미연결: RAG-145 영속 대기·146 소유권/재개·148 실행권·140 interrupt·142 dialog"]
+    Allow -.-> Future
+    Edit -.-> Future
+    Reject -.-> Future
+```
+
+근거: [confirmation_contracts.py](apps/api/src/law_rag_api/confirmation_contracts.py), [변경·소유권·만료·JSON/UI 예시 검사](apps/api/tests/test_confirmation_contracts.py). 해시는 인증을 대신하지 않는다. 사실 정정 API 호출만으로 실행 확인·재개를 승인하지 않는다. 선택한 expires_at이 없으면 자동 TTL은 없지만 사실·자료·상태 변경 검증은 항상 수행한다. 모델/외부 문서의 텍스트를 실행 권한으로 취급하지 않는다.

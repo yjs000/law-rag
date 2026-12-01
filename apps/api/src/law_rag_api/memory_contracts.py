@@ -1,11 +1,14 @@
 """Conversation memory keeps original provenance; it is never legal evidence."""
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, JsonValue, StrictInt, StrictStr, model_validator
 
 from .contracts import Contract, Text
+
+FactKey = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")]
+MemoryValue = Annotated[Text, Field(max_length=2000)]
 
 
 class OriginalRecord(Contract):
@@ -39,12 +42,12 @@ class MemorySource(Contract):
 class MemoryVersion(Contract):
     memory_id: UUID
     conversation_id: UUID
-    fact_key: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+    fact_key: FactKey
     version: int = Field(ge=1, strict=True)
     supersedes_version: int | None = Field(default=None, ge=1, strict=True)
     kind: Literal["unconfirmed_information", "model_inference", "confirmed_fact"]
     status: Literal["unconfirmed", "confirmed", "retracted"]
-    value: Text = Field(max_length=2000, repr=False)
+    value: MemoryValue = Field(repr=False)
     source: MemorySource
     confirmed_by_message_id: UUID | None = None
     created_at: AwareDatetime
