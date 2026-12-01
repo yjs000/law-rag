@@ -802,3 +802,13 @@ def test_installation_form_question_does_not_assume_ground_or_the_users_plan(con
     assert "지지·고정 방식" in result.answer.questions[0]
     assert "땅에" not in result.answer.questions[0]
     assert "생각하고" not in result.answer.questions[0]
+
+
+def test_clarification_does_not_invent_a_previous_notice_or_contact(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["ownership", "notice"])
+    )
+    result = decide(context, generated=generated)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 1
+    assert "소유" in result.answer.questions[0]

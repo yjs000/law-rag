@@ -407,6 +407,10 @@ def decide_answer(
                 _FACT_QUESTIONS[name]
                 for name in fields
                 if name not in omitted
+                and (
+                    name != "notice"
+                    or re.search(r"연락|통보|안내문|고지서|요구서", conditions.query)
+                )
                 and not (
                     name == "purpose"
                     and conditions.purpose is not None
