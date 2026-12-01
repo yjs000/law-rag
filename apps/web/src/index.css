@@ -306,3 +306,31 @@ summary {
   margin: 0 0 var(--space-small);
   font-size: 1rem;
 }
+
+.memory-panel {
+  margin-block: 1rem;
+}
+.memory-item,
+.memory-original {
+  margin-block: 1rem;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.memory-item form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.memory-item textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

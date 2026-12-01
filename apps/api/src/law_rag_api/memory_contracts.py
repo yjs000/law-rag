@@ -71,7 +71,7 @@ class MemoryVersion(Contract):
         return self
 
 
-def verify_original(memory: MemoryVersion, original: OriginalRecord) -> None:
+def verify_original(memory: MemoryVersion, original: OriginalRecord) -> str:
     source = memory.source
     if (
         original.message_id != source.message_id
@@ -92,3 +92,5 @@ def verify_original(memory: MemoryVersion, original: OriginalRecord) -> None:
             raise ValueError
     except (KeyError, IndexError, TypeError, ValueError):
         raise ValueError("memory source does not match the original") from None
+
+    return value

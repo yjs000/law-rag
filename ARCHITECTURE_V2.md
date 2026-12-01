@@ -2703,3 +2703,119 @@ flowchart TD
 GET 상태 조회는 기록 페이지의 50개 제한과 독립적이며 DB 쓰기·모델 실행을 하지 않는다. 원래 요청은 결과가 불확실한 동안만 ledger에 추가 보관한다. 여러 탭의 새 key 발급·진행 ACK·최종 ACK·조회 ACK를 같은 Web Lock으로 직렬화하고 과거 요청의 늦은 응답은 새 key에 반영하지 않는다. 이전 진행 중 응답이 이미 확인한 최종 상태를 되돌리지 않는다. 명시적 재전송은 같은 원문·key를 사용하므로 서버 RAG-112의 중복 실행 차단이 적용된다. 기본 기준일이 달라져 서버 입력 fingerprint가 달라진 요청은 충돌로 안내하며 새 요청으로 자동 우회하지 않는다. 외부 모델 과금의 exactly-once와 법률 답변 품질은 이 검사의 보장 범위가 아니다.
 
 근거: [소유권 상태 조회](apps/api/src/law_rag_api/conversation_routes.py), [DB·HTTP 검사](apps/api/tests/test_submission_status.py), [복구 UI](apps/web/src/components/SubmissionRecovery.tsx), [제출 ledger](apps/web/src/api/submission-ledger.ts), [복구 hook](apps/web/src/hooks/useQuestion.ts), [실제 브라우저 실패 검사](apps/web/tests/screen/conversation-recovery.spec.ts). 280px·긴 한글·유효하지 않은 초안·입력 보관 재시도·선택 유지·수동 GET·동일 key 재전송·명시적 자격정보 새 시작·초점 복귀를 확인한다. 브라우저 오류 주입 검사는 모델/네트워크 응답 fixture이며 실제 API/DB 검증과 구분한다.
+
+
+## Project 2 — 기억 목록·확인·정정·원래 발언 (RAG-118)
+
+선택한 대화의 조건 목록은 사용자가 펼칠 때 소유권 GET으로 읽는다. 확인 사실·미확인 정보·모델 추정을 구분하고 법률 근거로 취급하지 않는다. 수정·확인·제외는 기존 MemoryChange API를 호출하며 모델을 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    Open["조건 목록 열기"] --> List["owner/conversation별 TanStack GET memories / 20개 cursor / retry false"]
+    List --> Card["종류·확인 상태·현재 값 / 정정 입력 / 목록 접어도 편집 상태 유지"]
+    Card --> Source["원래 발언 보기 / GET memories/id/source?version=n"]
+    Source --> Own["bearer 소유권 / 같은 대화·기억·정확한 버전 / 원본 메시지·경로·code point span 재검증"]
+    Own --> Text["검증한 원문 text·source 반환 / no-store / 쓰기·모델 없음"]
+    Text --> View["클라이언트 ID·버전·source·Unicode span 검증 / 원문 heading 초점 / 닫기 원버튼 초점"]
+    Card --> Submit["동일 행 mutation pending 중 중복 방지 / expected_version + confirm/correct/retract"]
+    Submit --> Tx["기존 API conversation FOR UPDATE / 버전 대조 / 증명 메시지와 새 버전 원자적 저장"]
+    Tx -->|성공| Known["서버가 확인한 최신 값·확인/제외 상태 즉시 반영 / 후속 목록 GET 실패에도 유지"]
+    Known --> Refresh["조건·대화 기록 GET invalidate / 제외된 행 제거 시 목록 heading 초점"]
+    Tx -->|409 또는 실패| Keep["정정 입력 보존 / 자동 재저장 없음 / 조건 GET 새로 확인"]
+    Keep -->|최신 버전 변경| Review["저장 비활성 / 최신 내용 명시적 검토 / 입력은 그대로"]
+    Review --> Submit
+    List -->|실패·기존 data 있음| Cached["이전에 읽은 조건임을 표시 / 입력·기존 기록 유지 / 수동 GET 재시도"]
+```
+
+원문 조회는 최신 버전으로 자동 대체하지 않으며 과거 버전의 최초 발언도 다시 확인할 수 있다. 정정 후 새 버전은 기존 서버 규칙대로 사용자의 정정 증명 메시지를 출처로 삼는다. 원문은 text로 렌더링하고 외부 문서 지시를 실행하지 않는다. 설치 목적은 기존 enum 값을 한국어 선택지로 편집한다. 실패·버전 충돌·목록 접기에도 편집 입력을 자르거나 지우지 않는다. 서로 다른 창의 동시 정정은 기존 expected_version 검증으로 하나만 허용하며 원격 네트워크 과금 exactly-once를 주장하지 않는다.
+
+근거: [기억 API](apps/api/src/law_rag_api/memory_routes.py), [원문 검증](apps/api/src/law_rag_api/memory_contracts.py), [화면](apps/web/src/components/MemoryPanel.tsx), [Zod API](apps/web/src/api/memories.ts), [원문 소유권·버전 검사](apps/api/tests/test_memory_source.py), [브라우저 검사](apps/web/tests/screen/memories.spec.ts). 실제 280px 브라우저에서 정정409·조회/저장503·긴 한글·키보드 열기/닫기·검토 후 저장·제외 후 초점 복귀를 검사하며, 응답 fixture 기반 UI 검사는 실제 API/DB 검사와 구분한다.
+
+[RAG-119 후속 답변 회귀 검사](apps/api/tests/test_memory_followup_regression.py)는 실제 DB·소유권 HTTP·문맥 선택·기존 검색·인용/gate를 유지하고 모델 어댑터만 합성 응답으로 고정한다. 지역·목적·용량·날짜 각각의 정정 전후를 JSON/SSE 양쪽에서 검사하며, 최신 기억 ID/버전/증명 메시지·정정 인용과 검색용 typed 입력이 일치해야 한다. 목적 선택은 기존 계약의 `self_consumption`/`generation_business`를 사용한다. 철회 뒤 과거 값 재등장·다른 대화의 사실 혼입·미확인 발언/모델 추정의 확인 사실 승격을 실패로 판정한다. 원래 발언·과거 버전은 역사 기록으로 보존하며 이를 현재 확인 사실로 다시 선택하지 않는다. 연속 질문은 기존 admission 간격을 준수하고 공유 ProviderBudget을 변경하지 않는다. 고정 합성 모델 출력의 구조 검증이며 실제 법률 의미·한국어 모델 품질 수용은 RAG-124와 Project 1의 선행 결과를 기다린다.
+
+## Project 2 — PostgreSQL saver·Transaction Pooler 호환성 (RAG-144)
+
+검증한 조합은 LangGraph **1.2.24**, checkpoint **4.3.2**, checkpoint-postgres **3.2.1**, psycopg **3.3.9**, psycopg-pool **3.3.3**이다. 앞의 세 버전은 직접 고정하며 lock에는 saver 1개만 추가했다. 기존 PostgreSQL과 같은 DB를 정본으로 사용하는 요구에 필요한 라이브러리이며 추가 유료 서비스는 없다. 현재 질문 그래프에는 아직 연결하지 않는다. 실제 영속 저장 연결과 명시적 migration은 후속 RAG-145가 담당한다.
+
+```mermaid
+flowchart TD
+    Probe["호환성 검사 / 격리 law_rag_checkpoint_test / JSON DTO·합성 Interrupt"] --> Open["open_checkpoint_saver / autocommit·dict_row / prepare_threshold None / connect timeout 5s"]
+    Open --> Saver["고정 AsyncPostgresSaver 하위 adapter / runtime setup 즉시 거부"]
+    Saver --> Cursor["upstream cursor lock / 명시적 pipeline 경로 미사용 / 짧은 transaction"]
+    Cursor --> Local["SET LOCAL search_path pg_catalog,chat_checkpoint / statement 5s·lock 2s·idle 5s"]
+    Local --> Pool["실제 TLS PgBouncer 1.25.1 / transaction mode / backend 2개 / prepared statement 지원 끔"]
+    Pool --> DB["비공개 checkpoint tables / PUBLIC schema·table 권한 없음"]
+    DB --> Commit["각 saver 작업 commit 또는 rollback / idle 상태 / 모델·사용자 대기 transaction 없음"]
+    Commit --> Interrupt["graph interrupt 저장 / 연결 close / 새 saver·새 graph로 read·resume"]
+    Saver --> Decode["pickle fallback False / 명시적 msgpack·JSON 추가 allowlist 빈 목록 / framework 내장 안전 타입만"]
+    Decode -->|임의 callable·앱 클래스| Block["임의 Python 함수 실행·클래스 복원 차단 / 바이트·dict DTO는 후속 경계에서 검증"]
+    Open -->|종료·취소·예외| Close["소유한 connection만 shield / 5s 이내 close / 미종료 transaction rollback"]
+    DDL["후속145 / Alembic 명시적 DDL 소유"] -.-> DB
+```
+
+`from_conn_string()`의 기본 `prepare_threshold=0`과 세션 `search_path`를 사용하지 않는다. 이 adapter는 고정 버전의 `_cursor`에만 의존하므로 버전 변경 시 같은 검사를 다시 수행한다. writer가 요청하는 명시적 upstream pipeline 대신 하나의 짧은 트랜잭션에서 로컬 설정을 적용한다. psycopg의 내부 batch 실행을 포함한 실제 저장·중단·복원을 transaction pool에서 검사한다. PgBouncer의 서로 다른 두 backend를 강제로 점유·해제하여 **동일 saver client가 backend B→A로 이동해도 저장 테이블 조회·원문 상태 복원이 유지되고 prepared statement가 0개**임을 확인한다. 서버 커넥션의 세션 설정을 정본으로 삼지 않는다.
+
+직렬화는 `JsonPlusSerializer(pickle_fallback=False, allowed_json_modules=[], allowed_msgpack_modules=[])`를 사용한다. 라이브러리 내장 안전 타입의 `Interrupt`는 복원되지만 임의 `os.system` 실행과 앱 `QuestionRequest` 클래스 생성은 차단한다. upstream은 금지 타입 일부를 dict/값으로 반환하므로, 이것만으로 애플리케이션 상태의 의미·권한을 검증했다고 주장하지 않는다. 후속 저장 경계는 명시적인 JSON DTO·run/conversation ID·버전을 검증하며 DB 소유권이 없는 외부 입력을 serializer에 직접 넘기지 않는다. 현재 RAG 내부 Pydantic/SDK 객체를 그대로 영속화하는 설계는 채택하지 않는다.
+
+DDL/setup은 요청·앱 시작·재개에서 실행하지 않는다. 호환성 검사의 upstream `setup()`은 이름과 호스트를 검사한 전용 로컬 DB의 **직접 연결**에서만 실행한다. 해당 setup의 concurrent index와 migration ledger 구조를 확인했고, 후속145 Alembic은 버전별 DDL을 명시적으로 소유한다. 공유 DB에 스키마를 적용하지 않았다. 로컬 PgBouncer가 재현한 transaction-pooling 계약의 검증이며 실제 원격 Supabase Pooler의 버전·권한·네트워크까지 검증한 것으로 표시하지 않는다.
+
+근거: [adapter](apps/api/src/law_rag_api/checkpoint_storage.py), [실제 Pooler·직렬화·취소·브라우저 권한 검사](apps/api/tests/test_checkpoint_storage.py), [공식 AsyncPostgresSaver](https://reference.langchain.com/python/langgraph.checkpoint.postgres/aio/AsyncPostgresSaver), [Psycopg prepared statements](https://www.psycopg.org/psycopg3/docs/advanced/prepare.html), [PgBouncer transaction pooling 계약](https://www.pgbouncer.org/features.html). 옵트인 통합 검사는 `CHECKPOINT_TEST_DATABASE_URL`과 `CHECKPOINT_TEST_DIRECT_URL` 모두 localhost의 `law_rag_checkpoint_test`인지 확인한다. 기본 테스트가 환경 없이 skip한 것을 실제 Pooler 검증 성공으로 세지 않는다.
+
+후속145의 연결 수명 결정: 위 `open_checkpoint_saver`는 **DB I/O 한 번의 범위에서만** 사용한다. 실제 그래프 전체·모델 호출·도구 실행·사용자 대기를 이 context로 감싸지 않는다. 후속 경계는 saver 객체/검증한 상태 ID만 유지하고 각 저장·조회에 단기 connection을 열어 종료해야 한다. 호환성 graph probe는 외부 모델·도구를 호출하지 않는 독립 검사다.
+
+## Project 2 — 소유권이 있는 체크포인트·단기 연결 (RAG-145)
+
+명시적 migration `0014`는 비공개 `chat_checkpoint`에 threads와 고정 saver 테이블4개를 생성한다. 기존 `chat.runs`의 `(request_id,conversation_id)` unique 제약과 threads의 composite FK로 실행·대화를 결합하고 `thread_id='run:' + execution UUID`를 강제한다. checkpoint/blob/write는 이 threads에 FK로 연결되어 명시적 익명 소유자 폐기 시 원문·실행과 함께 cascade 삭제된다. 다섯 테이블 RLS를 활성화하고 PUBLIC·anon·authenticated의 schema/table 접근을 회수한다. app 시작·request·배포에서 library setup/자동 migration을 호출하지 않는다.
+
+```mermaid
+flowchart TD
+    Run["기존 실제 chat.runs 실행 UUID + conversation UUID + bearer"] --> Bind["bind_checkpoint_run / 기존 소유권 helper / running run 대조 / 서버가 thread_id 계산"]
+    Bind --> Thread["chat_checkpoint.threads / composite FK / client 지정 thread ID 없음"]
+    Graph["후속 그래프 실행 / sync durability / state JSON DTO"] --> Facade["OwnedCheckpointSaver / DB connection 없는 객체 / 실행별 I/O lock"]
+    Facade --> Scope["config thread·namespace 대조 / state contract·실행·대화·버전·상태·32KiB 검증"]
+    Scope --> Open["각 I/O만 단기 TLS connection / connect 5s / 전체 I/O 15s"]
+    Open --> Auth["같은 짧은 transaction / threads→runs→conversation→owner digest / FOR KEY SHARE"]
+    Thread --> Auth
+    Auth -->|없음·타인| Deny["404 / checkpoint 접근·저장 안 함"]
+    Auth --> Store["고정 TransactionCheckpointSaver / 로컬 search_path·시간 제한 / private tables"]
+    Store --> Commit["commit·rollback / 소유 connection shield close ≤5s"]
+    Commit --> Validate["조회한 channels·pending writes JSON/식별자 재검증"]
+    Validate --> Return["DTO·checkpoint 반환 / history ≤50은 connection 닫은 뒤 yield"]
+    Return --> Node["모델·도구·사용자 대기는 DB connection 없이 수행"]
+    Node --> Facade
+    Drop["소유자의 명시적 discard"] --> Cascade["chat 원문·run → thread → checkpoint/blob/write 삭제 / 기존 saver도 다음 접근 404"]
+```
+
+`AgentCheckpointState`는 `agent-checkpoint-v1`, execution/conversation UUID, 양의 strict state version, 제한된 상태 enum과 JSON data만 받는다. 상태 계약 검증 전에 plain JSON을 확인하여 이미 생성된 Pydantic 인스턴스의 재검증 생략도 허용하지 않는다. SDK/Pydantic 객체·잘못된 상태·다른 대화 식별자·과도한 JSON은 저장/복원 경계에서 거부한다. 새 상태 계약은 수용/확인 내용을 자동 승인하지 않으며, 사용자 결정의 계약·기대 버전·내용 hash 검증과 원자적 실행권은 각각 후속146·148에 남아 있다. 공개 질문 API나 사람 확인 루프는 아직 이 저장 경계에 자동 연결하지 않았으며 후속140/147이 실제 흐름을 연결한다.
+
+저장 facade는 매 `aget_tuple`/`aput`/`aput_writes`/bounded `alist`마다 connection을 열고 닫는다. 소유권 조회와 해당 saver I/O는 같은 transaction에서 실행해 폐기와의 경합을 제한한다. DB URL은 기존 TLS 강제 정규화를 재사용하고 비밀값을 config·checkpoint·로그에 넣지 않는다. 역사 조회 소비자나 모델을 기다리며 DB cursor를 yield하지 않는다. 실제 그래프 통합은 `durability="sync"`로 앞선 저장이 끝난 뒤 노드에 진입하도록 한다. 검사에서 노드 진입·interrupt 반환 때 열린 owned connection 0개, 이미 사용한 connection 모두 closed임을 대조한다.
+
+근거: [명시적 migration](apps/api/migrations/versions/0014_agent_checkpoints.py), [소유권 저장 경계](apps/api/src/law_rag_api/owned_checkpoints.py), [단기 connection](apps/api/src/law_rag_api/checkpoint_storage.py), [새 프로세스·변조·격리·폐기 검사](apps/api/tests/test_owned_checkpoints.py), [migration 왕복·최소 권한 검사](apps/api/tests/test_agent_checkpoint_schema.py). 직접 전용DB 관련35건과 실제 TLS transaction pool 경유6건을 구분해 확인한다. 실제 별도 Python 프로세스가 DB의 interrupt를 읽어 새 그래프로 재개한다. 격리 DB에서만 migration을 적용했고 공유/원격DB에는 적용하지 않았다. DB 상태의 구조·복원 검증이며 실제 법률 의미나 모델 품질 수용을 대신하지 않는다.
+
+## Project 2 — 재개 후보의 소유권·버전·내용 검증 (RAG-146)
+
+`prepare_resume`는 읽기 전용의 내부 검증 경계다. 실행권 획득·그래프 재개·기억 변경·모델 호출을 수행하지 않으며 클라이언트에 전달할 권한 토큰도 아니다. 실제147/148은 실행권을 얻을 때 다시 검증해야 한다. 공개 입력에 임의 thread/namespace를 받지 않고 서버가 execution UUID로 계산한 소유권 saver만 사용한다.
+
+```mermaid
+flowchart TD
+    Response["새 요청의 bearer·대화/실행 UUID·ConfirmationResponse"] --> Latest["OwnedCheckpointSaver 최신 checkpoint 조회 / 각 I/O 뒤 connection close"]
+    Latest --> State["waiting / AgentCheckpointState 실행·대화·상태 버전 / ConfirmationRequest 계약 대조"]
+    State --> Display["저장된 pending interrupt 1개 / confirmation_view 전체 내용과 일치"]
+    Display --> Owner["현재 owner/대화 및 chat.run running 재검사"]
+    Owner --> Facts["동일 대화 memory ID별 최신 버전 / 철회·정정·누락·타대화 감지"]
+    Facts --> Sources["기존 resolve_published_sources 재사용 / manifest·원문 hash·기준일·관측 경계 / 모델 호출 없음"]
+    Sources --> Resolve["resolve_confirmation / owner·확인 UUID·expected version·binding hash·명시 만료·허용결정 검증"]
+    Resolve --> Last["최신 checkpoint ID 다시 대조 / 검증 도중 교체 시 충돌"]
+    Last -->|확인| Candidate["조사 계속 후보 / 아직 실행권·외부 변경 권한 없음"]
+    Last -->|수정| Edit["재검증 필요 / next_action 없음"]
+    Last -->|거절| Reject["next_action 없음 / 모델·조사 실행 없음"]
+    State -->|잘못된 상태| Conflict["409 / 기존 기록 보존"]
+    Display -->|불일치| Conflict
+    Facts -->|바뀜| Conflict
+    Sources -->|바뀜·확인 불가| Conflict
+    Latest -->|소유권 없음| Deny["404 / 다른 실행 정보 노출 안 함"]
+```
+
+최신 사실/출처를 기다리던 snapshot 자체와 자기 비교해 승인하지 않는다. 기억은 실제 최신 버전을 읽고, 출처는 기존 검색·인용과 같은 manifest/date 선택 경계를 재사용하여 version/snapshot/raw hash가 유지되는지 확인한다. 요청 기준일은 명시된 snapshot 기준일을 보존한다. 자동 TTL은 없으며 명시된 `expires_at`만 검사한다. 과거 확인 내용이 바뀌면 새 확인이 필요하고 이전 hash로 우회하지 못한다. 수정·거절을 조사 재개 승인으로 바꾸지 않는다. 이 조회 검증과 실제 실행권 사이의 원자성·동시 재개·최종 결과 재사용은 RAG-148의 별도 책임이다.
+
+근거: [재개 검증](apps/api/src/law_rag_api/resume_validation.py), [기존 확인 계약](apps/api/src/law_rag_api/confirmation_contracts.py), [실제 DB·Pooler 검사](apps/api/tests/test_resume_validation.py). 확인/거절/수정 반복 조회가 checkpoint를 쓰거나 모델을 재호출하지 않는지, 다른 사용자·잘못된 실행/확인 ID·오래된 버전·내용 hash·표시 내용 변조·종료 상태·명시 만료·실제 사실 정정/철회·타대화 사실·공식 출처 manifest 제거를 검사한다. 구조·권한·버전 검증이며 법률 의미 평가 통과를 주장하지 않는다.
