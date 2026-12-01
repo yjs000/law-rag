@@ -5,6 +5,8 @@ from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from .anonymous_ownership import ownership_router
+from .conversation_routes import conversation_router
 from .database import check_database
 from .errors import install_error_handlers
 from .question_routes import question_router
@@ -36,7 +38,7 @@ def create_app(
         allow_origins=config.allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
         expose_headers=["X-Request-ID", "Retry-After"],
     )
 
@@ -52,6 +54,8 @@ def create_app(
         response.status_code = 503
         return ReadinessResponse(status="unavailable", database="unavailable")
 
+    application.include_router(ownership_router(config))
+    application.include_router(conversation_router(config))
     application.include_router(question_router(config))
     return application
 
