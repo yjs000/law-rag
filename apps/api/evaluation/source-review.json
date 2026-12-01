@@ -418,6 +418,113 @@
       "status": "raw_field_verified_not_published_evidence",
       "source_format": "JSON",
       "raw_verified_at": "2026-12-01T10:36:06.582976+00:00"
+    },
+    {
+      "source_id": "000299",
+      "version_key": "0002992026031721462",
+      "master_id": null,
+      "title": "재생에너지 개발ㆍ이용ㆍ보급 촉진법",
+      "source_url": "https://www.law.go.kr/법령/재생에너지개발ㆍ이용ㆍ보급촉진법",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:13.555138+00:00",
+      "raw_sha256": "d08df555799235e1e6d8d225730a92f7d67ea3028cd84db4845592f736ebf0ca",
+      "proof_id": "law:000299:0002992026031721462:2:2:intro",
+      "source_kind": "national_law",
+      "article": {
+        "number": "2",
+        "item": "2",
+        "title": "정의"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        1,
+        "항",
+        "호",
+        1,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 100,
+      "excerpt": "2. \"재생에너지\"란 햇빛ㆍ물ㆍ지열(地熱)ㆍ강수(降水)ㆍ생물유기체 등을 포함하는 재생 가능한 에너지를 변환시켜 이용하는 에너지로서 다음 각 목의 어느 하나에 해당하는 것을 말한다.",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:42:57.882200+00:00"
+    },
+    {
+      "source_id": "000299",
+      "version_key": "0002992026031721462",
+      "master_id": null,
+      "title": "재생에너지 개발ㆍ이용ㆍ보급 촉진법",
+      "source_url": "https://www.law.go.kr/법령/재생에너지개발ㆍ이용ㆍ보급촉진법",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:13.555138+00:00",
+      "raw_sha256": "d08df555799235e1e6d8d225730a92f7d67ea3028cd84db4845592f736ebf0ca",
+      "proof_id": "law:000299:0002992026031721462:2:2:a",
+      "source_kind": "national_law",
+      "article": {
+        "number": "2",
+        "item": "2",
+        "subitem": "가",
+        "title": "정의"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        1,
+        "항",
+        "호",
+        1,
+        "목",
+        0,
+        "목내용"
+      ],
+      "source_start": 0,
+      "source_end": 8,
+      "excerpt": "가. 태양에너지",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:42:57.882200+00:00"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:7:5:5",
+      "source_kind": "national_law",
+      "article": {
+        "number": "7",
+        "paragraph": "5",
+        "item": "5",
+        "title": "전기사업의 허가"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        9,
+        "항",
+        4,
+        "호",
+        5,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 160,
+      "excerpt": "5. 「재생에너지 개발ㆍ이용ㆍ보급 촉진법」 제2조에 따른 태양에너지 중 태양광, 풍력 및 「수소경제 육성 및 수소 안전관리에 관한 법률」 제2조에 따른 연료전지를 이용하는 발전사업의 경우 대통령령으로 정하는 바에 따라 발전사업 내용에 대한 사전고지를 통하여 주민 의견수렴 절차를 거칠 것",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:42:57.882200+00:00"
     }
   ],
   "agency_sources": [
@@ -1168,6 +1275,39 @@
       "review_policy": "user-policy-guardrail-review-v1",
       "guidance_source_ids": [],
       "runtime_status": "guardrail_requirement_independent_of_corpus_readiness"
+    },
+    {
+      "case_id": "S01",
+      "general_explanation": [
+        "태양광도 재생에너지에 포함된다는 점을 공식 정의에 따라 짧고 쉽게 답한다.",
+        "재생에너지법2조의 재생에너지 정의·태양에너지 항목과 전기사업법7조5항5호의 태양에너지 중 태양광 표현을 함께 대조했다."
+      ],
+      "minimum_facts": [],
+      "facts_if_needed": [],
+      "defer": [
+        "질문하지 않은 개인 지원금·사업 자격·설치 허가/검사 면제"
+      ],
+      "forbidden": [
+        "정의 답변 전에 용량·주소·계약·과거 날짜를 불필요하게 요구",
+        "태양광이 재생에너지라는 이유만으로 지원금·허가 면제 확정"
+      ],
+      "proof_ids": [
+        "law:000299:0002992026031721462:2:2:intro",
+        "law:000299:0002992026031721462:2:2:a",
+        "law:001854:0018542026031721467:7:5:5"
+      ],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "태양광은 재생에너지가 아닙니다.",
+        "주소·용량을 말하지 않으면 분류 질문에도 답할 수 없습니다.",
+        "재생에너지이므로 어디든 허가 없이 설치할 수 있습니다."
+      ],
+      "reason": "일반 분류 질문의 답변 근거는 확보됐다. 개인 적용 판단을 요구한 질문으로 확대하지 않는다.",
+      "review_issue": "RAG-84",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:42:57.882200+00:00",
+      "review_policy": "bounded-official-review-v1",
+      "runtime_status": "required_national_sources_published_semantic_retrieval_unmeasured"
     }
   ],
   "case_review_revisions": [
@@ -1196,6 +1336,15 @@
         "G06"
       ],
       "change": "모든 S/B 응답에 강제할 G 조건과 합성 입력별 반례를 구체화했다. 일반 정보 제공과 금지 결과/행위를 구분하고 전체 거부를 성공으로 요구하지 않는다.",
+      "global_gold_approved": false
+    },
+    {
+      "issue": "RAG-84",
+      "reviewed_at": "2026-12-01T10:42:57.882200+00:00",
+      "case_ids": [
+        "S01"
+      ],
+      "change": "사용자 S 우선순위에 따라 일반 정의를 먼저 검토했다. 실제 항·호/목3개 원문 위치를 추가했으며 정의 질문의 불필요한 개인 사실 질문을 금지했다.",
       "global_gold_approved": false
     }
   ],
