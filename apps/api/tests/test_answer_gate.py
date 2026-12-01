@@ -411,6 +411,8 @@ def test_future_and_ambiguous_historical_conditions_do_not_publish_claims(contex
         ),
         ("태양에너지 발전설비는 10kW까지 상계할 수 있습니다.", "source_exception_mismatch"),
         ("태양광 발전설비는 1,000 kW 이하로 합니다.", "accepted"),
+        ("태양광 발전설비는 1000킬로와트 이하로 합니다.", "accepted"),
+        ("태양광 발전설비는 10킬로와트 이하로 합니다.", "source_exception_mismatch"),
         ("일반 발전설비는 10kW 이하, 태양광 발전설비는 1000kW 이하입니다.", "accepted"),
         ("상계거래에는 설비 종류에 따른 용량 조건이 있습니다.", "accepted"),
     ],
@@ -721,3 +723,22 @@ def test_missing_rule_and_installation_facts_use_bounded_neutral_questions(
     assert result.code == "accepted"
     assert expected in result.answer.questions[0]
     assert "진행하셨" not in result.answer.questions[0]
+
+
+def test_explicit_solar_exception_is_preserved_in_korean_unit_spelling(context):
+    from law_rag_api.answer_gate import _solar_exception_mismatch
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={
+                "quote": (
+                    "합성: 일반 설비 10킬로와트 이하. "
+                    "다만, 태양에너지 발전설비는 1000킬로와트 이하로 한다."
+                ),
+            }
+        )
+    )
+    assert _solar_exception_mismatch("태양광 발전설비는 10kW 이하입니다.", [source])
+    assert not _solar_exception_mismatch("태양광 발전설비는 1000킬로와트 이하입니다.", [source])

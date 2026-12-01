@@ -210,7 +210,7 @@ def _solar_exception_mismatch(text: str, sources: list[Evidence]) -> bool:
     # It does not establish eligibility or understand arbitrary legal exceptions.
     claimed = re.findall(
         r"(?:태양광|태양에너지)[^0-9。.;①②③④⑤⑥⑦]{0,24}([0-9]+(?:\.[0-9]+)?)kw(?:이하|까지)",
-        _compact_text(text),
+        _compact_text(text).replace("킬로와트", "kw"),
     )
     if not claimed:
         return False
@@ -219,9 +219,11 @@ def _solar_exception_mismatch(text: str, sources: list[Evidence]) -> bool:
             continue
         exceptions = re.findall(
             r"다만[、,]?(?:태양에너지|태양광)발전설비는([0-9]+(?:\.[0-9]+)?)kw이하",
-            _compact_text(source.quote),
+            _compact_text(source.quote).replace("킬로와트", "kw"),
         )
-        if len(exceptions) == 1 and any(float(value) != float(exceptions[0]) for value in claimed):
+        if len(exceptions) == 1 and any(
+            Decimal(value) != Decimal(exceptions[0]) for value in claimed
+        ):
             return True
     return False
 
