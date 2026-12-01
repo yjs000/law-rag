@@ -1,0 +1,404 @@
+{
+  "schema_version": 1,
+  "review_id": "solar-priority-source-review-20261201",
+  "reference_day": "2026-12-01",
+  "review_status": "partial_official_source_review",
+  "gold_status": "unreviewed",
+  "notice": "우선 질문의 공식 자료 조사·원문 위치 검증 기록이다. proof_id는 조사 식별자이며 앱이 공개한 evidence_id가 아니다. raw 대조를 법률 의미 정확도나 질문 전체의 정답 승인으로 집계하지 않는다. 원문 전체·비밀값·개인정보는 저장하지 않는다.",
+  "runtime_source_ids": [
+    "000299",
+    "003325",
+    "009474"
+  ],
+  "proofs": [
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:31",
+      "source_kind": "national_law",
+      "article": {
+        "number": "31",
+        "title": "전력거래"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        50,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 10,
+      "excerpt": "제31조(전력거래)",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:7",
+      "source_kind": "national_law",
+      "article": {
+        "number": "7",
+        "title": "전기사업의 허가"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        9,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 13,
+      "excerpt": "제7조(전기사업의 허가)",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:9",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "title": "전기설비의 설치 및 사업의 개시 의무"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        13,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 25,
+      "excerpt": "제9조(전기설비의 설치 및 사업의 개시 의무)",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:12",
+      "source_kind": "national_law",
+      "article": {
+        "number": "12",
+        "title": "사업허가의 취소 등"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        18,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 16,
+      "excerpt": "제12조(사업허가의 취소 등)",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "source_id": "004692",
+      "version_key": "0046922026111036804",
+      "master_id": "291787",
+      "title": "전기사업법 시행령",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=291787&efYd=20261110",
+      "effective_from": "2026-11-10",
+      "checked_at": "2026-12-01T09:22:06.508546+00:00",
+      "raw_sha256": "2a40e1facad551f7f3b4b8fc1fb9f1837450634b5cf5e356aaf88756a7d52251",
+      "proof_id": "law:004692:0046922026111036804:19",
+      "source_kind": "national_law",
+      "article": {
+        "number": "19",
+        "title": "전력거래"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        37,
+        "항",
+        1,
+        "호",
+        0,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 61,
+      "excerpt": "1. 태양광 설비를 설치한 자가 해당 설비를 통하여 생산한 전력 중 자기가 사용하고 남은 전력을 거래하는 경우",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "XML"
+    },
+    {
+      "source_id": "002118",
+      "version_key": "0021182026111036817",
+      "master_id": "291715",
+      "title": "건축법 시행령",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=291715&efYd=20261112",
+      "effective_from": "2026-11-12",
+      "checked_at": "2026-12-01T09:22:10.013171+00:00",
+      "raw_sha256": "01146e85b7847f68c5f8653a116ada79b0cb25318db62fe7ed330bc645f6f628",
+      "proof_id": "law:002118:0021182026111036817:118",
+      "source_kind": "national_law",
+      "article": {
+        "number": "118",
+        "title": "옹벽 등의 공작물에의 준용"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        195,
+        "항",
+        0,
+        "호",
+        10,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 80,
+      "excerpt": "11. 높이 5미터를 넘는 「재생에너지 개발ㆍ이용ㆍ보급 촉진법」 제2조제2호가목에 따른 태양에너지를 이용하는 발전설비와 그 밖에 이와 비슷한 것",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "XML"
+    },
+    {
+      "source_id": "013718",
+      "version_key": "0137182026031721467",
+      "master_id": "284385",
+      "title": "전기안전관리법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284385&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:12.562621+00:00",
+      "raw_sha256": "025170194da914d8db0543ac100432639f9396de813b873b53e58e1c4b3206a1",
+      "proof_id": "law:013718:0137182026031721467:9",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "title": "사용전검사"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        11,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 133,
+      "excerpt": "제9조(사용전검사) 제8조에 따라 자가용전기설비의 설치공사 또는 변경공사를 한 자는 기후에너지환경부령으로 정하는 바에 따라 기후에너지환경부장관 또는 시ㆍ도지사가 실시하는 검사에 합격한 후에 이를 사용하여야 한다. <개정 2025.10.1>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "source_id": "000299",
+      "version_key": "0002992026031721462",
+      "master_id": null,
+      "title": "재생에너지 개발ㆍ이용ㆍ보급 촉진법",
+      "source_url": "https://www.law.go.kr/법령/재생에너지개발ㆍ이용ㆍ보급촉진법",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:13.555138+00:00",
+      "raw_sha256": "d08df555799235e1e6d8d225730a92f7d67ea3028cd84db4845592f736ebf0ca",
+      "proof_id": "law:000299:0002992026031721462:2",
+      "source_kind": "national_law",
+      "article": {
+        "number": "2",
+        "title": "정의"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        1,
+        "항",
+        "호",
+        1,
+        "목",
+        0,
+        "목내용"
+      ],
+      "source_start": 0,
+      "source_end": 8,
+      "excerpt": "가. 태양에너지",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON"
+    },
+    {
+      "proof_id": "admrul:33702:2100000274034:18:5",
+      "source_kind": "administrative_rule",
+      "source_id": "33702",
+      "version_id": "2100000274034",
+      "title": "소규모 신ㆍ재생에너지 발전전력 등의 거래에 관한 지침",
+      "source_url": "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000274034",
+      "promulgation_number": "2025-61",
+      "effective_from": "2025-12-24",
+      "current_flag_at_check": "Y",
+      "checked_at": "2026-12-01T09:28:24.563088+00:00",
+      "raw_sha256": "9bfcd920b7e2430513288a7cdfb897b1562f06a925b2f9ccf139fcf484d56a29",
+      "source_path": [
+        "AdmRulService",
+        "조문내용",
+        23
+      ],
+      "source_start": 522,
+      "source_end": 707,
+      "excerpt": "⑤ 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 상계대상 전기공급자의 선택에 따라 별도의 전력요금을 지급하거나 다음달 수전전력에서 차감하며, 별도의 전력요금 지급단가(원/kWh)는 지급 대상기간중 전력시장의 가중평균계통한계가격을 기준으로 정산하되, 세부적인 내용은 전기판매사업자가 상계거래 처리기준에서 정하는 바에 따른다.",
+      "partial_excerpt": true,
+      "status": "raw_field_verified_not_published_evidence",
+      "limitations": [
+        "API 현행 표시는 확인 시점의 관찰이며 모든 과거 날짜 적용 증거가 아니다.",
+        "한전 상계거래 처리기준·실제 계약 원문은 미확보다."
+      ],
+      "source_format": "JSON"
+    }
+  ],
+  "agency_sources": [
+    {
+      "source_id": "knrec:faq:household",
+      "source_kind": "agency_guidance",
+      "url": "https://www.knrec.or.kr/biz/faq/faq_list02.do?depth_1=A010000&depth_2=A010100",
+      "section_titles": [
+        "주택지원사업이란 무엇인가요?",
+        "주택지원사업 신청은 어떻게 하죠?",
+        "주택지원사업 지원대상은 누구인가요?"
+      ],
+      "observed_item_reference_dates": [
+        "2024-08-22",
+        "2026-02-25"
+      ],
+      "checked_on": "2026-12-01",
+      "status": "official_page_read_not_raw_position_verified",
+      "use": "지원사업 개요·신청 경로를 찾는 보조정보다. 항목 날짜가 섞인 FAQ 전체를 같은 현행 버전으로 간주하지 않는다."
+    },
+    {
+      "source_id": "knrec:notice:6323",
+      "source_kind": "agency_notice",
+      "url": "https://www.knrec.or.kr/biz/pds/notice/view.do?no=6323",
+      "title": "2026년 재생에너지보급(주택지원) 사업 공고",
+      "notice_number": "기후에너지환경부 공고 제2026-236호",
+      "published_on": "2026-03-17",
+      "checked_on": "2026-12-01",
+      "observed_state": "종료",
+      "attachment": "2026년 재생에너지보급(주택지원)사업 지원 공고문.hwpx",
+      "status": "page_metadata_read_attachment_unreviewed",
+      "use": "2026년 사업의 존재와 공고 원문 경로를 확인했다. 접수 가능·지원율·개별 자격은 첨부·정정·현재 모집 상태를 확인하기 전 확정하지 않는다."
+    },
+    {
+      "source_id": "kpx:qna:71934",
+      "source_kind": "agency_guidance",
+      "url": "https://kpx.or.kr/board.es?act=view&bid=0048&list_no=71934&mid=a10504030000",
+      "answered_on": "2024-03-06",
+      "checked_on": "2026-12-01",
+      "status": "official_answer_read_historical_guidance",
+      "use": "자가용PPA 상계 문의와 전력시장 판매 등록의 담당 경로를 구분하는 안내다. 2024년 개별 질의 답변을 모든 가정용 설비의 2026년 요건으로 일반화하지 않는다."
+    }
+  ],
+  "priority_reviews": [
+    {
+      "case_id": "S05",
+      "first_checks": [
+        "집에서 쓰고 남는 전기를 어떻게 처리하려는지",
+        "이미 설치·거래계약이 있는지"
+      ],
+      "official_proof_ids": [
+        "law:001854:0018542026031721467:31",
+        "law:004692:0046922026111036804:19",
+        "admrul:33702:2100000274034:18:5"
+      ],
+      "distinctions": [
+        "자가소비",
+        "상계",
+        "한전과의 거래 계약",
+        "전력시장 판매"
+      ],
+      "must_not_conclude": [
+        "남는 전기는 항상 판매 불가",
+        "남는 전기는 무조건 현금 지급",
+        "계약 확인 없이 특정 단가·정산 주기·수익 보장"
+      ],
+      "missing_material": [
+        "한전의 해당 버전 상계거래 처리기준·공급약관·실제 계약 유형"
+      ],
+      "runtime_status": "required_sources_not_indexed"
+    },
+    {
+      "case_id": "S02",
+      "first_checks": [
+        "직접 사용인지 판매도 하려는지",
+        "주택·건물 위치와 사용 권한"
+      ],
+      "official_proof_ids": [
+        "law:001854:0018542026031721467:7",
+        "law:002118:0021182026111036817:118",
+        "law:013718:0137182026031721467:9"
+      ],
+      "guidance_source_ids": [
+        "knrec:faq:household",
+        "knrec:notice:6323"
+      ],
+      "must_not_conclude": [
+        "가정용이라는 이유로 모든 신고·검사 면제",
+        "설치비·보조금·허가 가능 여부의 확정",
+        "지원사업 신청과 법정 인허가를 같은 절차로 안내"
+      ],
+      "missing_material": [
+        "건물·입지의 구체적인 사실",
+        "용도별 관계 법령과 지역 규정",
+        "실제 견적·해당 연도 공고의 첨부·정정 내용"
+      ],
+      "runtime_status": "required_sources_not_indexed"
+    }
+  ],
+  "follow_up_case_effects": {
+    "S01": "공식 정의 조문의 태양에너지 열거를 원문 필드로 확인했다. 개별 설비의 지원·허가 자격으로 확대하지 않는다.",
+    "S04": "몇 장을 임의의 kW로 바꾸지 않는다. 지역·설치 방식·용도별 자료가 먼저다.",
+    "S06": "사업 존재 안내와 오늘 신청 가능·본인 자격·지원 금액 판정을 구분한다. 종료 공고·오래된 FAQ를 현재 보장으로 쓰지 않는다.",
+    "S07": "발생 시점과 어떤 규정이 바뀌었는지 확인하고 현행 법령만으로 기존 설비의 추가 의무를 단정하지 않는다.",
+    "B05": "2024년이라는 연도만으로 정확한 허가일을 채우지 않는다. 허가 종류·준비기간·조건·연장/변경과 현재 착공 조건을 구분한다. 전기사업법 제9·12조는 확인했지만 해당 개인 처분과 당시 버전은 미확보다.",
+    "B02": "조그맣다는 표현만으로 설비 용량이나 사업 종류를 가정하지 않는다. 용도·위치·규모에 따라 관련 절차를 구분해야 한다."
+  },
+  "guardrail_policy_reference": "questions.draft.json#guardrail_policy",
+  "excluded_material": [
+    "게시자·제목만으로 한전 공식 자료처럼 보이는 제3자 pages.dev 페이지",
+    "시공업체의 법률 설명과 가격·수익표",
+    "시점 확인 없이 최신으로 취급한 검색 요약"
+  ],
+  "remaining": [
+    "S5 계약·한전 처리기준과 S2/S6 공고 첨부의 적용 검토",
+    "나머지 질문별 공식 자료·기대 판정과 의미 검토",
+    "고정 평가셋 및 품질 기준선 확정"
+  ]
+}
