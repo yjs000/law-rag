@@ -2542,3 +2542,164 @@ flowchart TD
 ```
 
 근거: [멱등 계약](apps/api/src/law_rag_api/question_idempotency.py), [호출 경계](apps/api/src/law_rag_api/question_recording.py), [0013 키 제약](apps/api/migrations/versions/0013_question_idempotency.py), [최초 동시 제출·진행 중 재전송·교차 전송 재생 검사](apps/api/tests/test_question_idempotency.py). 인증 후 같은 대화 잠금을 잡고 기존 실행 조회와 신규 입력 생성을 직렬화한다. 모델 실행 중에는 잠금을 유지하지 않는다. 기존 migration 이전 기록은 키 쌍이 null이며 새 키로 재실행한 것으로 위장하지 않는다. 프로세스 강제 종료 후 running 기록은 자동 모델 재시도로 우회하지 않는다. DB 마이그레이션은 명시적 적용이며 공유·운영 환경에 자동 적용하지 않는다.
+
+## Project 2 — 출처를 보존하는 현재 질문 문맥 선택 (RAG-121)
+
+선택기는 원문을 확인된 사실로 승격하지 않는다. 최신 확인 사실의 원문 위치·확인 메시지·버전을 검증하고 같은 대화·현재 입력 순번까지의 자료만 사용한다. 최근 발언은 사용자 질문 전체를 최대4개 선택해 별도의 미확인 발언으로 표시한다. assistant 초안·과거 법률 주장은 문맥 발언으로 넣지 않는다.
+
+```mermaid
+flowchart TD
+    Caller["신뢰된 내부 호출자 / Bearer 소유권·대화 잠금 / 현재 원문 ID"] --> Current["같은 대화의 실재 user QuestionRequest / 현재 순번 고정"]
+    Current --> Boundary["DB에서 명시적 다른 사건/별도 설비 문구·구조화 목적 전환의 마지막 순번 / 전체 원문 전송 없음"]
+    Current --> Recent["현재보다 앞선 user 질문 최대5행 조회 / 최대4개 온전한 질문 선택"]
+    Current --> Latest["RAG-117 최신 버전 우선 / 확인만·충돌 키·100개 상한"]
+    Latest --> Proof["최대200개 출처/확인 메시지 ID 조회 / 같은 대화·role·원문 quote·순번 검사"]
+    Proof -->|미존재·다른 대화·현재 이후 확인| Reject["고정 context 오류 / 오래된 사실로 대체하지 않음"]
+    Proof --> Scope["지원하는 태양광 사실 키 / 주제 시작 뒤 확인 / 현재 명시 입력과 대조"]
+    Scope -->|이전 주제·관련 없는 키| Exclude["excluded_fact_keys / 과거 값 유지·프롬프트 사실에서 제외"]
+    Scope -->|서로 충돌·현재 명시 값 불일치| Ask["requires_confirmation / 해당 키 제외 / 확인 필요"]
+    Scope -->|유효| Facts["memory UUID·version·source span·확인 메시지 ID 유지 / 확인 사실 목록"]
+    Latest -->|상한 초과| Limit["source_limit / 일부만 완전한 사실로 제공하지 않음"]
+    Recent --> User["현재 주제·과거 순번 / user_utterance_not_confirmed_fact / 제외 이력 존재 표시"]
+    Facts --> Result["context_not_legal_evidence / ready는 구조적으로 선택 가능하다는 뜻"]
+    User --> Result
+    Ask --> Result
+    Exclude --> Result
+    Limit --> Result
+    Result --> Close["짧은 읽기 tx·연결 종료 / 모델·사용자 대기 없음"]
+    Result -.-> Later["아직 미연결: RAG-122 문맥 크기 예산 / RAG-123 검색·생성 연결 / RAG-124 의미 품질 평가"]
+```
+
+근거: [context_selection.py](apps/api/src/law_rag_api/context_selection.py), [context_loading.py](apps/api/src/law_rag_api/context_loading.py), [고정6사례37턴·순번·추론 경계 검사](apps/api/tests/test_context_selection.py), [실제DB·정정·철회·오래된 주제 전환 검사](apps/api/tests/test_context_loading.py). 명시적 주제 전환 규칙은 보수적 휴리스틱으로 자유문장 의미 분류 전체를 보장하지 않는다. 선택한 사실도 공식 법률 근거가 아니며 원문 발언은 현재 확인 사실을 덮어쓰지 않는다. 정정·철회는 최신 버전 선택으로 반영하며 현재 입력 뒤의 확인이 섞이면 실패한다. 원문 텍스트는 자르지 않고 메시지 단위로 선택한다. 읽기 도중 변경을 막기 위한 대화 잠금은 호출자가 같은 트랜잭션에서 보장한다.
+
+## Project 2 — 문맥 크기·누락·추가 조회 경계 (RAG-122)
+
+모델에 전달할 `ContextPacket`의 정확한 JSON UTF-8 크기를 기본32KiB로 제한한다. 측정 단위는 바이트와 현재 질문의 Unicode 코드포인트이며, 토큰 수·과금액으로 간주하지 않는다. 현재 질문은 전체를 우선 배치하고 확인 사실, 최근 발언 순으로 온전한 항목만 넣는다. 원문 DB 전송은 먼저 JSONB 텍스트의 UTF-8 바이트 합계를 검사해 조회당 최대512KiB로 제한한다. 기본 조회와 단일 추가 조회를 합한 상한은1MiB다.
+
+```mermaid
+flowchart TD
+    Read["소유권·대화 잠금 아래 현재/최근/확인 출처 ID 선택"] --> Sum["DB octet_length 합계 / 원문 전체 전송 전512KiB 검사"]
+    Sum -->|초과| Unknown["source_limit / inventory_complete=false / 사실부재로 표시하지 않음 / 원문 유지"]
+    Sum -->|이하| Select["RAG-121 원문·확인·주제 경계 검증"]
+    Select --> Packet["현재 QuestionRequest 전체 / JSON UTF-8 실제 직렬화 크기"]
+    Packet -->|현재 입력만으로 초과| AskInput["requires_confirmation / 입력 조용히 자르지 않음 / 모델 packet=null"]
+    Packet --> Facts["목적·사건일·지역·용량·설치장소·단계·소유·계약 순 / 사실 전체 배치"]
+    Facts -->|사실 항목 하나라도 초과| AskFact["fact_budget_exceeded / memory UUID·version·제외 사유 / 일부만 완전한 packet으로 공개 금지"]
+    Facts --> History["최근 발언 전체 / 최신 우선 / 예산 제외는 메시지 ID·사유 기록"]
+    History --> Older{"처음/앞서 질문 참조·이력 누락"}
+    Older -->|예| Page["additional_history_required / before 순번 / 최대4개·단일 추가 조회·512KiB 사전 검사"]
+    Page -->|원문 충분| History
+    Page -->|여전히 이전 페이지 존재·원문상한| Ask["추가 확인 또는 source_limit / 무한 조회·모델 재실행 없음"]
+    History -->|생략 질문에 필요한 발언이 안 들어감| Ask
+    Older -->|아니요·필수 항목 적합| Ready["ready /32KiB 이하 실제 packet / 사실 누락·이전 주제 제외·바이트 제외 별도"]
+    Unknown --> Stop["모델 호출 가능한 packet 없음 / 기존 입력·기록 보존"]
+    AskInput --> Stop
+    AskFact --> Stop
+    Ask --> Stop
+    Ready -.-> Connect["미연결: RAG-123 검색/생성 연결·실제 모델 사용량 측정 / RAG-124 의미 품질 검증"]
+```
+
+근거: [context_budget.py](apps/api/src/law_rag_api/context_budget.py), [원문 사전 상한·추가 페이지](apps/api/src/law_rag_api/context_loading.py), [바이트 경계·불완전 packet 차단 검사](apps/api/tests/test_context_budget.py), [실제 DB 추가 조회·상한 검사](apps/api/tests/test_context_loading.py). 사실 예산 초과나 필수 선행 발언 누락이면 확인 후 재질문해야 한다. `not_confirmed_fact_keys`는 현재 확인값이 없다는 뜻이며 0·false·해당 없음으로 대체하지 않는다. 제외된 이전 주제 키와 바이트 때문에 제외한 항목은 따로 보존한다. 추가 조회는 주제 시작과 현재 입력 순번 안에서만 가능하며 원문·토큰·비밀값을 로그에 남기지 않는다. 이 단계는 모델을 호출하지 않으므로 실제 토큰·비용 측정 성공을 주장하지 않는다.
+
+## Project 2 — 선택 사실의 검색·생성·추가 질문 연결 (RAG-123)
+
+대화에 기록한 live 질문만 서버가 현재 실행의 원문 ID로 문맥을 준비한다. 사용자가 보낸 원문 DTO는 그대로 저장하고, 확인된 목적·지역·사건 날짜만 별도의 유효 검색 DTO에 채운다. 용량 등은 단위·출처·버전을 유지한 비법률 문맥으로 전달한다. 선택·추가 조회·검색 질의 크기가 불충분하면 고정 추가 질문으로 종료하며 모델을 호출하지 않는다.
+
+```mermaid
+flowchart TD
+    Recorded["RAG-111/112 / 원문·running 선저장 / 같은 키 재생은 문맥 재실행 없음"] --> Prepare["최대5초 인증·대화 잠금 / 현재 실행 user_message_id로 선택121·예산122 / 필요 시 추가페이지1회"]
+    Prepare -->|부족·충돌·긴 검색질의·날짜 미확인| Clarify["accepted + 코드가 만든 needs_clarification / 원문·입력 유지 / 모델0회"]
+    Prepare --> Compile["원문 question 불변 / 현재 명시 필드 우선 / 확인된 purpose·region·event_date 타입 검증"]
+    Compile --> Snapshot["선택 원문 ID·기억 버전·주제 범위 SHA-256 / 읽기 tx 종료"]
+    Snapshot --> Execute["기존 실행290초·모델최대2회·공유 계정 예산 / 모델 중 DB tx 없음"]
+    Execute --> Search["검색만 같은주제 user 발언+확인값으로 보완 / 최대4000 codepoints / 공식 자료 검색·EvidencePack 재사용"]
+    Search --> Generate["기존 NVIDIA 단일요청 / 원래 질문·확인 사실·미확인 발언 역할 분리 / 문맥32KiB·전체 prompt 기존상한 검사"]
+    Generate --> Gate["기존 원문 인용 검증·답변 공개 게이트 / 기억 ID는 evidence_id 아님 / 확인된 사실의 중복 질문 제외"]
+    Gate --> Guard["최대5초 재인증·선택 snapshot 재검사 / 최종 이벤트는 아직 비공개"]
+    Guard -->|변경| Changed["이전 조건의 답변 대신 고정 재확인 / 추가 모델 호출 없음"]
+    Guard -->|검사 실패| Failed["timeout/upstream_unavailable / 정상 답변으로 바꾸지 않음"]
+    Guard -->|유효| Finalize["최대5초 tx / 대화 FOR UPDATE / 같은 트랜잭션에서 snapshot 재검사와 terminal 저장"]
+    Changed --> Finalize
+    Failed --> Finalize
+    Clarify --> Finalize
+    Finalize -->|검사와 저장 사이 정정 경쟁| Canonical["공개 전 최종 needs_clarification 확정 / 정정 쓰기는 같은 대화 잠금으로 직렬화"]
+    Canonical --> Commit["assistant 최종 이벤트·run 상태 commit 확인 / JSON·SSE에 저장한 이벤트 하나만 전달"]
+    Finalize -->|유효| Commit
+    Finalize -->|저장 실패| Storage["완료 미공개 / 원문 유지 / 불확실한 running은149 복구 대상"]
+    Execute -->|취소| Cancel["provider/생산자 cancel·await / bounded 취소 기록 / 닫힌 연결 출력 없음"]
+    Commit --> Close["DB·HTTP·생산자 정리"]
+    Storage --> Close
+    Cancel --> Close
+```
+
+근거: [문맥 컴파일](apps/api/src/law_rag_api/question_context.py), [소유권·snapshot 검사](apps/api/src/law_rag_api/recorded_context.py), [저장과 공개 경계](apps/api/src/law_rag_api/question_recording.py), [기존 서비스 연결](apps/api/src/law_rag_api/question_service.py), [모델 요청](apps/api/src/law_rag_api/nvidia_generation.py), [추가 질문 게이트](apps/api/src/law_rag_api/answer_gate.py), [실제DB·모델 중 정정·검사/저장 경쟁 검사](apps/api/tests/test_recorded_context.py). 검색용 과거 발언은 검색 질의에만 들어가며 게이트의 현재 질문을 바꾸지 않는다. 모델에 전달한 기억·발언은 공식 근거 목록에 추가하지 않는다. 최종 저장 잠금 안에서 다시 검증해 사전 검사 직후 정정이 끼어드는 경쟁도 막는다. 실패·취소·재생의 기존 경계는 유지한다. 현재 입력 순번과 불변 원문·기억 이력으로 사실 출처를 추적하며 새 스키마·요약 서비스는 추가하지 않았다. 제공자 응답의 입력/출력 토큰은 기존 계측을 재사용하고 문맥 UTF-8 바이트와 구분한다. 합성 제공자+실제DB 구조 검증은 RAG-124의 실제 법률 의미 정확성 평가를 대체하지 않는다.
+
+## Project 2 — 브라우저 대화 목록·다시 열기·입력 보존 (RAG-113)
+
+API 주소가 설정된 앱은 소유권이 있는 대화 화면을 사용한다. 저장된 자격정보가 없으면 페이지 진입만으로 소유자·대화를 만들지 않는다. 사용자의 새 대화 시작으로 발급·저장을 진행한다. 대화의 자동 만료는 없고 브라우저 자격정보 소실 시 복구·다른 기기 이전은 지원하지 않는다.
+
+```mermaid
+flowchart TD
+    App["App / API base URL"] --> Credential["버전1 localStorage credential 읽기 / API 환경별 namespace"]
+    Credential -->|존재| Owner["GET anonymous-owners/current / Authorization만 / cache에는 owner UUID만"]
+    Credential -->|없음| Wait["새 대화·목록 선택 안내 / 자동 발급·모델 호출 없음"]
+    Wait --> New["새 대화 시작 / 동기 ref·mutation pending으로 중복 방지"]
+    New --> Lock["브라우저 Web Lock / 저장 가능성 probe / 기존 credential 재확인"]
+    Lock -->|아직 없음| Issue["POST anonymous-owners / 새 credential 응답 / 보관 실패 시 메모리 pending으로 재발급 방지"]
+    Issue --> Persist["localStorage 저장·다시 읽어 확인 / cookie 없음"]
+    Lock -->|기존 저장값| Owner
+    Persist --> Owner
+    Owner -->|사용자 새 대화 요청일 때만| Create["POST conversations / commit된 UUID / 원래 선택은 성공 전 유지"]
+    Owner --> Queries["TanStack Query / owner UUID·API 주소로 분리 / 목록·선택 상세 병렬 GET"]
+    Queries --> List["목록20개·opaque cursor / 더 보기 / GET 실패 재시도는 읽기만"]
+    Queries --> Detail["원문·최종 기록50개·고정 through cursor / UUID·순번·terminal schema 검증 / draft progress 거부"]
+    Create --> URL["conversation UUID URL pushState / 뒤로·앞으로 popstate / invalid URL 요청 안 함"]
+    List --> URL
+    URL --> Switch["이전 실행 abort·late result 무효화 / 선택 heading 초점 / 대화 key로 화면 분리"]
+    Switch --> Draft["대화별 메모리 초안 + owner/conversation별 sessionStorage / 검증 실패 입력도 원문 유지"]
+    Draft -->|저장 실패| DraftError["메모리 입력 보존 / 새로고침 전 복사 안내 / 기존 저장본 삭제 없음"]
+    Draft --> Submit["원래 QuestionRequest 검증 / 내부 ID를 본문에 추가 안 함"]
+    Submit --> Key["localStorage 제출 ledger / 원문 SHA-256·UUID key·pending/terminal / 불확실한 동안만 원래 요청 보관"]
+    Key -->|동일 pending| Reuse["같은 key 재사용 / 다른 입력은 상태 확인 필요 / 자동 재전송 없음"]
+    Key -->|명확한 최종 뒤 새 사용자 제출| Fresh["새 logical key / 저장 확인 후 단일 POST"]
+    Reuse --> Stream["conversation_id query / Authorization·Idempotency-Key header / credentials omit·redirect error"]
+    Fresh --> Stream
+    Stream --> Response["진행 표시·취소 / 검증 terminal만 표시 / readonly 기록 invalidate"]
+    Detail --> History["이전 user 원문·확인 action·completed/failed/cancelled / 현재 답변과 중복 제거"]
+    Response --> History
+    History --> Source["최신 AnswerView 인스턴스 유지 / 기록 GET 도착이 열린 출처 dialog를 닫지 않음"]
+    Response --> Ack["실제 terminal 또는 같은 request ID의 저장된 최종 run으로 ledger 확인"]
+    Credential -->|다른 탭에서 변경·삭제| Changed["관련 GET 취소·cache 분리 / credential 재검증 / 자동 회전·기존 데이터 삭제 없음"]
+```
+
+근거: [ConversationWorkspace](apps/web/src/components/ConversationWorkspace.tsx), [기록 표시](apps/web/src/components/ConversationHistory.tsx), [소유권 hook](apps/web/src/hooks/useAnonymousOwner.ts), [대화 API 검증](apps/web/src/api/conversations.ts), [브라우저 저장](apps/web/src/api/conversation-session.ts), [제출 ledger](apps/web/src/api/submission-ledger.ts), [SSE hook](apps/web/src/hooks/useQuestion.ts), [브라우저 검사](apps/web/tests/screen/conversations.spec.ts). 초안은 현재 탭의 입력 보존용이며 서버 기록의 보관·소유권과 별개다. 브라우저 저장이 실패해도 현재 창의 메모리 초안을 유지하며 내용을 조용히 자르지 않는다. 알 수 없는 전송 결과의 조회·새 시작 안내는 아래 RAG-114 흐름을 사용한다. 기존 무대화 질문 컴포넌트의 전송·출처 검사는 독립 fixture로 유지하고, 실제 앱의 소유권/대화 흐름은 별도로 검증한다. Playwright는 별도 포트를 지정할 수 있으며 다른 서버를 재사용하거나 종료하지 않는다.
+
+
+## Project 2 — 대화 조회·제출 실패 복구 (RAG-114)
+
+자동 만료는 없다. 401은 자격정보 확인 실패로 안내하고 자동 발급·교체·서버 폐기를 하지 않는다. 사용자가 경고를 확인해 새로 시작하면 현재 창의 미전송 입력을 새 대화로 복사한다. 저장 실패 시 메모리 입력을 유지하고 수동 보관 재시도를 제공한다. 목록·기록 GET이 실패해도 이미 읽은 자료와 선택 URL을 유지하며 오래된 표시임을 알린다.
+
+```mermaid
+flowchart TD
+    Submit["사용자가 질문 제출"] --> Lock["API/owner/conversation별 Web Lock / 같은 pending 본문은 같은 key / 다른 본문 차단"]
+    Lock --> Pending["localStorage pending: key·원문 hash·원래 QuestionRequest / 저장 검증 후 POST"]
+    Pending --> SSE["단일 SSE 요청 / 자동 재접속·재전송 없음"]
+    SSE -->|불확실·취소·연결 종료| Preserve["편집 중 입력·기존 결과 유지 / 이전 요청 상태 확인 버튼"]
+    Preserve --> GET["사용자 수동 GET conversations/id/submissions/client_key / retry false / no polling"]
+    GET --> Owner["bearer 소유권 확인 / 기존 runs unique key + 원래 user message 조회 / no-store"]
+    Owner -->|타인·없음| Missing["404 / 원래 요청이 남아 있으면 명시적 동일 key 재전송 선택"]
+    Owner -->|진행 중| Running["같은 request ID / terminal null / 다시 확인 안내 / 추가 모델 없음"]
+    Owner -->|최종 저장| Verify["state·terminal request ID·원문 hash·현재 ledger key 대조"]
+    Verify --> Restore["기존 terminal만 복원 / 입력은 덮어쓰지 않음 / 조회 완료 heading 초점"]
+    Restore --> Ack["terminal ledger / 원래 요청 중복 사본 제거 / hash·key·run ID만 유지"]
+    SSE -->|검증 terminal| Ack
+    Missing -->|사용자 선택| SSE
+    GET -->|503·검증 실패| Error["이전 기록·입력 보존 / 수동 GET 재시도 / 상태 성공으로 간주 안 함"]
+    Auth["401·브라우저 저장 오류"] --> Warn["분실 복구·기기 이전 미지원 안내 / 자동 교체 없음"]
+    Warn -->|사용자 경고 확인| Fresh["현재 입력 메모리 보존 / 로컬 자격정보 제거 / 명시적 발급·새 대화 / 새 namespace에 입력 복사"]
+    Fresh -->|실패| Backup["현재 창 백업 입력 유지 / 내용 복사·재시도"]
+```
+
+GET 상태 조회는 기록 페이지의 50개 제한과 독립적이며 DB 쓰기·모델 실행을 하지 않는다. 원래 요청은 결과가 불확실한 동안만 ledger에 추가 보관한다. 여러 탭의 새 key 발급·진행 ACK·최종 ACK·조회 ACK를 같은 Web Lock으로 직렬화하고 과거 요청의 늦은 응답은 새 key에 반영하지 않는다. 이전 진행 중 응답이 이미 확인한 최종 상태를 되돌리지 않는다. 명시적 재전송은 같은 원문·key를 사용하므로 서버 RAG-112의 중복 실행 차단이 적용된다. 기본 기준일이 달라져 서버 입력 fingerprint가 달라진 요청은 충돌로 안내하며 새 요청으로 자동 우회하지 않는다. 외부 모델 과금의 exactly-once와 법률 답변 품질은 이 검사의 보장 범위가 아니다.
+
+근거: [소유권 상태 조회](apps/api/src/law_rag_api/conversation_routes.py), [DB·HTTP 검사](apps/api/tests/test_submission_status.py), [복구 UI](apps/web/src/components/SubmissionRecovery.tsx), [제출 ledger](apps/web/src/api/submission-ledger.ts), [복구 hook](apps/web/src/hooks/useQuestion.ts), [실제 브라우저 실패 검사](apps/web/tests/screen/conversation-recovery.spec.ts). 280px·긴 한글·유효하지 않은 초안·입력 보관 재시도·선택 유지·수동 GET·동일 key 재전송·명시적 자격정보 새 시작·초점 복귀를 확인한다. 브라우저 오류 주입 검사는 모델/네트워크 응답 fixture이며 실제 API/DB 검증과 구분한다.

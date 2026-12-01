@@ -68,7 +68,7 @@ test('one POST shows progress then a validated result and preserves the question
     await gate
     await fulfill(route, answer(firstId, '설치 시점을 알려 주세요.'))
   })
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('  원래 질문😀  ')
   await page.getByRole('button', { name: '질문 보내기' }).click()
@@ -111,7 +111,7 @@ test('failed new question retains the earlier verified result and input', async 
         secondId,
       )
   })
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('첫 번째 질문')
   await page.getByRole('button', { name: '질문 보내기' }).click()
@@ -149,7 +149,7 @@ test('cancelled old response cannot overwrite a later request', async ({
     } else
       await fulfill(route, answer(secondId, '새 요청의 확인 결과'), secondId)
   })
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('취소할 질문')
   await page.getByRole('button', { name: '질문 보내기' }).click()
@@ -188,7 +188,7 @@ test('pre-stream AI disabled is shown without clearing or retrying input', async
       headers: { 'Access-Control-Allow-Origin': '*' },
     })
   })
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('유지할 질문')
   await page.getByRole('button', { name: '질문 보내기' }).click()

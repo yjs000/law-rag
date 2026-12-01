@@ -1,5 +1,7 @@
 import { createParser } from 'eventsource-parser'
 import { uuid } from './answers.ts'
+import { credentialSchema } from './conversations.ts'
+import type { ConversationAccess } from './conversations.ts'
 import { eventSchema, phases } from './events.ts'
 import type { Progress, Terminal } from './events.ts'
 import { ApiError, apiFailure } from './http.ts'
@@ -17,12 +19,33 @@ export async function streamQuestion(
     signal?: AbortSignal
     onProgress?: (event: Progress) => void
     timeoutMs?: number
+    conversation?: ConversationAccess
+    idempotencyKey?: string
   } = {},
 ): Promise<Terminal> {
   const checked = questionRequestSchema.safeParse(question)
   if (!checked.success) throw new ApiError('invalid_request')
   const timeout = options.timeoutMs ?? 300_000
   if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 300_000)
+    throw new ApiError('invalid_request')
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  }
+  const url = new URL(`${baseUrl}/questions/stream`)
+  if (options.conversation) {
+    const access = options.conversation
+    if (
+      !uuid.safeParse(access.conversationId).success ||
+      !uuid.safeParse(access.ownerId).success ||
+      !credentialSchema.safeParse(access.credential).success ||
+      !uuid.safeParse(options.idempotencyKey).success
+    )
+      throw new ApiError('invalid_request')
+    url.searchParams.set('conversation_id', access.conversationId)
+    headers.Authorization = `Bearer ${access.credential}`
+    headers['Idempotency-Key'] = options.idempotencyKey!
+  } else if (options.idempotencyKey !== undefined)
     throw new ApiError('invalid_request')
   options.signal?.throwIfAborted()
   const transport = new AbortController()
@@ -33,13 +56,10 @@ export async function streamQuestion(
   ])
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   try {
-    const response = await fetch(`${baseUrl}/questions/stream`, {
+    const response = await fetch(url.toString(), {
       method: 'POST',
       body: JSON.stringify(checked.data),
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      },
+      headers,
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',

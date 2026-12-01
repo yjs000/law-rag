@@ -321,6 +321,8 @@ def decide_answer(
     pack: EvidencePack,
     draft: AnswerDraft,
     citations: CitationCheck,
+    *,
+    confirmed_fact_keys: frozenset[ClarificationField] = frozenset(),
 ) -> ValidationDecision:
     if pack.status == "not_ready":
         raise GraphError("corpus_not_ready")
@@ -365,7 +367,7 @@ def decide_answer(
         if _UNSUPPORTED_MATERIAL.search(conditions.query):
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
-            omitted = _literal_known_facts(conditions.query)
+            omitted = _literal_known_facts(conditions.query) | set(confirmed_fact_keys)
             fields = draft.questions
             is_tenant = bool(_TENANT_HINT.search(conditions.query))
             if re.search(

@@ -23,7 +23,17 @@ def config(mode="live"):
 
 
 def runner(engine, calls):
-    async def run(request_id, question, settings, *, on_event=None, now=None, limits=None):
+    async def run(
+        request_id,
+        question,
+        settings,
+        *,
+        on_event=None,
+        now=None,
+        limits=None,
+        context=None,
+        context_guard=None,
+    ):
         # The recording path must preserve the shared five-minute policy, not the old 60s cap.
         assert limits is not None and 60 < limits.total_seconds <= 290
         calls.append(question.model_dump(mode="json"))
@@ -213,7 +223,17 @@ def test_disconnect_cancels_worker_and_records_terminal_without_writing_after_cl
     started = asyncio.Event()
     closed = []
 
-    async def run(request_id, question, settings, *, on_event=None, now=None, limits=None):
+    async def run(
+        request_id,
+        question,
+        settings,
+        *,
+        on_event=None,
+        now=None,
+        limits=None,
+        context=None,
+        context_guard=None,
+    ):
         on_event(Progress(request_id=request_id, sequence=1, event="progress", phase="accepted"))
         started.set()
         try:
