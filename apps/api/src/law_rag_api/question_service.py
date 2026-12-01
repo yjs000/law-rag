@@ -7,14 +7,14 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from .answer_gate import decide_answer
-from .answering import AnswerDraft, GenerationResult, ValidationDecision
+from .answering import AnswerDraft, GenerationOutputFailure, GenerationResult, ValidationDecision
 from .citations import verify_citations
 from .contracts import QuestionRequest
 from .events import Event
 from .evidence_pack import EvidencePack, PackedEvidence, pack_evidence
 from .execution import ExecutionLimits, ExecutionReport, execute
 from .nvidia_embeddings import BoundedNVIDIAEmbeddings
-from .nvidia_generation import BoundedNVIDIAGeneration
+from .nvidia_generation import BoundedNVIDIAGeneration, GenerationError
 from .provider_budget import open_provider_budget
 from .question_admission import question_slot
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
@@ -37,6 +37,7 @@ async def run_question(
     cancel: asyncio.Event | None = None,
     on_event: Callable[[Event], None] | None = None,
     on_generation_usage: Callable[[int | None, int | None, float], None] | None = None,
+    on_generation_failure: Callable[[GenerationOutputFailure], None] | None = None,
     on_validation: Callable[[str, str, tuple[PackedEvidence, ...]], None] | None = None,
 ) -> ExecutionReport:
     if settings.ai_mode != "live":
@@ -64,7 +65,12 @@ async def run_question(
         async def generate(
             value: QuestionRequest, pack: EvidencePack, seconds: float
         ) -> GenerationResult:
-            result = await generator.generate(value, pack, total_seconds=min(45, seconds))
+            try:
+                result = await generator.generate(value, pack, total_seconds=min(45, seconds))
+            except GenerationError as error:
+                if error.output_failure is not None and on_generation_failure is not None:
+                    on_generation_failure(error.output_failure)
+                raise
             if on_generation_usage is not None:
                 on_generation_usage(result.input_tokens, result.output_tokens, result.elapsed_ms)
             return result

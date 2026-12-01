@@ -15,6 +15,7 @@ from uuid import uuid4
 from langsmith import tracing_context
 from sqlalchemy.engine import make_url
 
+from .answering import GenerationOutputFailure
 from .citations import verify_evidence
 from .evaluation_inputs import EvaluationCase, EvaluationError, EvaluationInputs
 from .evaluation_records import (
@@ -185,6 +186,13 @@ async def run_evaluation(
                 durations: dict[str, float] = {}
                 validation: dict[str, object] = {}
                 usage: dict[str, int | float | None] = {}
+                diagnostics: dict[str, GenerationOutputFailure] = {}
+
+                def generation_failure(
+                    value: GenerationOutputFailure,
+                    target: dict[str, GenerationOutputFailure] = diagnostics,
+                ) -> None:
+                    target["generation_output_failure"] = value
 
                 def set_phase(value: str, target: dict[str, float] = durations) -> None:
                     nonlocal phase, phase_started
@@ -235,6 +243,7 @@ async def run_evaluation(
                                 now=now,
                                 on_event=progress,
                                 on_generation_usage=generation_usage,
+                                on_generation_failure=generation_failure,
                                 on_validation=validated,
                             )
                         terminal = result.terminal
@@ -308,6 +317,7 @@ async def run_evaluation(
                     phase=phase,
                     elapsed_ms=(time.monotonic() - started) * 1000,
                     **values,
+                    generation_output_failure=diagnostics.get("generation_output_failure"),
                 )
                 write_record(directory, case.case_id + ".json", receipt)
                 completed.append(case.case_id)

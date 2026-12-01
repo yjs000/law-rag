@@ -1697,18 +1697,21 @@ flowchart TD
     Request --> Raw["SDK 정보 소실 전 model ID·choice1개·index0·assistant role 검사"]
     Raw --> SDK["ChatNVIDIA 응답 후처리 / 글로벌 trace callback 호출 없음"]
     SDK --> Check["stop 종료·문자열·출력 최대16000자·tool calls 없음 / AnswerDraft Pydantic 검사 / 모든 주장 ID가 입력 근거에 포함"]
-    Raw -->|잘못된 응답| Invalid["invalid_generation_output / 복구 요청·자동 형식 fallback 없음"]
+    Raw -->|잘못된 응답| Invalid["invalid_generation_output / 고정 진단 enum만 평가로 전달 / 복구 요청·자동 형식 fallback 없음"]
     Check -->|잘못된 JSON·잘림·다른 ID·상태 불일치| Invalid
     Check --> Draft["GenerationResult / unpublished AnswerDraft / 시도 수·경과 시간·가용 token usage / 중간 추론 제외"]
     Request -. 취소 .-> Cancel["CancelledError 전파 / 원격 연산 취소를 보장하지 않음"]
     Cooldown --> Close["SDK 세션 finally close / last_inputs·last_response 제거 / lock 해제"]
     Provider --> Close
     Timeout --> Close
+    Invalid --> Diagnostic["envelope·잘림·종료·tool call·내용 형식/크기·JSON·스키마·인용 ID 분류 / 원문·오류 입력 미저장"]
+    Diagnostic --> Observer["run_question 선택적 평가 observer / CaseRecord generation_output_failure / 공개 SSE는 기존 고정 오류"]
     Invalid --> Close
     Draft --> Close
     Cancel --> Close
 ```
 
+- RAG-161의 생성 진단은 실패 검사를 완화하거나 출력 수정을 하지 않는다. 정해진 열거값만 운영자 전용 평가 영수증에 남기며 미수신/시간 초과에 출력 오류 원인을 추정하지 않는다. 원문·중간 추론·Pydantic 오류 입력은 기록하지 않고 과거 영수증은 필드가 없어도 읽힌다. 실제 호출 수·공개 실패 코드·정리 경계는 유지한다.
 - SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
 - SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 NVIDIA_RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
 - `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 인용 검사 이후의 답변 정책 게이트 책임이다.

@@ -12,7 +12,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
 from pydantic import ValidationError
 
-from .answering import AnswerDraft, GenerationResult
+from .answering import AnswerDraft, GenerationOutputFailure, GenerationResult
 from .contracts import QuestionRequest
 from .evidence_pack import EvidencePack
 from .http_retry import retry_after_time
@@ -25,9 +25,15 @@ GENERATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 
 class GenerationError(Exception):
     def __init__(
-        self, code: str, *, attempts: int = 0, retry_not_before: datetime | None = None
+        self,
+        code: str,
+        *,
+        attempts: int = 0,
+        retry_not_before: datetime | None = None,
+        output_failure: GenerationOutputFailure | None = None,
     ) -> None:
         self.code, self.attempts, self.retry_not_before = code, attempts, retry_not_before
+        self.output_failure = output_failure
         super().__init__(code)
 
 
@@ -200,19 +206,30 @@ class BoundedNVIDIAGeneration:
                         )
                         # The SDK keeps only the first choice and drops model ID.
                         # Check both before that information is discarded.
-                        data = json.loads(raw)
-                        choices = data["choices"]
-                        if (
-                            data.get("model") != GENERATION_MODEL
-                            or not isinstance(choices, list)
-                            or len(choices) != 1
-                            or choices[0].get("index") != 0
-                            or choices[0]["message"].get("role") != "assistant"
-                        ):
-                            raise ValueError
-                        response = self._sdk._process_generate_response(raw, structured_output=True)
+                        try:
+                            data = json.loads(raw)
+                            choices = data["choices"]
+                            if (
+                                data.get("model") != GENERATION_MODEL
+                                or not isinstance(choices, list)
+                                or len(choices) != 1
+                                or choices[0].get("index") != 0
+                                or choices[0]["message"].get("role") != "assistant"
+                            ):
+                                raise ValueError
+                            response = self._sdk._process_generate_response(
+                                raw, structured_output=True
+                            )
+                        except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+                            raise GenerationError(
+                                "invalid_generation_output",
+                                attempts=attempts,
+                                output_failure="envelope",
+                            ) from None
                 except TimeoutError:
                     raise GenerationError("generation_timeout", attempts=attempts) from None
+                except GenerationError:
+                    raise
                 except Exception:
                     failure = self._provider_error()
                     if failure.retry_not_before is not None:
@@ -220,22 +237,54 @@ class BoundedNVIDIAGeneration:
                     raise failure from None
                 try:
                     if len(response.generations) != 1:
-                        raise ValueError
+                        raise GenerationError(
+                            "invalid_generation_output",
+                            attempts=attempts,
+                            output_failure="envelope",
+                        )
                     message = response.generations[0].message
                     content = message.content
                     finish = message.response_metadata.get("finish_reason")
-                    if (
-                        not isinstance(content, str)
-                        or not content
-                        or len(content) > 16000
-                        or finish != "stop"
-                        or message.additional_kwargs.get("tool_calls")
-                    ):
-                        raise ValueError
-                    draft = AnswerDraft.model_validate_json(content)
+                    reason: GenerationOutputFailure | None = None
+                    if finish == "length":
+                        reason = "truncated"
+                    elif finish != "stop":
+                        reason = "finish_rejected"
+                    elif message.additional_kwargs.get("tool_calls"):
+                        reason = "tool_call"
+                    elif not isinstance(content, str):
+                        reason = "non_text"
+                    elif not content:
+                        reason = "empty"
+                    elif len(content) > 16000:
+                        reason = "oversized"
+                    if reason is not None:
+                        raise GenerationError(
+                            "invalid_generation_output", attempts=attempts, output_failure=reason
+                        )
+                    assert isinstance(content, str)
+                    try:
+                        draft = AnswerDraft.model_validate_json(content)
+                    except ValidationError as error:
+                        # Never retain errors(), which may contain raw model text.
+                        reason = (
+                            "invalid_json"
+                            if any(
+                                item["type"] == "json_invalid"
+                                for item in error.errors(include_input=False, include_url=False)
+                            )
+                            else "invalid_schema"
+                        )
+                        raise GenerationError(
+                            "invalid_generation_output", attempts=attempts, output_failure=reason
+                        ) from None
                     allowed = {item.evidence.evidence_id for item in pack.items}
                     if any(not set(claim.evidence_ids) <= allowed for claim in draft.claims):
-                        raise ValueError
+                        raise GenerationError(
+                            "invalid_generation_output",
+                            attempts=attempts,
+                            output_failure="unknown_evidence",
+                        )
                     usage = getattr(message, "usage_metadata", None) or {}
 
                     def tokens(key: str) -> int | None:

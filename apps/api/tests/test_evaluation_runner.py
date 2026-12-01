@@ -287,3 +287,43 @@ def test_failed_answer_records_validation_reason_but_never_rejected_model_draft(
     )
     assert receipt.terminal.event == "failed" and receipt.semantic_review == "unreviewed"
     assert "검사 주장" not in (directory / "S01.json").read_text()
+
+
+def test_generation_output_diagnostic_is_private_and_old_receipts_still_load(
+    corpus, collect, monkeypatch, tmp_path
+):
+    from law_rag_api.nvidia_generation import GenerationError
+
+    prepare_scope(corpus, collect, include_references=True)
+    install_models(monkeypatch)
+
+    class InvalidGenerator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def generate(self, *args, **kwargs):
+            raise GenerationError(
+                "invalid_generation_output", attempts=1, output_failure="invalid_schema"
+            )
+
+    monkeypatch.setattr("law_rag_api.question_service.BoundedNVIDIAGeneration", InvalidGenerator)
+    directory, record = asyncio.run(
+        run_evaluation(
+            load_inputs(),
+            settings(),
+            mode="answer",
+            selected_ids=("S01",),
+            now=NOW,
+            output=tmp_path / "diagnostic",
+        )
+    )
+    receipt = load_receipts(directory)["S01"]
+    assert record.status == "failed" and receipt.model_calls == 2
+    assert receipt.failure_code == "invalid_response"
+    assert receipt.generation_output_failure == "invalid_schema"
+    assert "generation_output_failure" not in receipt.terminal.model_dump_json()
+    assert "invalid_schema" not in receipt.terminal.model_dump_json()
+    assert receipt.semantic_review == "unreviewed"
+    old = receipt.model_dump()
+    old.pop("generation_output_failure")
+    assert CaseRecord.model_validate(old).generation_output_failure is None

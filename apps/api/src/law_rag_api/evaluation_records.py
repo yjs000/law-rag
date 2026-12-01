@@ -17,7 +17,7 @@ from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from .answering import AnswerDraft
+from .answering import AnswerDraft, GenerationOutputFailure
 from .contracts import Contract
 from .database import create_async_database_engine, schema_is_missing
 from .evaluation_inputs import EvaluationError, EvaluationInputs
@@ -54,6 +54,7 @@ class CaseRecord(Contract):
     monetary_cost: None = None
     source_check_code: str | None = None
     validation_code: str | None = None
+    generation_output_failure: GenerationOutputFailure | None = None
     phase_ms: dict[str, float] = Field(default_factory=dict)
     retrieval_items: tuple[PackedEvidence, ...] = Field(default=(), max_length=30, repr=False)
     cited_items: tuple[PackedEvidence, ...] = Field(default=(), max_length=30, repr=False)
