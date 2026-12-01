@@ -2320,3 +2320,28 @@ flowchart TD
 ```
 
 근거: [conversation_routes.py](apps/api/src/law_rag_api/conversation_routes.py), [페이지 안정성·소유권·원문 검사](apps/api/tests/test_conversation_routes.py). 커서는 조회 위치이며 접근 권한이 아니다. 다른 소유자의 커서로 WHERE 조건을 바꾸지 못한다. 원문 메시지 순번은 SSE 이벤트 순번과 별개다. 질문 실행 기록 연결·멱등성·화면 연결은 RAG-111·112·113에서 구현한다.
+
+
+## Project 2 — 기억의 원문·확인·버전 계약 (RAG-115)
+
+원문은 변경할 수 없는 `chat.messages`가 소유한다. `OriginalRecord`와 `MemorySource`가 같은 대화의 원문 JSON 경로·역할·문자 위치·정확한 인용을 추적한다. 기억은 법률 근거 타입이 아니며 확인된 사용자 사실도 법률 정본·기준일·인용 검증을 대신하지 않는다.
+
+```mermaid
+flowchart TD
+    Original["messages / 원래 user 또는 assistant 발언 / UPDATE 금지"] --> Source["MemorySource / message ID·role·JSON 경로1~8·원문 문자 위치·quote 최대2000자"]
+    Source --> Typed["MemoryVersion / 대화·fact_key·값·kind·상태·버전·정정 전 버전"]
+    Typed --> Python["Pydantic / 길이·역할·확인 증거·연속 버전 검사 / verify_original 원문 역추적"]
+    Python --> DB["0012 chat.memory_versions / 명시적 migration / 비공개·RLS"]
+    DB --> Provenance["DB trigger / 원문 JSON 문자열·경로·부분문자열 직접 대조 / 같은 대화·역할 FK"]
+    Provenance --> State{"기억 상태"}
+    State -->|unconfirmed_information| User["원문 user / 미확인 / 자동 확정 금지"]
+    State -->|model_inference| Model["원문 assistant / 미확인 / 추론 출처 유지"]
+    State -->|confirmed 또는 retracted| Proof["같은 대화 user 확인 메시지 FK 필수 / assistant로 확인 불가"]
+    Proof --> History["정정은 새 버전 INSERT / 직전 버전 FK / 같은 version 충돌로 중복 삽입 차단"]
+    History --> Guard["fact_key 변경·확인 후 미확인 역행·폐기 후 부활·이전 확인 재사용 거부"]
+    Guard --> Immutable["기존 버전 UPDATE 거부 / 원문과 과거 값 보존"]
+    DB -->|잘못된 근거·전이·버전| Reject["트랜잭션 실패 / 기존 자료 유지"]
+    DB -->|소유자 명시적 폐기| Cascade["대화·원문과 함께 기억 이력 FK cascade / 자동 만료 없음"]
+```
+
+근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결한다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.

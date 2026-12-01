@@ -121,6 +121,7 @@ def test_all_private_tables_enable_rls_without_public_policy(connection):
         "conversations",
         "messages",
         "runs",
+        "memory_versions",
     }
     assert connection.scalar(text("SELECT count(*) FROM pg_policies WHERE schemaname='chat'")) == 0
 
