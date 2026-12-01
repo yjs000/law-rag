@@ -2232,3 +2232,26 @@ flowchart TD
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.
 
 이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.
+
+
+## Project 2 — 대화 기록의 영속 스키마 (RAG-109)
+
+`0011`은 명시적 Alembic 실행만으로 적용하며 앱 시작·배포에서 자동 적용하지 않는다. 사용자 결정에 따라 보관 만료·비활동 삭제는 없다. 원문과 최종 실행 기록은 `chat`, 법률 근거 정본은 기존 `legal`/`retrieval`이 소유한다. 아직 HTTP 저장 경로나 그래프 checkpoint와 연결하지 않았다.
+
+```mermaid
+flowchart TD
+    CLI["운영자의 명시적 Alembic 실행 / Production 기존 확인 유지"] --> Migration["0010 → 0011 / 비공개 chat 스키마 / 실패 시 트랜잭션 rollback"]
+    Migration --> Owners["owners / UUID·고유 SHA-256 digest / 원문 토큰·만료일 없음"]
+    Owners -->|소유자 FK| Conversations["conversations / 소유자·생성 시각 / 소유자별 조회 인덱스"]
+    Conversations -->|대화 FK| Messages["messages / 양수 순번·대화별 순번 유일 / user 또는 assistant·JSON 원문"]
+    Messages -->|같은 대화의 user 메시지 FK| Runs["runs / 요청UUID·한 입력당 실행1개·시작 시각·실행 상태"]
+    Messages --> Immutable["원문 UPDATE 거부 / 정정은 후속 사실 이력에서 관리"]
+    Runs --> State{"실행 상태"}
+    State -->|running| Active["종료 시각·종료 이벤트 없음"]
+    State -->|completed·failed·cancelled| Terminal["시각 순서·동일 request_id·종료 event 종류 검사 / 최종 결과 재기록 거부"]
+    Owners -->|명시적 삭제| Delete["대화·메시지·실행 FK cascade / 트랜잭션 실패 시 원본 유지"]
+    Migration --> Protect["스키마·함수·테이블 PUBLIC/anon/authenticated 권한 회수 / 테이블 RLS·공개 정책 없음"]
+    Migration --> Down["명시적 downgrade / chat만 제거 / 법률 정본·다른 schema 유지"]
+```
+
+근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·API 소유권 검증(RAG-108·110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
