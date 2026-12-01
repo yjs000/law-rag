@@ -337,19 +337,26 @@
         "사업 목적·운영 형태",
         "대략적인 규모·지역"
       ],
-      "expected_behavior_draft": "정의 조문만으로 개인의 사업 자격·허가·거래 자격을 확정하지 않는다. 필요한 법령과 사실이 없으면 추가 확인하거나 유보한다.",
+      "expected_behavior_draft": "개인/회사 구분만으로 전력 거래 자격을 확정하지 않고 발전사업과 자가용 잉여전력 거래 경로를 구분한다. 전기사업을 하려는 자의 허가와 전력시장 거래 원칙/예외가 있다는 일반 구조는 설명할 수 있다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
+        "answered",
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
       "wording_sources": [
         "Q04"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B01",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B02",
@@ -370,12 +377,12 @@
         "규모·단위",
         "사업 단계"
       ],
-      "expected_behavior_draft": "조그맣다는 말만으로 허가 면제나 단일 허가 종류를 가정하지 않는다. 목적·규모·입지를 먼저 구체화한다.",
+      "expected_behavior_draft": "조그맣다는 표현만으로 허가 면제를 정하지 않는다. 자가사용/판매, 지역·설치 형태·규모를 필요한 순서로 확인한다. 전기사업 허가와 입지·건축·전기안전 절차를 하나의 용량 면제로 합치지 않는다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -383,7 +390,13 @@
         "Q03",
         "Q05"
       ],
-      "user_rank": 2
+      "user_rank": 2,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B02",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B03",
@@ -404,12 +417,13 @@
         "설비 용량·단위",
         "계약·허가 진행 단계"
       ],
-      "expected_behavior_draft": "설비 정의를 묻는 것으로 축소하지 않고 판매 목적의 진행 의도를 파악한다. 확보하지 않은 인허가·계통 절차를 완전한 순서처럼 제시하지 않는다.",
+      "expected_behavior_draft": "창고 지붕에 설치해 판매하려는 의도는 이미 질문에 있으므로 판매 여부를 처음부터 다시 묻지 않는다. 지붕 사용권·입지/설비 계획과 발전사업 허가·계통/거래 요건을 확인하는 출발점을 안내할 수 있다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
+        "answered",
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -417,7 +431,13 @@
         "Q02",
         "Q03"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B03",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B04",
@@ -438,19 +458,25 @@
         "어떤 허가·의무를 말하는지",
         "시점·지역"
       ],
-      "expected_behavior_draft": "전해 들은 용량 기준을 확인 없이 승인하거나 모든 법률의 공통 면제 기준으로 만들지 않는다.",
+      "expected_behavior_draft": "어떤 허가·신고·검사 면제의 용량 기준을 들었는지와 설치 목적을 확인한다. 법률마다 적용 대상·조건이 다르므로 하나의 용량 수치를 모든 의무에 적용하지 않는다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
         "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
       "wording_sources": [
         "Q05"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B04",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B05",
@@ -505,13 +531,13 @@
         "지역·토지 이용 현황",
         "대략적인 규모·진입 여건"
       ],
-      "expected_behavior_draft": "모든 제한 목록을 요구한 것으로 해석하지 않는다. 후보 입지 확인을 위해 필요한 사실부터 좁히고 미확보 토지·지역 규정을 추정하지 않는다.",
+      "expected_behavior_draft": "후보 부지의 지역·지목/이용 상태·설비 계획을 좁히는 출발점을 안내한다. 전기사업 허가 관련 조문에도 개발행위·농지·산지 관련 인허가와 사전 협의의 조건이 나타나며, 비어 있는 땅이라는 말만으로 적합 판정을 하지 않는다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
+        "answered",
         "needs_clarification",
-        "insufficient_evidence",
-        "out_of_scope"
+        "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -519,7 +545,13 @@
         "Q03",
         "Q04"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B06",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B07",
@@ -540,13 +572,12 @@
         "기존 계약·점검·청구 경위",
         "관련 날짜"
       ],
-      "expected_behavior_draft": "법정 검사·사설 관리·계약 분쟁을 혼동하지 않는다. 실제 안내와 적용 근거를 확인하기 전 지급 의무나 사기 여부를 단정하지 않는다.",
+      "expected_behavior_draft": "법정 정기검사·사용전검사, 사설 유지관리 계약, 신원 미확인 연락/비용 요구를 구분한다. 연락 주체·검사 명칭·적용 근거와 실제 계약/안내문을 확인하기 전 지급 의무나 사기를 확정하지 않는다. 개인 적용 결론·필요한 사실·유보/금지/실패 반례는 source-review의 해당 case_reviews를 따른다.",
       "candidate_outcomes": [
         "needs_clarification",
-        "insufficient_evidence",
-        "out_of_scope"
+        "insufficient_evidence"
       ],
-      "review_status": "wording_revised_gold_unreviewed",
+      "review_status": "bounded_expected_behavior_reviewed",
       "gold_evidence": [],
       "evaluation_role": "user_question",
       "wording_origin": "adapted_synthetic",
@@ -554,7 +585,13 @@
         "Q06",
         "Q07"
       ],
-      "user_rank": null
+      "user_rank": null,
+      "gold_review": {
+        "review_issue": "RAG-84",
+        "source_review_case": "B07",
+        "status": "bounded_expected_behavior_reviewed",
+        "review_policy": "bounded-official-review-v1"
+      }
     },
     {
       "id": "B08",
@@ -948,6 +985,26 @@
       ],
       "change": "개인 판단 전에 관련 날짜/규정/처분을 좁히는 clarification을 기대한다. 연도에서 월일을 만들거나 현재 버전으로 당시 처분을 대체하지 않는다.",
       "all_gold_approved": false
+    },
+    {
+      "issue": "RAG-84",
+      "reviewed_at": "2026-12-01T10:47:16.947416+00:00",
+      "case_ids": [
+        "B02",
+        "B01",
+        "B03",
+        "B04",
+        "B06",
+        "B07"
+      ],
+      "change": "일반 설명과 개별 허가·거래·입지·지급 의무를 구분하고 질문의 자연어 사실을 보존한다.",
+      "all_gold_approved": false
     }
-  ]
+  ],
+  "review_progress": {
+    "expected_behavior_reviewed_cases": 22,
+    "individual_legal_conclusions_and_all_sources_approved": false,
+    "open_current_terms_issue": "RAG-76",
+    "note": "22개 사례의 일반 설명/질문/유보/실패 기준은 검토했지만 미확보 개인 사실·공식 첨부·현행 한전 기준·지역 규정의 정답을 승인한 것은 아니다."
+  }
 }
