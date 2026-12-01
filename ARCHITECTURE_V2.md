@@ -24,7 +24,7 @@ flowchart LR
     View --> User
     Web --> Page["QuestionPage / useQuestion / 입력·진행·최종 답변 상태 분리"]
     Page --> QuestionUI["QuestionForm / 검증·입력 보존·중복 제출 방지"]
-    QuestionUI --> SSEClient["streamQuestion / POST1회·자동 재연결 없음 / 70초·2MiB / 이벤트 계약·ID·순서 검사"]
+    QuestionUI --> SSEClient["streamQuestion / POST1회·자동 재연결 없음 / 300초·2MiB / 이벤트 계약·ID·순서 검사"]
     SSEClient --> StreamAPI["POST /questions/stream / native SSE"]
     StreamAPI --> Run
     SSEClient --> AnswerUI["useQuestion 요청별 controller·늦은 응답 차단 / 검증된 최종 답변·질문 원문만 보관 / 실패·취소 시 이전 결과 유지"]
@@ -264,7 +264,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Submit["streamQuestion / QuestionRequest safeParse / timeout1~70000ms / 호출자 취소 사전 확인"] --> Fetch["owned AbortController + caller +70초 / POST questions/stream JSON / credentials omit·no-store·redirect error"]
+    Submit["streamQuestion / QuestionRequest safeParse / timeout1~300000ms / 호출자 취소 사전 확인"] --> Fetch["owned AbortController + caller +300초 / POST questions/stream JSON / credentials omit·no-store·redirect error"]
     Fetch -->|비성공 HTTP| ErrorBody["JSON unknown 또는 고정 플랫폼 실패 / apiFailure / 다른 POST·모델로 재시도 없음"]
     Fetch -->|성공| Headers{"text/event-stream / body / 서버 X-Request-ID UUID 유효"}
     Headers -->|아니요| Invalid["고정 invalid_response / 원문 비공개"]

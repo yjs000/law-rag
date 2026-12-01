@@ -274,3 +274,21 @@ test('body budget prevents unbounded stream buffering', async (context) => {
   )
   assert.ok(fixture.cancelled())
 })
+
+test('accepts five-minute requests but rejects unbounded waits before fetch', async (context) => {
+  let calls = 0
+  context.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return response(wire(progress()) + wire(done())).response
+  })
+  assert.equal(
+    (await streamQuestion('http://test', question, { timeoutMs: 300_000 }))
+      .event,
+    'completed',
+  )
+  await assert.rejects(
+    streamQuestion('http://test', question, { timeoutMs: 300_001 }),
+    (error) => error instanceof ApiError && error.code === 'invalid_request',
+  )
+  assert.equal(calls, 1)
+})
