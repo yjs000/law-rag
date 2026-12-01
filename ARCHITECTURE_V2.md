@@ -627,6 +627,39 @@ flowchart TD
 - [구조·실패·정확한 필드 범위 테스트](apps/api/tests/test_administrative_rules.py)의 fixture는 법률 정답이 아닌 합성 구조 자료다. 실제 공식 응답의 28개 항목·22개 조문에 대해 필드 경로와 Unicode 범위를 확인했다. 모델 호출·DB 쓰기는 없었다.
 - 공식 전송 계약: [행정규칙 본문 API](https://open.law.go.kr/LSO/openApi/guideResult.do?htmlName=admrulInfoGuide). 저장·발행은 RAG-81/82, 검색·근거 검증은 RAG-79의 미구현 범위다.
 
+### 주택지원 FAQ·공고 단건 읽기 계약
+
+[agency_documents.py](apps/api/src/law_rag_api/agency_documents.py)는 Python 표준 HTMLParser와 기존 리다이렉트 차단·Retry-After 파서를 재사용한다. 공식 자료 읽기 계약이며 DB·임베딩·질문 HTTP에는 아직 연결하지 않는다.
+
+```mermaid
+flowchart TD
+    Input["load_knrec_page / kind·명시 page·수집 시각 / opener 주입 가능"] --> Context{"timezone / FAQ page1~4 또는 공고6323 page1 / timeout 0초 초과~30초"}
+    Context -->|실패| Reject["고정 AgencyDocumentError / IO 이전 종료"]
+    Context -->|통과| URL["www.knrec.or.kr HTTPS / 주택지원 FAQ 또는 공고6323 고정 URL"]
+    URL --> Fetch["GET1회 / 리다이렉트 금지 / 기본15초 / 2MiB+1byte / 응답 context 종료"]
+    Fetch -->|429| Rate["Retry-After 보존 / 응답 닫기 / 재시도 없음"]
+    Fetch -->|timeout·연결·기타 HTTP| Fail["안전한 오류 코드 / 원문·URL·비밀값 미출력"]
+    Fetch -->|성공| Parse["직접 파서도 크기·timezone 검사 / 엄격한 UTF-8 / 최대20000개 element·중첩128미만"]
+    Parse --> Tree["HTML element·원문 Unicode 시작/끝 / script·style 실행 안 함 / text projection v1"]
+    Tree --> Kind{"FAQ / 공고"}
+    Kind -->|FAQ| Identity["선택 카테고리 주택지원·요청 page 대조 / 중첩 paging wrapper 지원"]
+    Identity --> Rows["faq_list 직접 li1~100개 / 질문·답변·항목 기준일 / HTML 필드 범위"]
+    Rows --> Date["항목별 날짜 각각 보존 / 누락은 unknown / 잘못된 날짜·구조는 거부"]
+    Kind -->|공고| Notice["게시일·공고번호·제목·본문 위치 / 종료=closed·접수중=open·나머지unknown"]
+    Notice --> Attachment["첨부 label·locator만 unread로 보존 / 부재도 미검토 / JS·외부 링크 실행·추적 없음"]
+    Attachment --> Correction["제목의 수정·정정 표시만 관측 / 갱신일·효력기간·정정 이력 추정 없음"]
+    Date --> Result["AgencyDocument / 유형별 namespace·URL·조회일·raw SHA-256 버전 / 원문 repr 제외"]
+    Correction --> Result
+    Result --> Limits["기관 설명과 법률 규범 구분 / HTML 텍스트 projection과 raw 범위 구분 / 다른 페이지·이미지·표·자격·금액 미검토"]
+    Limits --> Future["저장 RAG-81 → 청크·발행 RAG-82 → 검색·인용 RAG-79 / 현재 미구현"]
+    Input -. 취소 .-> Cancel["KeyboardInterrupt 전달 / 읽기 응답 닫기 / 성공·자동 재시도 없음"]
+```
+
+- section의 `html_start/html_end`는 UTF-8을 해독한 전체 HTML의 Unicode 범위다. `text`는 엔티티를 해독하고 br을 줄바꿈으로 바꾸며 script/style을 제외하는 `knrec-html-text-v1` projection이다. 두 좌표를 동일한 원문 글자 위치로 취급하지 않는다. 같은 URL 본문 변경은 새 raw hash 버전으로 남긴다.
+- FAQ 전체에 하나의 기준일을 부여하지 않는다. 공고의 연도·게시일·접수중 표시도 개인 자격이나 현재 신청 가능성을 승인하지 않는다. 미수집 페이지·부칙에 해당하는 외부 규정·정정 이력·HWPX/PDF 첨부·이미지·표 해석은 별도 미검토로 남기며 형식 변환을 성공한 것처럼 표시하지 않는다.
+- 이 단계는 HWPX를 열지 않으므로 압축/XML 추출기를 추가하지 않았다. 첨부 locator는 데이터일 뿐 실행 권한이 아니며 단건 HTML 조회 중 추가 다운로드를 하지 않는다. 전체 원문은 비공개 후속 저장 대상이고 공개 fixture는 합성 구조 자료다.
+- [test_agency_documents.py](apps/api/tests/test_agency_documents.py)는 날짜 혼재·종료/정정·첨부 미확보·동일 URL 변경·범위 복원·다른 카테고리/페이지·잘림·구조/크기·429·취소·무추적을 검증한다.
+
 ### 법령 JSON 도메인 변환
 
 [law_documents.py](apps/api/src/law_rag_api/law_documents.py)는 전송·DB·모델 SDK 없이 byte 원문과 timezone이 있는 수집 시각을 받아 변경 불가 LawDocument·Provision을 만든다.

@@ -303,8 +303,26 @@
         "2026-02-25"
       ],
       "checked_on": "2026-12-01",
-      "status": "official_page_read_not_raw_position_verified",
-      "use": "지원사업 개요·신청 경로를 찾는 보조정보다. 항목 날짜가 섞인 FAQ 전체를 같은 현행 버전으로 간주하지 않는다."
+      "status": "read_contract_raw_ranges_verified_not_published",
+      "use": "지원사업 개요·신청 경로를 찾는 보조정보다. 항목 날짜가 섞인 FAQ 전체를 같은 현행 버전으로 간주하지 않는다.",
+      "read_contract_verification": {
+        "source_key": "agency_guidance:knrec:housing_faq:1",
+        "sha256": "6f1b1a65b72c54da842b58efa080d3bfe1b102a3a9a984a3c8a5eef227cf8ca3",
+        "sections": 10,
+        "reference_days": [
+          "2024-08-22",
+          "2026-02-25"
+        ],
+        "published_on": "None",
+        "observed_state": "unknown",
+        "attachments_unread": 0,
+        "raw_ranges_verified": true,
+        "model_calls": 0,
+        "database_writes": 0,
+        "checked_on": "2026-12-01",
+        "status": "read_contract_only_not_published_evidence",
+        "coverage": "명시적으로 조회한 단일 페이지의 본문만 검증. 다른 FAQ 페이지·공고 첨부·정정 이력은 미검토."
+      }
     },
     {
       "source_id": "knrec:notice:6323",
@@ -316,8 +334,25 @@
       "checked_on": "2026-12-01",
       "observed_state": "종료",
       "attachment": "2026년 재생에너지보급(주택지원)사업 지원 공고문.hwpx",
-      "status": "page_metadata_read_attachment_unreviewed",
-      "use": "2026년 사업의 존재와 공고 원문 경로를 확인했다. 접수 가능·지원율·개별 자격은 첨부·정정·현재 모집 상태를 확인하기 전 확정하지 않는다."
+      "status": "read_contract_page_verified_attachment_unread",
+      "use": "2026년 사업의 존재와 공고 원문 경로를 확인했다. 접수 가능·지원율·개별 자격은 첨부·정정·현재 모집 상태를 확인하기 전 확정하지 않는다.",
+      "read_contract_verification": {
+        "source_key": "agency_notice:knrec:6323",
+        "sha256": "a8bd5ddc595f3b172dfa5d8740b71e80a57ee8fba9000d84131a34b321d5cf3c",
+        "sections": 1,
+        "reference_days": [
+          "None"
+        ],
+        "published_on": "2026-03-17",
+        "observed_state": "closed",
+        "attachments_unread": 1,
+        "raw_ranges_verified": true,
+        "model_calls": 0,
+        "database_writes": 0,
+        "checked_on": "2026-12-01",
+        "status": "read_contract_only_not_published_evidence",
+        "coverage": "명시적으로 조회한 단일 페이지의 본문만 검증. 다른 FAQ 페이지·공고 첨부·정정 이력은 미검토."
+      }
     },
     {
       "source_id": "kpx:qna:71934",
