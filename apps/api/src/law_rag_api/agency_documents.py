@@ -167,6 +167,18 @@ def _text(node: _Node) -> str:
     return "".join(_text(c) if isinstance(c, _Node) else c for c in node.children)
 
 
+def project_html_fragment(fragment: str) -> tuple[str, bool]:
+    """Reproduce a section projection and identify unsupported non-text content."""
+    if len(fragment.encode("utf-8")) > MAX_BYTES:
+        raise AgencyDocumentError("invalid_agency_size")
+    tree = _HTML(fragment)
+    unsupported = any(
+        n.tag in {"table", "img", "iframe", "object", "video", "audio", "svg", "math", "canvas"}
+        for n in tree.nodes
+    )
+    return _text(tree.root), unsupported
+
+
 def _day(value: str) -> date:
     if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
         raise AgencyDocumentError("invalid_agency_date")

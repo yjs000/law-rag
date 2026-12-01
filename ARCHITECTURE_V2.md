@@ -700,6 +700,38 @@ flowchart TD
 - 로컬 개발 DB에 migration0009를 명시 적용하고 실제 행정규칙·FAQ page1·공고를 각각 저장했다(3 sources·3 snapshots·3 observations, 모델0회). 새 프로세스의 동일 raw·조회시각 재실행도 snapshot/관측 신규0개였다. 기존 국가 법령6개 raw hash·snapshot과 벡터1276행(v1/v2 포함)을 보존했다. 운영 DB에는 적용하지 않았다.
 - [저장 통합검사](apps/api/tests/test_reference_storage.py)는 타입/숫자 ID 충돌·버전/원문 변경·정확한 위치·조회시각·중간 실패 원자성·변조 거부·append-only·브라우저 역할 차단을 검증한다. [수동 명령 검사](apps/api/tests/test_store_reference.py)는 원격/Production 명시 확인·HTTP 종료 후 DB 연결·취소를 검사한다. 기존 [법령 migration 검사](apps/api/tests/test_source_schema.py)의 모델 대조·왕복·정본 호환도 유지한다.
 
+### 이종 정본의 위치 보존 청크 (벡터·공개 연결 전)
+
+[reference_chunks.py](apps/api/src/law_rag_api/reference_chunks.py)는 정본을 재파싱해 일치 여부를 확인한 뒤 LangChain Document로 변환한다. `reference-units-v1`은 기존 법령의 `law-units-v3`와 별개다. [law_chunks.py](apps/api/src/law_rag_api/law_chunks.py)의 동일한 범위 분할 함수를 재사용하며 법령의 기존 ID·분할 경계는 유지한다.
+
+```mermaid
+flowchart TD
+    Input["ReferenceDocument·snapshot UUID / size32~4000·overlap 절반 미만·작업20000 이하"] --> Validate{"분할 설정·raw 재파싱·source/공식 버전·정본 전체 일치"}
+    Validate -->|실패| Reject["고정 오류 / IO·모델 호출 없음"]
+    Validate -->|통과| Version["내부 index version UUID / namespace+공식 버전 / 실제 provider version_key와 구분"]
+    Version --> Kind{"행정규칙 / 기관 HTML"}
+    Kind -->|행정규칙| Rule["실제 조문 번호·JSON 필드 경로·원문 Unicode 범위"]
+    Rule -->|표제·이미지·복수 조문 혼합 필드| Skip["정확한 위치와 미처리 사유 / 임베딩 제외 / raw 보존"]
+    Kind -->|기관 HTML| HTML["원문 HTML 범위 재투영 / knrec-html-text-v1·원래 text 일치"]
+    HTML -->|표·이미지·프레임 등 미지원| Skip
+    HTML -->|통과| Agency["실제 항목 제목·항목별 기준일·모집 상태 / article_number 없음"]
+    Rule -->|실제 단일 조문| Split["기존 text_ranges / 원문 범위만 분할 / 단위 사이 합치기 없음"]
+    Agency --> Split
+    Split --> Budget{"공백 창 포함 작업 수가 한도 이내"}
+    Budget -->|초과| Reject
+    Budget -->|공백만 존재| Empty["범위·empty_or_whitespace 기록 / 청크 생성 안 함"]
+    Budget -->|유효 텍스트| Identity["schema+source namespace+provider version+snapshot+raw hash+section 위치+start/end+분할 규격 → 안정 UUID"]
+    Identity --> Docs["LangChain Document / 정확한 부분 문자열·유형·URL·날짜/상태·미검토·JSON 또는 HTML 위치"]
+    Docs --> Result["ReferenceChunks / documents repr 제외 / skipped 위치·사유"]
+    Skip --> Result
+    Empty --> Result
+    Result --> Boundary["메모리 청크 생성 완료 / 벡터 쓰기·검색 공개·적용 승인 없음 / 후속 RAG-82 단계"]
+```
+
+- 행정규칙의 인용 범위는 원래 JSON 문자열 기준이고 기관 자료는 명시한 HTML 필드를 재투영한 text 기준이다. HTML 범위와 투영된 텍스트의 offset을 혼용하지 않는다. 기관 자료에는 조문 번호를 만들지 않으며 미확인 시행/종료일을 채우지 않는다.
+- 유형·항목 기준일·종료·첨부 unread·미검토를 메타데이터에 보존한다. 제목·이미지·표·하나의 필드에 여러 조문이 섞인 미지원 형태는 위치를 남기고 제외한다. 색인 가능한 청크를 만들었다는 사실은 법률 근거 승인이나 현재 개인 지원 자격의 확정이 아니다.
+- [test_reference_chunks.py](apps/api/tests/test_reference_chunks.py)는 정확한 JSON/HTML 범위·한글/결합문자·유형/날짜·가짜 조문 방지·안정 ID·변경 ID 분리·이미지/표 제외·변조·공백 작업 예산을 검증한다. DB·모델을 호출하지 않는다.
+
 ### 법령 JSON 도메인 변환
 
 [law_documents.py](apps/api/src/law_rag_api/law_documents.py)는 전송·DB·모델 SDK 없이 byte 원문과 timezone이 있는 수집 시각을 받아 변경 불가 LawDocument·Provision을 만든다.

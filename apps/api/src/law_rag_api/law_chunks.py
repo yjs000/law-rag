@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -34,21 +34,28 @@ class ChunkResult:
 
 
 def _ranges(unit: TextUnit, size: int, overlap: int) -> Iterator[tuple[int, int]]:
+    yield from text_ranges(unit.text, size, overlap, boundaries=[span.end for span in unit.spans])
+
+
+def text_ranges(
+    text: str, size: int, overlap: int, *, boundaries: Sequence[int] = ()
+) -> Iterator[tuple[int, int]]:
+    """Split a validated source field without inserting or dropping characters."""
     start = 0
-    while start < len(unit.text):
-        end = min(start + size, len(unit.text))
-        if end < len(unit.text):
+    while start < len(text):
+        end = min(start + size, len(text))
+        if end < len(text):
             # Prefer a complete source field, then a line boundary; never cross units.
             boundary = max(
-                (span.end for span in unit.spans if start + size // 2 <= span.end <= end),
+                (boundary for boundary in boundaries if start + size // 2 <= boundary <= end),
                 default=-1,
             )
             if boundary < 0:
-                newline = unit.text.rfind("\n", start + size // 2, end)
+                newline = text.rfind("\n", start + size // 2, end)
                 boundary = newline + 1 if newline >= 0 else end
             end = boundary
         yield start, end
-        if end == len(unit.text):
+        if end == len(text):
             break
         start = end - overlap
 

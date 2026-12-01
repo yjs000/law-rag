@@ -6,6 +6,7 @@ Reparse before writing so a constructed dataclass cannot fabricate source metada
 
 import json
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -36,42 +37,66 @@ class StoredReference:
     observation_created: bool
 
 
-def _canonical(document: ReferenceDocument) -> ReferenceDocument:
-    if isinstance(document, AdministrativeRule):
-        return parse_administrative_rule(
-            document.raw_source,
-            expected_rule_id=document.rule_id,
-            expected_version_id=document.version_id,
-            collected_at=document.collected_at,
+def parse_retained_reference(
+    source_key: str, version_key: str, raw_source: bytes, collected_at: datetime
+) -> ReferenceDocument:
+    """One canonical parser for storage, indexing, and raw provenance checks."""
+    document: ReferenceDocument
+    if source_key.startswith("administrative_rule:"):
+        document = parse_administrative_rule(
+            raw_source,
+            expected_rule_id=source_key.split(":", 1)[1],
+            expected_version_id=version_key,
+            collected_at=collected_at,
         )
-    if isinstance(document, AgencyDocument):
-        if document.source_key.startswith("agency_guidance:knrec:housing_faq:"):
-            return parse_knrec_page(
-                document.raw_source,
-                kind="housing_faq",
-                page=int(document.source_key.rsplit(":", 1)[1]),
-                collected_at=document.collected_at,
-            )
-        if document.source_key == "agency_notice:knrec:6323":
-            return parse_knrec_page(
-                document.raw_source, kind="housing_notice", collected_at=document.collected_at
-            )
-    raise ReferenceStorageError("unsupported_reference_document")
+    elif source_key.startswith("agency_guidance:knrec:housing_faq:"):
+        document = parse_knrec_page(
+            raw_source,
+            kind="housing_faq",
+            page=int(source_key.rsplit(":", 1)[1]),
+            collected_at=collected_at,
+        )
+    elif source_key == "agency_notice:knrec:6323":
+        document = parse_knrec_page(raw_source, kind="housing_notice", collected_at=collected_at)
+    else:
+        raise ReferenceStorageError("unsupported_reference_document")
+    actual_version = (
+        document.version_id if isinstance(document, AdministrativeRule) else document.version_key
+    )
+    if document.source_key != source_key or actual_version != version_key:
+        raise ReferenceStorageError("reference_document_mismatch")
+    return document
+
+
+def reference_metadata(document: ReferenceDocument) -> dict[str, object]:
+    metadata: dict[str, object] = json.loads(
+        json.dumps(
+            {k: v for k, v in asdict(document).items() if k not in {"raw_source", "collected_at"}},
+            default=str,
+        )
+    )
+    metadata["schema_version"] = 1
+    metadata.setdefault("effective_from", None)
+    metadata["effective_until"] = None
+    metadata["source_url"] = document.source_url
+    return metadata
 
 
 def store_reference_document(engine: Engine, document: ReferenceDocument) -> StoredReference:
     try:
-        canonical = _canonical(document)
+        if not isinstance(document, (AdministrativeRule, AgencyDocument)):
+            raise ReferenceStorageError("invalid_reference_document")
+        version = (
+            document.version_id
+            if isinstance(document, AdministrativeRule)
+            else document.version_key
+        )
+        canonical = parse_retained_reference(
+            document.source_key, version, document.raw_source, document.collected_at
+        )
         if document != canonical:
             raise ReferenceStorageError("reference_document_mismatch")
-        metadata = asdict(canonical)
-        metadata.pop("raw_source")
-        metadata.pop("collected_at")
-        metadata = json.loads(json.dumps(metadata, default=str))
-        metadata["schema_version"] = 1
-        metadata.setdefault("effective_from", None)
-        metadata["effective_until"] = None
-        metadata["source_url"] = canonical.source_url
+        metadata = reference_metadata(canonical)
         source_key = canonical.source_key
         kind, external_id = source_key.split(":", 1)
         version = (
