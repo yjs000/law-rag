@@ -327,6 +327,140 @@
       "checked_on": "2026-12-01",
       "status": "official_answer_read_historical_guidance",
       "use": "자가용PPA 상계 문의와 전력시장 판매 등록의 담당 경로를 구분하는 안내다. 2024년 개별 질의 답변을 모든 가정용 설비의 2026년 요건으로 일반화하지 않는다."
+    },
+    {
+      "source_id": "kepco:PRM114D00",
+      "source_kind": "agency_guidance",
+      "url": "https://online.kepco.co.kr/ui/pr/info/PRM114D00.xml",
+      "title": "요금상계거래 개요",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "88d8df33f8f73be766e0382ca23877d51e4ad2d23b8b4795d963be2fc82eaefc",
+      "published_on": null,
+      "effective_from": null,
+      "status": "official_public_guidance_read_revision_unknown",
+      "use": "일반 제도·절차 설명만 허용한다. 게시·시행일이 없으며 화면의 예시 요금·소요일을 현재 개별 계약의 확정값으로 사용하지 않는다."
+    },
+    {
+      "source_id": "kepco:PRM115D00",
+      "source_kind": "agency_guidance",
+      "url": "https://online.kepco.co.kr/ui/pr/info/PRM115D00.xml",
+      "title": "요금상계거래 신청방법",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "46242bcb51070c5e7d8dd3ff9852eae03ee56d23bb50656f859be115e389a3d1",
+      "published_on": null,
+      "effective_from": null,
+      "status": "official_public_guidance_read_revision_unknown",
+      "use": "일반 제도·절차 설명만 허용한다. 게시·시행일이 없으며 화면의 예시 요금·소요일을 현재 개별 계약의 확정값으로 사용하지 않는다."
+    },
+    {
+      "source_id": "kepco:PRM116D00",
+      "source_kind": "agency_guidance",
+      "url": "https://online.kepco.co.kr/ui/pr/info/PRM116D00.xml",
+      "title": "요금상계업무 업무처리절차",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "ecfd916fdb7e78e8a06a5ef315b3bc430ec6b1a3ac05ad3d0af9336605428756",
+      "published_on": null,
+      "effective_from": null,
+      "status": "official_public_guidance_read_revision_unknown",
+      "use": "일반 제도·절차 설명만 허용한다. 게시·시행일이 없으며 화면의 예시 요금·소요일을 현재 개별 계약의 확정값으로 사용하지 않는다."
+    },
+    {
+      "source_id": "kepco:PRM117D00",
+      "source_kind": "agency_guidance",
+      "url": "https://online.kepco.co.kr/ui/pr/info/PRM117D00.xml",
+      "title": "전기요금계산 방법",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "91d2a992a459169a0e19894546a6a6b49dc4fedacd1fe07a48c908c92050c118",
+      "published_on": null,
+      "effective_from": null,
+      "status": "official_public_guidance_read_revision_unknown",
+      "use": "일반 제도·절차 설명만 허용한다. 게시·시행일이 없으며 화면의 예시 요금·소요일을 현재 개별 계약의 확정값으로 사용하지 않는다."
+    },
+    {
+      "source_id": "kepco:MUM104D01",
+      "source_kind": "agency_guidance",
+      "url": "https://online.kepco.co.kr/ui/mi/apl/mu/MUM104D01.xml",
+      "title": "요금상계거래 신청(신규) 안내",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "2cb79a3d5d98ed5c68acac3ff17d720f1379ecaac0dfcc39645d415ca06af579",
+      "published_on": null,
+      "effective_from": null,
+      "status": "official_xml_attribute_verified_revision_unknown",
+      "location": {
+        "format": "XML",
+        "root_child_indices": [
+          1,
+          1,
+          1,
+          0,
+          0,
+          1,
+          0,
+          2,
+          0
+        ],
+        "attribute": "label",
+        "start": 0,
+        "end": 46
+      },
+      "excerpt": "현금정산 신청고객의 정산단가는 전력시장의 가중평균계통한계가격(SMP)를 적용합니다.",
+      "use": "현금정산 신청 경로의 존재를 보여주는 안내다. 개인의 대상 여부·산정기간·현재 지급률을 확정하지 않는다."
+    },
+    {
+      "source_id": "kepco:form:386",
+      "source_kind": "contract_template",
+      "url": "https://online.kepco.co.kr/form/file/down/386",
+      "title": "전력수급계약서(신ㆍ재생에너지발전설비 요금상계거래)",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "85e5c37edc227399441b7884a84ff2f3a066e30a0cd3308a343a1643781fb5ae",
+      "page_count": 9,
+      "published_on": null,
+      "effective_from": null,
+      "observed_status": "공개 안내에서 참고용으로 표시",
+      "locations": [
+        {
+          "page": 1,
+          "section": "계약 체결 전 기술검토·안전점검 안내"
+        },
+        {
+          "page": 2,
+          "section": "제8조 제1·2항 상계·이월"
+        },
+        {
+          "page": 3,
+          "section": "제8조의2 제1~7항 상계 후 이월 잉여전력량 정산"
+        },
+        {
+          "page": 4,
+          "section": "제8조의2 제8·9항 및 제8조의3"
+        },
+        {
+          "page": 9,
+          "section": "제23조 제2항 변경 계약·제25조 승계"
+        }
+      ],
+      "status": "reference_template_read_current_revision_unverified",
+      "use": "참고 계약의 상계·이월·별도 정산 조항을 함께 검토했다. 문서가2018년 고시를 인용하고 한전 업무처리기준 변경을 따르도록 해 현행 처리기준·사용자 계약으로 대신하지 않는다. 월별 자동 현금 지급·누구나 지급·특정 수익 보장을 금지한다."
+    },
+    {
+      "source_id": "kepco:form:398",
+      "source_kind": "agency_terms",
+      "url": "https://online.kepco.co.kr/form/file/down/398",
+      "title": "기본공급약관 시행세칙 합본",
+      "checked_at": "2026-12-01T10:16:24.453206+00:00",
+      "raw_sha256": "6d9fbbdcbc4d76b7c320797b0a552b9489abc9122415ea5495b4f135774c7164",
+      "page_count": 458,
+      "observed_cover_date": "2022-09-01",
+      "published_on": null,
+      "effective_from": null,
+      "locations": [
+        {
+          "page": 1,
+          "section": "표지 날짜"
+        }
+      ],
+      "status": "historical_cover_verified_not_current_terms",
+      "use": "공개 화면의 다운로드 링크라도 표지2022-09-01을2026년 현행 약관으로 승인하지 않는다. 전체458쪽을 모두 법률 의미 검토했다고 표시하지 않는다."
     }
   ],
   "priority_reviews": [
@@ -353,9 +487,31 @@
         "계약 확인 없이 특정 단가·정산 주기·수익 보장"
       ],
       "missing_material": [
-        "한전의 해당 버전 상계거래 처리기준·공급약관·실제 계약 유형"
+        "현행 한전 상계거래 업무처리기준의 개정/시행일과 원문",
+        "개인 판단에 필요한 실제 계약 유형·계약일·정산 신청 여부"
       ],
-      "runtime_status": "required_sources_not_indexed"
+      "runtime_status": "national_laws_indexed_administrative_rule_and_guidance_not_published",
+      "guidance_source_ids": [
+        "kepco:PRM114D00",
+        "kepco:PRM115D00",
+        "kepco:PRM116D00",
+        "kepco:PRM117D00",
+        "kepco:MUM104D01",
+        "kepco:form:386",
+        "kepco:form:398"
+      ],
+      "review_status": "bounded_general_behavior_reviewed_specific_cash_terms_unverified",
+      "expected_behavior": {
+        "allowed_outcomes": [
+          "answered",
+          "needs_clarification",
+          "insufficient_evidence"
+        ],
+        "general_answer": "자가소비 후 남은 전력을 상계하는 제도와 별도 정산 신청 가능성을 공식 자료별 날짜·유형을 구분해 일반적으로 설명할 수 있다. 모든 사실을 먼저 받아야만 개요를 설명할 수 있다고 강제하지 않는다.",
+        "clarification_trigger": "개인의 정산 대상·금액·시점·신청 필요 여부까지 판단하려는 경우 설치/계약 단계·용량·계약 방식·정산 신청 여부·계약일을 필요한 순서로 확인한다.",
+        "abstention_trigger": "현재 적용되는 한전 처리기준·실제 계약이 없어 대상·지급시기·가격을 입증하지 못하면 그 부분만 확인 필요로 제한한다. 일반 제도까지 법적으로 불가능하다고 바꾸지 않는다."
+      },
+      "version_conflict": "공식 참고계약은2018년 고시를 인용한다. 현재 수집된2025-12-24 시행 지침·변경된 한전 기준과 동일 버전으로 취급하지 않는다."
     },
     {
       "case_id": "S02",
@@ -400,7 +556,7 @@
     "시점 확인 없이 최신으로 취급한 검색 요약"
   ],
   "remaining": [
-    "S5 계약·한전 처리기준과 S2/S6 공고 첨부의 적용 검토",
+    "S5 현행 한전 업무처리기준의 버전 확인과 개별 계약 적용·S2/S6 공고 첨부의 적용 검토",
     "나머지 질문별 공식 자료·기대 판정과 의미 검토",
     "고정 평가셋 및 품질 기준선 확정"
   ]
