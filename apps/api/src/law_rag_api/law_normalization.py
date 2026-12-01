@@ -176,7 +176,15 @@ def normalize_law(document: LawDocument) -> NormalizedLaw:
     if not isinstance(articles, dict):
         raise LawParseError("missing_law_sections")
     units: list[TextUnit] = []
+    unprocessed: list[UnprocessedSection] = []
     for row, path in rows_at(articles.get("조문단위"), ("법령", "조문", "조문단위")):
+        # Earlier accepted snapshots may omit this optional API marker.
+        kind = row.get("조문여부", "조문")
+        if kind == "전문":
+            unprocessed.append(UnprocessedSection(path, "non_operative_context"))
+            continue
+        if kind != "조문":
+            raise LawParseError("unsupported_provision_kind")
         builder = _UnitBuilder()
         builder.provision(row, path)
         units.append(
@@ -209,7 +217,6 @@ def normalize_law(document: LawDocument) -> NormalizedLaw:
                     law_date(row["부칙공포일자"]) if row.get("부칙공포일자") else None,
                 )
             )
-    unprocessed: list[UnprocessedSection] = []
     for key in law:
         if key in {"법령키", "기본정보", "조문", "부칙"}:
             continue

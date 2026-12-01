@@ -288,3 +288,29 @@ def test_publication_change_during_model_call_is_not_a_false_empty_result(corpus
 def test_other_source_ids_are_rejected_before_connecting():
     with pytest.raises(RetrievalError, match="invalid_retrieval_conditions"):
         asyncio.run(query(replace(plan(), source_ids=("999999",)), Model()))
+
+
+def test_old_schema_is_not_searched_before_new_manifest_is_published(corpus, collect, monkeypatch):
+    from law_rag_api import law_chunks, publication, vector_store
+
+    sid = collect()
+    with monkeypatch.context() as previous:
+        for module in (law_chunks, publication, vector_store):
+            previous.setattr(module, "CHUNK_SCHEMA", "law-units-v2")
+        old = prepare(corpus, sid)
+    model = Model()
+    result = asyncio.run(query(plan(), model))
+    assert result.status == "not_ready"
+    assert result.model_calls == 0 and not model.calls
+    current = prepare(corpus, sid)
+    assert not {d.id for d in old.documents} & {d.id for d in current.documents}
+    ready = asyncio.run(query(plan(), model))
+    assert ready.status == "ok" and ready.model_calls == 1
+    with corpus.connect() as connection:
+        retained = connection.scalar(
+            text(
+                "SELECT count(*) FROM retrieval.chunks WHERE langchain_id=ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"ids": [d.id for d in old.documents]},
+        )
+    assert retained == len(old.documents)

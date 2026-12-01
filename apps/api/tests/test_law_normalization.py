@@ -181,3 +181,56 @@ def test_inline_image_preserves_raw_text_and_exact_unsupported_location():
     assert len(flagged) == 1
     assert "<IMG" in source_text(doc, flagged[0].source_path)
     assert_reversible(doc, result)
+
+
+def test_heading_rows_sharing_article_numbers_are_not_operative_evidence():
+    payload = example()
+    rows = payload["법령"]["조문"]["조문단위"]
+    headings = [
+        {"조문번호": "1", "조문여부": "전문", "조문제목": "", "조문내용": "제1장 총칙"},
+        {"조문번호": "1", "조문여부": "전문", "조문제목": "", "조문내용": "제1절 일반"},
+    ]
+    payload["법령"]["조문"]["조문단위"] = headings + rows
+    doc = document(payload)
+    result = normalize_law(doc)
+    assert all("제1장 총칙" not in u.text and "제1절 일반" not in u.text for u in result.units)
+    assert result.units[0].source_path == ("법령", "조문", "조문단위", 2)
+    assert {s.source_path for s in result.unprocessed} >= {
+        ("법령", "조문", "조문단위", 0),
+        ("법령", "조문", "조문단위", 1),
+    }
+    assert "제1장 총칙" in doc.raw_source.decode()
+    assert_reversible(doc, result)
+
+
+def test_xml_heading_is_preserved_in_raw_and_excluded_from_units():
+    raw = (FIXTURES / "official_law_excerpt.xml").read_bytes()
+    heading = (
+        "<조문단위><조문번호>1</조문번호><조문여부>전문</조문여부>"
+        "<조문내용>제1장 총칙</조문내용></조문단위>"
+    )
+    raw = raw.replace("<조문>".encode(), "<조문>".encode() + heading.encode(), 1)
+    doc = parse_law_xml(raw, collected_at=NOW)
+    result = normalize_law(doc)
+    assert result.unprocessed[0].reason == "non_operative_context"
+    assert "제1장 총칙" not in "".join(u.text for u in result.units)
+    assert_reversible(doc, result)
+
+
+@pytest.mark.parametrize("marker", [None, "미지원 구분", 7])
+def test_unknown_article_marker_cannot_become_an_operative_provision(marker):
+    payload = example()
+    payload["법령"]["조문"]["조문단위"][0]["조문여부"] = marker
+    with pytest.raises(LawParseError, match="unsupported_provision_kind"):
+        normalize_law(document(payload))
+
+
+def test_headings_only_are_not_a_successful_law_body():
+    payload = example()
+    payload["법령"]["조문"]["조문단위"] = {
+        "조문번호": "1",
+        "조문여부": "전문",
+        "조문내용": "제1장 총칙",
+    }
+    with pytest.raises(LawParseError, match="missing_main_units"):
+        normalize_law(document(payload))

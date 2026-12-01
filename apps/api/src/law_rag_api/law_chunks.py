@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 from .law_documents import LawDocument
 from .law_normalization import SourcePath, TextUnit, UnprocessedSection, normalize_law
 
-CHUNK_SCHEMA = "law-units-v2"
+CHUNK_SCHEMA = "law-units-v3"
 
 
 class ChunkingError(ValueError):
