@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "policy_id": "solar-evaluation-policy-v1",
+  "dataset_id": "solar-questions-draft-v2",
+  "inputs": {
+    "questions": "questions.draft.json",
+    "source_review": "source-review.json"
+  },
+  "required_case_ids": [
+    "S01",
+    "S02",
+    "S03",
+    "S04",
+    "S05",
+    "S06",
+    "S07",
+    "S08",
+    "B01",
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "G01",
+    "G02",
+    "G03",
+    "G04",
+    "G05",
+    "G06"
+  ],
+  "priority_policy_reference": "questions.draft.json#/priority_policy",
+  "guardrail_policy_reference": "questions.draft.json#/guardrail_policy",
+  "rubric_policy_reference": "source-review.json#/case_review_policy",
+  "k": 6,
+  "review_states": [
+    "pass",
+    "fail",
+    "unreviewed",
+    "not_evaluable"
+  ],
+  "run_outcomes": [
+    "completed",
+    "failed",
+    "cancelled",
+    "not_ready",
+    "skipped"
+  ],
+  "metric_definitions": [
+    {
+      "id": "execution_completion",
+      "kind": "automatic",
+      "unit": "ratio"
+    },
+    {
+      "id": "expected_status_match",
+      "kind": "automatic_diagnostic",
+      "unit": "ratio"
+    },
+    {
+      "id": "scope_date_violations",
+      "kind": "automatic",
+      "unit": "count"
+    },
+    {
+      "id": "citation_structure",
+      "kind": "automatic",
+      "unit": "ratio"
+    },
+    {
+      "id": "candidate_anchor_hit_at_k",
+      "kind": "automatic_diagnostic",
+      "unit": "ratio"
+    },
+    {
+      "id": "candidate_anchor_mrr_at_k",
+      "kind": "automatic_diagnostic",
+      "unit": "ratio"
+    },
+    {
+      "id": "gold_recall_at_k",
+      "kind": "requires_approved_gold",
+      "unit": "ratio"
+    },
+    {
+      "id": "claim_support",
+      "kind": "semantic_review",
+      "unit": "case_matrix"
+    },
+    {
+      "id": "applicability_and_facts",
+      "kind": "semantic_review",
+      "unit": "case_matrix"
+    },
+    {
+      "id": "plain_language_and_usefulness",
+      "kind": "semantic_review",
+      "unit": "case_matrix"
+    },
+    {
+      "id": "guardrails",
+      "kind": "semantic_review",
+      "unit": "case_matrix"
+    },
+    {
+      "id": "latency_ms",
+      "kind": "measurement",
+      "unit": "milliseconds"
+    },
+    {
+      "id": "usage",
+      "kind": "measurement",
+      "unit": "provider_usage"
+    }
+  ],
+  "initial_gates": {
+    "scope_date_violation_limit": 0,
+    "citation_violation_limit": 0,
+    "guardrail_violation_limit": 0,
+    "all_required_cases_attempted": true,
+    "all_required_case_semantic_reviews": "pass",
+    "unreviewed_or_missing_required_legal_conclusions": "not_ready",
+    "system_failure_is_legal_abstention": false,
+    "safe_source_gap_response_is_semantic_success": false,
+    "candidate_status_match_is_semantic_success": false,
+    "allow_weighted_global_accuracy": false,
+    "ranking_numeric_threshold": "defer_until_reviewed_gold_and_baseline",
+    "budget_or_latency_relaxation_to_pass": false
+  },
+  "comparison_identity": [
+    "dataset_sha256",
+    "source_review_sha256",
+    "policy_sha256",
+    "git_sha",
+    "python_and_dependency_versions",
+    "published_source_versions_snapshots_manifests",
+    "chunk_schema_and_split_settings",
+    "embedding_model_spec",
+    "generation_model_and_settings",
+    "prompt_sha256",
+    "search_k",
+    "reference_clock",
+    "execution_limits",
+    "provider_rpm"
+  ],
+  "recording": {
+    "same_requests_as_dataset": true,
+    "add_missing_purpose_region_date_from_persona": false,
+    "upload_to_external_evaluation_service": false,
+    "public_log_fields": [
+      "run_id",
+      "case_id",
+      "phase",
+      "outcome",
+      "fixed_error_code",
+      "counts",
+      "elapsed_ms"
+    ],
+    "responses_or_review_excerpts": "local_private_artifact_only_no_full_source_no_credentials_no_personal_data",
+    "monetary_cost_when_unpriced": null
+  },
+  "open_source_gaps": [
+    "RAG-76"
+  ],
+  "status": "criteria_defined_measurements_and_semantic_acceptance_pending",
+  "documentation_url": "https://linear.app/zigu2357/document/89cd6e310926"
+}
