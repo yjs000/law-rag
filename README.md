@@ -142,6 +142,22 @@ uv run --directory apps/api python -m law_rag_api.ingest --retry-run <실행-UUI
 재시도는 최대 3회이며 현재 명령의 예산을 적용한다. `Retry-After`를 지키고 대기 시간이 30초를 넘거나 시간 예산이 부족하면 새 실행 없이 거부한다.
 Ctrl+C는 가능한 범위에서 이력을 종료한다. 프로세스가 갑자기 끝난 실행은 기록한 진행 기한 이후에만 회수한다. 기존 기한 미확인 실행은 자동으로 만료 판정하지 않는다.
 
+## 행정규칙·기관 자료 수동 저장
+
+migration0009 적용 후 개발 DB에 명시적으로 한 자료씩 저장한다. 앱 시작·배포·질문 요청에서는 실행하지 않는다.
+
+```bash
+uv run --directory apps/api python -m law_rag_api.store_reference --kind administrative_rule --rule-id 33702 --version-id 2100000274034
+uv run --directory apps/api python -m law_rag_api.store_reference --kind housing_faq --page 1
+uv run --directory apps/api python -m law_rag_api.store_reference --kind housing_notice
+```
+
+`DATABASE_URL`은 API 환경 파일·프로세스 환경으로 전달한다. 행정규칙만 `LAW_API_OC`가 필요하며 모델 키는 사용하지 않는다. 원격/Production DB는 기존 수집과 마찬가지로 별도 `--allow-remote` 확인을 요구한다. 운영 migration은 자동 실행되지 않는다.
+
+기존 국가 법령은 원래 테이블에 보존하며 새 자료는 private `legal.reference_sources`, `reference_snapshots`, `reference_observations`에 저장한다. 유형별 키·공식 버전/raw hash·원문·정확한 위치·날짜/모집 상태·첨부 미검토를 보존한다. 같은 원문 재조회는 snapshot을 재사용하고 조회시각 관측을 추가하며, 같은 시각의 중복 실행은 관측도 재사용한다. snapshot·관측은 덮어쓰기/삭제할 수 없다. HTTP가 끝난 뒤 DB 트랜잭션을 열고 SQL10초·잠금 대기5초로 제한한다. 중간 실패는 전체 rollback한다.
+
+이 명령은 저장만 수행한다. FAQ의 다른 페이지나 첨부를 자동으로 다운로드하지 않으며, 새 자료를 검색·답변 근거로 공개하지 않는다. 이후 청크·색인·원자적 공개·출처 검증 연결은 별도 단계다.
+
 ## 수동 임베딩과 검색 대상 전환
 
 수집 이력의 성공 항목에서 대상 `snapshot_id`를 확인한다. API 시작·배포는 이 명령을 실행하지 않는다.

@@ -3,7 +3,10 @@ from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.schema import CreateSchema
 
-from law_rag_api import ingestion_models  # noqa: F401
+from law_rag_api import (
+    ingestion_models,  # noqa: F401
+    reference_models,  # noqa: F401
+)
 from law_rag_api.database import create_database_engine
 from law_rag_api.settings import Settings
 from law_rag_api.source_models import SourceBase
