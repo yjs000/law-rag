@@ -122,6 +122,53 @@ def test_reference_date_is_not_treated_as_a_confirmed_event_date(context):
     assert result.code == "unsupported_claim" and result.answer is None
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "마당에 태양광 놓고 집에서 쓰려고 하는데 설치해도 되나요?",
+        "창고 지붕에 태양광 올려서 전기를 팔고 싶은데 어디부터 알아보나요?",
+    ],
+)
+def test_explicit_natural_language_facts_suppress_only_redundant_questions(context, query):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_site", "purpose", "capacity"],
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    selected = replace(selected, query=query)
+    result = decide(context, generated=generated, conditions=selected)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 1
+    assert "용량" in result.answer.questions[0]
+    assert selected.purpose is None  # A question hint never rewrites confirmed facts.
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "태양광 전기를 팔 수 있나요?",
+        "전기를 팔려고 하는 건 아니고 그냥 궁금해요.",
+        "지붕에 할지 마당에 할지 아직 고민이에요.",
+        "지붕에 안 올릴 건데 다른 곳도 괜찮나요?",
+    ],
+)
+def test_ambiguous_or_negated_text_does_not_silently_confirm_a_fact(context, query):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_site", "purpose"],
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(context, generated=generated, conditions=replace(selected, query=query))
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 2
+
+
 @pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])
 def test_unindexed_material_types_are_not_approved_by_valid_national_citation(context, query):
     selected = plan_search(context[0], now=context[1].items[0].source_checked_at)

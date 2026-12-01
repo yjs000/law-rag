@@ -19,6 +19,7 @@ type ClarificationField = Literal[
     "notice",
     "contract",
     "change",
+    "distance",
 ]
 
 

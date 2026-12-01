@@ -74,6 +74,8 @@ questions에는 필요한 미확인 사실의 종류를 스키마의 열거값�
 설치 장소·자가소비·판매 등 명시된 내용을 다른 목적으로 바꾸지 않는다.
 법적 판단을 사용자에게 요구하지 않는다.
 질문 문장·법률 전제·조례 조회나 외부 작업 약속은 작성하지 않는다. 질문 문구는 코드가 만든다.
+주변에 들어오는 타인의 설비를 묻는 사람을 설치자로 가정하지 않는다.
+이 경우 region·distance·stage처럼 주변 설비의 확인 가능한 사실만 선택한다.
 answered에는 claims만, needs_clarification에는 questions만, insufficient_evidence에는 reason만,
 out_of_scope에는 explanation만 채운다. 나머지 배열은 [], 나머지 nullable 필드는 null이다.
 생각 과정·중간 추론을 쓰지 말고 지정한 JSON 스키마만 출력한다.

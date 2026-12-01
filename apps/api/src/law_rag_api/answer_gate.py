@@ -36,7 +36,26 @@ _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "notice": "연락한 곳은 어디이며, 어떤 점검과 비용을 안내받으셨나요?",
     "contract": "설치나 전력 거래 때 작성한 계약이 있나요? 있다면 어떤 계약인지 알려 주세요.",
     "change": "어떤 규정이나 안내가 바뀌었다고 들으셨나요?",
+    "distance": "집에서 얼마나 떨어진 곳에 설치되는지, 설치 위치와 규모를 아시는 만큼 알려 주세요.",
 }
+
+
+def _literal_known_facts(query: str) -> set[ClarificationField]:
+    # Only suppress redundant questions for explicit, unambiguous wording.
+    # Never turn these hints into search filters or a legal/applicability fact.
+    if re.search(r"아니|않|안\s*(?:쓰|팔|설치|달|올|하)|말고|또는|할지|인지|[\"'“”‘’]", query):
+        return set()
+    known: set[ClarificationField] = set()
+    if re.search(
+        r"쓰려고|쓸\s*(?:계획|예정)|쓰고\s*싶|사용하려|사용할\s*(?:계획|예정)|"
+        r"판매하려|판매할\s*(?:계획|예정)|팔려고|팔고\s*싶|팔\s*생각",
+        query,
+    ):
+        known.add("purpose")
+    sites = set(re.findall(r"(지붕|마당)에", query))
+    if len(sites) == 1:
+        known.add("installation_site")
+    return known
 
 
 _QUANTITY = re.compile(
@@ -135,10 +154,12 @@ def decide_answer(
         if _UNSUPPORTED_MATERIAL.search(conditions.query):
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
+            known = _literal_known_facts(conditions.query)
             questions = tuple(
                 _FACT_QUESTIONS[name]
                 for name in draft.questions
-                if not (
+                if name not in known
+                and not (
                     name == "purpose"
                     and conditions.purpose is not None
                     or name == "region"
