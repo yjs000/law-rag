@@ -158,12 +158,13 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if "발전전력이수전전력보다많은경우그차이에대하여" in quote:
             for sentence in re.split(r"[。.!?]", text):
                 difference = re.search(
-                    r"(?:발전량|발전전력|사용량|수전전력)[^。.!?]{0,80}?"
-                    r"차액(?:을|은|이|에대해|에대하여)?(?:현금|정산|지급|받|별도(?:의)?전력요금)",
+                    r"(?:발전량|발전전력|사용량|수전전력|전력량)[^。.!?]{0,80}?"
+                    r"차액(?:을|은|이|에대해|에대하여)?[^。.!?]{0,35}?"
+                    r"(?:현금|정산|지급|받|별도(?:의)?전력요금)",
                     sentence,
                 )
                 if difference and not re.search(
-                    r"요금채권|전기요금의|요금의|금액으로환산|요금으로환산",
+                    r"요금채권|전기요금의|요금의|금액으로환산|요금으로환산|차액(?:이|은)?아니",
                     difference[0],
                 ):
                     return "source_quantity_kind_mismatch"
@@ -171,7 +172,7 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if len(scopes) == 1:
             for sentence in re.split(r"[。.!?]", text):
                 exemption = re.search(
-                    r"이격거리(?:규제|제한)?(?:가|이|는)?"
+                    r"이격거리[^。.!?]{0,100}?"
                     r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외(?:가인정됩니다|를인정받을수있습니다))",
                     sentence,
                 )
@@ -181,6 +182,13 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
                     and not re.search(r"단정할수없|뜻은아니|것은아니", sentence)
                 ):
                     return "source_scope_mismatch"
+        if "수요관리사업자도상호약정체결에참여할수있" in quote and re.search(
+            r"수요관리사업자(?:의)?참여(?:가|는)?"
+            r"(?:필요(?!하지(?:는)?않|없)|필수(?!가아니|는아니|는아닙))"
+            r"|수요관리사업자(?:도|가|는)참여해야",
+            text,
+        ):
+            return "source_role_mismatch"
         if "전기판매사업자에게전력거래중개를요청" in quote and re.search(
             r"수요관리사업자(?:"
             r"(?:가|는)[^.。!?]{0,24}?"

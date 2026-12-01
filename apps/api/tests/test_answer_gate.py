@@ -849,3 +849,63 @@ def test_land_priority_does_not_change_explicit_garden_self_consumption_question
     result = decide(context, generated=generated, conditions=conditions)
     assert "지지·고정" in result.answer.questions[0]
     assert len(result.answer.questions) == 2
+
+
+@pytest.mark.parametrize(
+    ("quote", "text", "expected"),
+    [
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "이격거리 규제는 지붕형·자가소비용 태양광에는 적용되지 않으나 "
+            "그 외에는 적용될 수 있습니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리 규제는 지붕형 태양광에는 적용되지 않습니다.",
+            None,
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "이격거리 규제의 대상과 조건은 확인해야 합니다.",
+            None,
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여 처리한다.",
+            "생산한 전력과 사용한 전력량을 상계하고 남는 차액은 처리기준에 따라 정산됩니다.",
+            "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여 처리한다.",
+            "전력량의 차이는 금전 차액이 아니라 전력량으로 정산합니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "상호 약정과 수요관리사업자 참여가 필요합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자도 상호 약정 체결에 참여할 수 있습니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자 참여가 필요하지는 않습니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자 참여는 필수는 아닙니다.",
+            None,
+        ),
+    ],
+)
+def test_source_relations_are_preserved_with_subject_and_condition_between_predicates(
+    context, quote, text, expected
+):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = context[1].items[0].evidence.model_copy(update={"quote": quote})
+    assert _source_relation_error(text, [source]) == expected
