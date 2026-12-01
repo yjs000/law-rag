@@ -130,6 +130,7 @@ export async function changeMemory(
   )
   if (
     result.memory_id !== current.memory_id ||
+    result.fact_key !== current.fact_key ||
     result.conversation_id !== access.conversationId ||
     result.version !== current.version + 1
   )

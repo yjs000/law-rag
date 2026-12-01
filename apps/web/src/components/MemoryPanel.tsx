@@ -83,7 +83,7 @@ function MemoryItem({
         {memory.fact_key === 'purpose'
           ? memory.value === 'self_consumption'
             ? '직접 사용할 전기 생산'
-            : memory.value === 'power_sale'
+            : memory.value === 'generation_business'
               ? '전기 판매 사업'
               : memory.value
           : memory.value}
@@ -161,11 +161,11 @@ function MemoryItem({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           >
-            {!['self_consumption', 'power_sale'].includes(draft) ? (
+            {!['self_consumption', 'generation_business'].includes(draft) ? (
               <option value={draft}>기존 내용 · 다시 확인 필요</option>
             ) : null}
             <option value="self_consumption">직접 사용할 전기 생산</option>
-            <option value="power_sale">전기 판매 사업</option>
+            <option value="generation_business">전기 판매 사업</option>
           </select>
         ) : (
           <textarea

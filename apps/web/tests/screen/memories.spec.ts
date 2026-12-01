@@ -31,10 +31,10 @@ function memory(version = 1, value = '서울', confirmed = false) {
     created_at: time,
   }
 }
-async function setup(page: Page) {
+async function setup(page: Page, initial = memory()) {
   const state = await installConversations(page, { seed: 1, credential: true })
   const data = {
-    current: memory(),
+    current: initial,
     changes: [] as Record<string, unknown>[],
     conflict: false,
     failSave: false,
@@ -76,11 +76,14 @@ async function setup(page: Page) {
       }
       const body = request.postDataJSON()
       expect(body.expected_version).toBe(data.current.version)
-      data.current = memory(
-        data.current.version + 1,
-        body.value ?? data.current.value,
-        true,
-      )
+      data.current = {
+        ...memory(
+          data.current.version + 1,
+          body.value ?? data.current.value,
+          true,
+        ),
+        fact_key: data.current.fact_key,
+      }
       if (body.action === 'retract') {
         data.retracted = true
         return json(route, { ...data.current, status: 'retracted' })
@@ -242,4 +245,23 @@ test('confirmation is explicit and exclusion retains focus after its row disappe
     panel.getByRole('heading', { name: '대화의 확인 조건' }),
   ).toBeFocused()
   expect(data.changes[1]).toEqual({ expected_version: 2, action: 'retract' })
+})
+
+test('purpose editing uses the existing generation business contract', async ({
+  page,
+}) => {
+  const { data, panel } = await setup(page, {
+    ...memory(1, 'self_consumption'),
+    fact_key: 'purpose',
+  })
+  const select = panel.getByRole('combobox', { name: '정정할 내용' })
+  await select.selectOption({ label: '전기 판매 사업' })
+  await panel.getByRole('button', { name: '정정 내용 확인·저장' }).click()
+  await expect(panel.getByText('변경 내용을 저장했습니다.')).toBeVisible()
+  expect(data.changes).toEqual([
+    { expected_version: 1, action: 'correct', value: 'generation_business' },
+  ])
+  await expect(
+    panel.getByText('전기 판매 사업', { exact: true }).first(),
+  ).toBeVisible()
 })
