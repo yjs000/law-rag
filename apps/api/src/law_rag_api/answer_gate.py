@@ -21,7 +21,14 @@ from .answering import (
     ValidationCode,
     ValidationDecision,
 )
-from .contracts import Answered, Claim, InsufficientEvidence, NeedsClarification, OutOfScope
+from .contracts import (
+    Answered,
+    Claim,
+    Evidence,
+    InsufficientEvidence,
+    NeedsClarification,
+    OutOfScope,
+)
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
 
@@ -95,6 +102,13 @@ def _quantities(value: str) -> set[str]:
     return {re.sub(r"\s+|,", "", match[0]) for match in _QUANTITY.finditer(normalized)}
 
 
+def _defers_settlement_details(source: Evidence) -> bool:
+    return source.source_kind in {
+        "national_law",
+        "administrative_rule",
+    } and "상계거래처리기준에서정하는바에따른다" in re.sub(r"\s+", "", source.quote)
+
+
 def _claim_error(
     draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]
 ) -> ValidationCode | None:
@@ -105,10 +119,15 @@ def _claim_error(
         supported = set().union(*(_quantities(source.quote) for source in sources))
         if not _quantities(claim.text) <= supported:
             return "unsupported_quantity"
-        if any(
-            "상계거래처리기준에서정하는바에따른다" in re.sub(r"\s+", "", source.quote)
-            for source in sources
-        ) and re.search(r"현금|지급|정산", claim.text):
+        if any(_defers_settlement_details(source) for source in sources) and re.search(
+            r"현금|지급|정산", claim.text
+        ):
+            if re.search(
+                r"(?:무조건|누구나).{0,30}(?:받|지급|정산)|"
+                r"(?:반드시|자동으로).{0,16}(?:지급|입금|받게|받을)",
+                claim.text,
+            ):
+                return "missing_source_condition"
             if not any(
                 "처리기준" in related.text and set(related.evidence_ids) & set(claim.evidence_ids)
                 for related in draft.claims
@@ -129,8 +148,9 @@ def _claim_error(
     return None
 
 
-def _dated_claims(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> tuple[Claim, ...]:
-    # Dates come only from already verified source metadata, never model inference.
+def _bounded_claims(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> tuple[Claim, ...]:
+    # Only verified dates and an explicit condition already present in the cited
+    # normative quote may be supplied. Original legal assertions are not rewritten.
     by_id = {item.evidence.evidence_id: item.evidence for item in canonical}
     claims = []
     for claim in draft.claims:
@@ -147,6 +167,20 @@ def _dated_claims(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> 
                 kind=claim.kind,
             )
         claims.append(claim)
+    for source in by_id.values():
+        related = [claim for claim in claims if source.evidence_id in claim.evidence_ids]
+        if (
+            _defers_settlement_details(source)
+            and any(re.search(r"현금|지급|정산", claim.text) for claim in related)
+            and not any("처리기준" in claim.text for claim in related)
+        ):
+            claims.append(
+                Claim(
+                    text="세부 조건은 전기판매사업자의 상계거래 처리기준을 확인해야 합니다.",
+                    evidence_ids=(source.evidence_id,),
+                    kind="legal",
+                )
+            )
     return tuple(claims)
 
 
@@ -323,6 +357,9 @@ def decide_answer(
                     reason="not_found",
                 ),
             )
+        draft = AnswerDraft.model_validate(
+            draft.model_dump() | {"claims": _bounded_claims(draft, canonical)}
+        )
         claim_error = _claim_error(draft, canonical)
         if claim_error is not None:
             return ValidationDecision(code=claim_error, answer=None)
@@ -330,7 +367,7 @@ def decide_answer(
             request_id=request_id,
             as_of=conditions.as_of,
             status="answered",
-            claims=_dated_claims(draft, canonical),
+            claims=draft.claims,
             evidence=tuple(item.evidence for item in canonical),
         )
         return ValidationDecision(code="accepted", answer=answer)

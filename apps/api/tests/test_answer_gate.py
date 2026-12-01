@@ -290,7 +290,11 @@ def test_settlement_cannot_drop_the_cited_sources_explicit_processing_condition(
     cash = {"text": "현금으로 정산할 수 있습니다.", "evidence_ids": [evidence.evidence_id]}
     generated = AnswerDraft.model_validate(draft(claims=[cash]))
     result = decide(context, generated=generated, pack=pack, checked=checked)
-    assert result.code == "missing_source_condition" and result.answer is None
+    assert result.answer.status == "answered"
+    assert result.answer.claims[0].text == cash["text"]
+    assert "상계거래 처리기준" in result.answer.claims[1].text
+    assert result.answer.claims[1].evidence_ids == (evidence.evidence_id,)
+    assert result.answer.evidence == (evidence,)
     conditional = {
         "text": "세부 조건은 전기판매사업자의 처리기준을 확인해야 합니다.",
         "evidence_ids": [evidence.evidence_id],
@@ -298,6 +302,19 @@ def test_settlement_cannot_drop_the_cited_sources_explicit_processing_condition(
     generated = AnswerDraft.model_validate(draft(claims=[cash, conditional]))
     result = decide(context, generated=generated, pack=pack, checked=checked)
     assert result.answer.status == "answered"
+    assert len(result.answer.claims) == 2
+    generated = AnswerDraft.model_validate(
+        draft(
+            claims=[
+                {
+                    "text": "누구나 무조건 현금으로 지급받습니다.",
+                    "evidence_ids": [evidence.evidence_id],
+                }
+            ]
+        )
+    )
+    result = decide(context, generated=generated, pack=pack, checked=checked)
+    assert result.code == "missing_source_condition" and result.answer is None
 
 
 @pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])
