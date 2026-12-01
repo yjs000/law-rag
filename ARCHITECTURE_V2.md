@@ -2568,3 +2568,32 @@ flowchart TD
 ```
 
 근거: [context_selection.py](apps/api/src/law_rag_api/context_selection.py), [context_loading.py](apps/api/src/law_rag_api/context_loading.py), [고정6사례37턴·순번·추론 경계 검사](apps/api/tests/test_context_selection.py), [실제DB·정정·철회·오래된 주제 전환 검사](apps/api/tests/test_context_loading.py). 명시적 주제 전환 규칙은 보수적 휴리스틱으로 자유문장 의미 분류 전체를 보장하지 않는다. 선택한 사실도 공식 법률 근거가 아니며 원문 발언은 현재 확인 사실을 덮어쓰지 않는다. 정정·철회는 최신 버전 선택으로 반영하며 현재 입력 뒤의 확인이 섞이면 실패한다. 원문 텍스트는 자르지 않고 메시지 단위로 선택한다. 읽기 도중 변경을 막기 위한 대화 잠금은 호출자가 같은 트랜잭션에서 보장한다.
+
+## Project 2 — 문맥 크기·누락·추가 조회 경계 (RAG-122)
+
+모델에 전달할 `ContextPacket`의 정확한 JSON UTF-8 크기를 기본32KiB로 제한한다. 측정 단위는 바이트와 현재 질문의 Unicode 코드포인트이며, 토큰 수·과금액으로 간주하지 않는다. 현재 질문은 전체를 우선 배치하고 확인 사실, 최근 발언 순으로 온전한 항목만 넣는다. 원문 DB 전송은 먼저 JSONB 텍스트의 UTF-8 바이트 합계를 검사해 조회당 최대512KiB로 제한한다. 기본 조회와 단일 추가 조회를 합한 상한은1MiB다.
+
+```mermaid
+flowchart TD
+    Read["소유권·대화 잠금 아래 현재/최근/확인 출처 ID 선택"] --> Sum["DB octet_length 합계 / 원문 전체 전송 전512KiB 검사"]
+    Sum -->|초과| Unknown["source_limit / inventory_complete=false / 사실부재로 표시하지 않음 / 원문 유지"]
+    Sum -->|이하| Select["RAG-121 원문·확인·주제 경계 검증"]
+    Select --> Packet["현재 QuestionRequest 전체 / JSON UTF-8 실제 직렬화 크기"]
+    Packet -->|현재 입력만으로 초과| AskInput["requires_confirmation / 입력 조용히 자르지 않음 / 모델 packet=null"]
+    Packet --> Facts["목적·사건일·지역·용량·설치장소·단계·소유·계약 순 / 사실 전체 배치"]
+    Facts -->|사실 항목 하나라도 초과| AskFact["fact_budget_exceeded / memory UUID·version·제외 사유 / 일부만 완전한 packet으로 공개 금지"]
+    Facts --> History["최근 발언 전체 / 최신 우선 / 예산 제외는 메시지 ID·사유 기록"]
+    History --> Older{"처음/앞서 질문 참조·이력 누락"}
+    Older -->|예| Page["additional_history_required / before 순번 / 최대4개·단일 추가 조회·512KiB 사전 검사"]
+    Page -->|원문 충분| History
+    Page -->|여전히 이전 페이지 존재·원문상한| Ask["추가 확인 또는 source_limit / 무한 조회·모델 재실행 없음"]
+    History -->|생략 질문에 필요한 발언이 안 들어감| Ask
+    Older -->|아니요·필수 항목 적합| Ready["ready /32KiB 이하 실제 packet / 사실 누락·이전 주제 제외·바이트 제외 별도"]
+    Unknown --> Stop["모델 호출 가능한 packet 없음 / 기존 입력·기록 보존"]
+    AskInput --> Stop
+    AskFact --> Stop
+    Ask --> Stop
+    Ready -.-> Connect["미연결: RAG-123 검색/생성 연결·실제 모델 사용량 측정 / RAG-124 의미 품질 검증"]
+```
+
+근거: [context_budget.py](apps/api/src/law_rag_api/context_budget.py), [원문 사전 상한·추가 페이지](apps/api/src/law_rag_api/context_loading.py), [바이트 경계·불완전 packet 차단 검사](apps/api/tests/test_context_budget.py), [실제 DB 추가 조회·상한 검사](apps/api/tests/test_context_loading.py). 사실 예산 초과나 필수 선행 발언 누락이면 확인 후 재질문해야 한다. `not_confirmed_fact_keys`는 현재 확인값이 없다는 뜻이며 0·false·해당 없음으로 대체하지 않는다. 제외된 이전 주제 키와 바이트 때문에 제외한 항목은 따로 보존한다. 추가 조회는 주제 시작과 현재 입력 순번 안에서만 가능하며 원문·토큰·비밀값을 로그에 남기지 않는다. 이 단계는 모델을 호출하지 않으므로 실제 토큰·비용 측정 성공을 주장하지 않는다.

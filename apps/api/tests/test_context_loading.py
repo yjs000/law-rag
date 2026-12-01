@@ -113,3 +113,69 @@ def test_context_read_requires_existing_owned_current_message(engine):
         with pytest.raises(PublicHTTPError) as failure:
             context(other_token, conversation, other_message)
         assert failure.value.status_code == 404
+
+
+def test_source_byte_limit_returns_unknown_inventory_without_erasing_records(engine, monkeypatch):
+    with api() as client:
+        token, conversation, first = seed(client, engine)
+        change(client, token, conversation, first["memory_id"], 1, "confirm")
+        current = question(engine, conversation, "긴 입력🌞" * 300)
+        monkeypatch.setattr("law_rag_api.context_loading.MAX_SOURCE_BYTES", 128)
+        selected = context(token, conversation, current)
+        assert selected.status == "source_limit" and selected.facts == []
+        from law_rag_api.context_budget import budget_context
+        from law_rag_api.contracts import QuestionRequest
+
+        result = budget_context(QuestionRequest(question="긴 입력🌞" * 300), selected)
+        assert not result.inventory_complete and result.not_confirmed_fact_keys == []
+        with engine.connect() as connection:
+            original = connection.scalar(
+                text("SELECT payload FROM chat.messages WHERE message_id=:id"), {"id": current}
+            )
+        assert original["question"] == "긴 입력🌞" * 300
+
+
+@pytest.mark.parametrize("history_count", [7, 15])
+def test_one_additional_history_page_is_bounded_and_requires_confirmation_if_still_missing(
+    engine, history_count
+):
+    from test_anonymous_ownership import issue
+    from test_conversation_routes import create
+
+    from law_rag_api.context_budget import budget_context
+    from law_rag_api.context_loading import load_older_questions
+    from law_rag_api.contracts import QuestionRequest
+
+    with api() as client:
+        token = issue(client)
+        conversation = create(client, token)
+        for number in range(history_count):
+            question(engine, conversation, f"설비에 관한 질문 {number}")
+        current = question(engine, conversation, "처음 질문과 같은 조건이면요?")
+        selected = context(token, conversation, current)
+        current_question = QuestionRequest(question="처음 질문과 같은 조건이면요?")
+        pending = budget_context(current_question, selected)
+        assert pending.status == "additional_history_required"
+
+        async def read():
+            settings = Settings(_env_file=None, database_url=os.environ["TEST_DATABASE_URL"])
+            async with ownership_connection(settings) as connection:
+                owner = await require_owner(connection, "Bearer " + token)
+                await require_owned_conversation(connection, owner, UUID(conversation))
+                return await load_older_questions(
+                    connection,
+                    UUID(conversation),
+                    before=pending.next_before_ordinal,
+                    through=selected.through_ordinal,
+                    boundary=selected.topic_start_ordinal,
+                )
+
+        page = asyncio.run(read())
+        assert len(page.items) <= 4
+        result = budget_context(current_question, selected, older=page)
+        if history_count == 7:
+            assert page.next_before_ordinal is None and result.status == "ready"
+            assert len(result.packet.utterances) == 7
+        else:
+            assert page.next_before_ordinal is not None
+            assert result.status == "requires_confirmation" and result.packet is None
