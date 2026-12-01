@@ -461,3 +461,100 @@ def test_solar_exception_check_requires_an_explicit_normative_source_exception(c
         }
     )
     assert not _solar_exception_mismatch("태양광 설비용량 10kW 이하입니다.", [guidance])
+
+
+@pytest.mark.parametrize(
+    ("quote", "text", "expected"),
+    [
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "지붕형 태양광발전설비는 이격거리 규제가 적용되지 않습니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리는 적용되지 않습니다. 다른 보호 조건은 별도로 확인해야 합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "이격거리 규제가 적용되지 않는다고 단정할 수 없습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "설비 종류에 따른 예외와 보호 조건을 구분해야 합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 이격거리 기준은 별도로 정한다.",
+            "지붕형 태양광은 이격거리 규제가 적용되지 않습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자가 중개하면 남는 전력을 거래할 수 있습니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "전기판매사업자가 중개하고 수요관리사업자는 중개를 요청합니다.",
+            "accepted",
+        ),
+        (
+            "합성: 수요관리사업자는 전기판매사업자에게 전력거래 중개를 요청할 수 있다.",
+            "수요관리사업자가 직접 중개하지는 않습니다.",
+            "accepted",
+        ),
+    ],
+)
+def test_explicit_source_scope_and_requester_role_are_preserved(context, quote, text, expected):
+    from law_rag_api.contracts import CitationLocation
+
+    original = context[1].items[0]
+    evidence = original.evidence.model_copy(
+        update={
+            "quote": quote,
+            "location": CitationLocation(article="제1조", start=0, end=len(quote)),
+        }
+    )
+    item = original.model_copy(update={"evidence": evidence})
+    pack = context[1].model_copy(update={"items": (item,)})
+    result = decide(
+        context,
+        generated=AnswerDraft.model_validate(
+            draft(
+                claims=[
+                    {
+                        "text": text,
+                        "evidence_ids": [evidence.evidence_id],
+                    }
+                ]
+            )
+        ),
+        pack=pack,
+        checked=CitationCheck(code="valid", evidence=(item,)),
+    )
+    assert result.code == expected
+    assert (result.answer is None) == (expected != "accepted")
+
+
+def test_relation_checks_do_not_assign_normative_scope_to_agency_guidance(context):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={
+                "source_kind": "agency_guidance",
+                "quote": "제2항에 따른 이격거리가 적용되지 아니한다.",
+            }
+        )
+    )
+    assert _source_relation_error("이격거리 규제가 적용되지 않습니다.", [source]) is None
