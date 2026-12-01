@@ -1911,7 +1911,7 @@ flowchart TD
     Generate --> Verify["validate closure / verify_citations / 보관 원문·출처·위치 검사"]
     Verify --> Gate["decide_answer / 코드 정책 / 검증된 최종 결과 또는 거부"]
     Gate --> Events["execute의 Progress metadata만 / Completed·Failed·Cancelled terminal 한 번 / 초안 stream 없음"]
-    Events --> Close["provider budget engine dispose / 질문 lease 해제·엔진 dispose / ExecutionReport / caller 취소는 전파"]
+    Events --> Close["provider budget engine dispose / 질문 lease·엔진은 shield 정리 최대10초 / ExecutionReport / 정리 후 caller 취소 전파"]
     Models -->|초기 설정 실패| CloseError["예외 전파 / context의 엔진 정리 / 공개 실패 변환은 전송 계층 책임"]
 ```
 
@@ -1943,12 +1943,14 @@ flowchart TD
     Check -->|예| Lease["UUID lease150초 / 다음 시작 max 3초 또는120/RPM초 뒤 / commit·DB 연결 반환"]
     Lock -->|DB 오류·5초 초과| Unavailable["admission_unavailable 또는 schema 미준비 corpus_not_ready / 모델 없음"]
     Lease --> Work["외부 어댑터와 실행 / outer125초 / graph 최대120초 / 모델별 공유 NVIDIA_RPM 기본40 별도"]
-    Work -->|성공·실패·취소| Release["finally 자신의 lease만 DELETE / 정리 최대5초 / 엔진 dispose"]
-    Release -->|DB 해제 실패| TTL["원래 결과 보존 / 150초 만료 후 다음 승인에서 회수"]
+    Work -->|성공·실패·취소| Release["finally 별도 shield task / 자신의 lease DELETE 최대5초·엔진 dispose / 정리 전체10초"]
+    Release --> CancelWait["정리 중 취소·반복 취소는 정리 완료 후 전파 / 모델 추가 호출 없음"]
+    Release -->|DB 해제 실패·정리10초 만료| TTL["원래 결과 보존 / 150초 만료 후 다음 승인에서 회수"]
 ```
 
 - 질문 본문64KiB와 `QuestionRequest.question` 최대4000 code points는 별도 제한이다. FastAPI 네이티브 byte 제한은 Content-Length가 없어도 본문 조각을 합산한다. 선언한 길이 초과에서는 프레임워크의 고정413 본문이 반환될 수도 있으며 비밀값·입력은 반사하지 않는다. CORS는 호출 제한이 아니다.
 - 시작 간격 max(3,120/NVIDIA_RPM)초(기본 전체20회/분 상당)와 동시2개는 모델의40RPM과 다른 제어다. 질문당 최대2모델 호출이며 실제 임베딩·생성·배치·재시도는 기존 provider_budget 계정 게이트를 따로 공유한다. 모델 호출 없는 날짜 확인도 질문 시작 예산을 소비한다. 취소·실패 후 시작 간격을 환불하지 않는다.
+- RAG-160은 terminal 수신 직후 클라이언트가 닫아 정리 도중 취소되는 경우에도 질문 슬롯의 반환과 엔진 종료를 별도 task에서 끝낸다. 반복 취소를 유보하고 전체10초 안에 정리한 뒤 취소를 전파한다. 정리 시간 초과·DB 오류이면 기존150초 lease 만료 복구를 유지한다. 실제 DB에서 정리 도중 취소 시 lease가 남는 기존 실패와 반복 취소·정리 상한을 검증한다.
 - 모델·사용자 대기 중 DB 연결/트랜잭션을 점유하지 않는다. lease에는 서버가 만든 UUID와 만료 시각만 저장한다. 정상·실패·취소 때 해제하고 worker 강제 종료 때는 만료로 회수한다. 150초 lease보다 실행의125초 외부 상한을 짧게 둔다. 네트워크/제공자의 원격 연산 중단 보장은 아니다.
 - GET 출처·health·ready는 모델 실행 슬롯을 소비하지 않는다. 이 게이트는 질문 실행을 보호하며 모든 HTTP 경로의 DDoS 차단기는 아니다. 운영 migration을 자동 실행하지 않으며 미적용 DB는 fail closed다.
 - 기존 플랫폼 기능을 먼저 확인했다. [Vercel WAF 공식 문서](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)는 Hobby에 규칙1개·IP/JA4 집계·fixed window를 제공한다. 이 기능은 계정 전체 모델 예산과 worker 간 실행 lease를 대신하지 않아 기존 PostgreSQL을 사용한다. 유료 서비스·Redis·큐·새 WAF 운영 규칙은 추가하지 않았다. 본문 제한은 [FastAPI 공식 기능](https://fastapi.tiangolo.com/advanced/request-body-limits/)을 재사용한다.
