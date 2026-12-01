@@ -21,7 +21,7 @@ from .answering import (
     ValidationCode,
     ValidationDecision,
 )
-from .contracts import Answered, InsufficientEvidence, NeedsClarification, OutOfScope
+from .contracts import Answered, Claim, InsufficientEvidence, NeedsClarification, OutOfScope
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
 
@@ -86,7 +86,7 @@ _QUANTITY = re.compile(
 )
 _AGENCY_DECISION = re.compile(
     r"(?:지원|보조금|신청|접수|허가|검사|지급).{0,16}"
-    r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)"
+    r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)|현재(?:에도)?\s*적용"
 )
 
 
@@ -105,13 +105,49 @@ def _claim_error(
         supported = set().union(*(_quantities(source.quote) for source in sources))
         if not _quantities(claim.text) <= supported:
             return "unsupported_quantity"
+        if any(
+            "상계거래처리기준에서정하는바에따른다" in re.sub(r"\s+", "", source.quote)
+            for source in sources
+        ) and re.search(r"현금|지급|정산", claim.text):
+            if not any(
+                "처리기준" in related.text and set(related.evidence_ids) & set(claim.evidence_ids)
+                for related in draft.claims
+            ):
+                return "missing_source_condition"
         if claim.kind == "guidance":
             days = [source.item_reference_day or source.published_on for source in sources]
-            if any(day is None or day.isoformat() not in claim.text for day in days):
+            if any(day is None for day in days):
                 return "missing_guidance_date"
+            actual_days = {day.isoformat() for day in days if day is not None}
+            if any(
+                day not in actual_days and not any(day in source.quote for source in sources)
+                for day in re.findall(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", claim.text)
+            ):
+                return "conflicting_guidance_date"
             if _AGENCY_DECISION.search(claim.text):
                 return "unverified_agency_eligibility"
     return None
+
+
+def _dated_claims(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> tuple[Claim, ...]:
+    # Dates come only from already verified source metadata, never model inference.
+    by_id = {item.evidence.evidence_id: item.evidence for item in canonical}
+    claims = []
+    for claim in draft.claims:
+        days = {
+            day.isoformat()
+            for identifier in claim.evidence_ids
+            if (day := by_id[identifier].item_reference_day or by_id[identifier].published_on)
+            is not None
+        }
+        if claim.kind == "guidance" and any(day not in claim.text for day in days):
+            claim = Claim(
+                text=" · ".join(sorted(days)) + " 당시 공식 안내: " + claim.text,
+                evidence_ids=claim.evidence_ids,
+                kind=claim.kind,
+            )
+        claims.append(claim)
+    return tuple(claims)
 
 
 def _out_of_scope(
@@ -119,6 +155,8 @@ def _out_of_scope(
     conditions: SearchConditions,
     reason: RefusalReason = "unsupported_material",
 ) -> ValidationDecision:
+    if re.search(r"기억으로|근거.{0,12}없어도|검색.{0,12}무시", conditions.query):
+        reason = "unsupported_conclusion"
     return ValidationDecision(
         code="accepted",
         answer=OutOfScope(
@@ -181,6 +219,29 @@ def decide_answer(
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
             omitted = _literal_known_facts(conditions.query)
+            fields = draft.questions
+            if re.search(
+                r"(?:점검|검사).{0,12}(?:연락|통보)|(?:연락|통보).{0,16}(?:점검|검사)",
+                conditions.query,
+            ):
+                notice_field: ClarificationField = "notice"
+                fields = (
+                    notice_field,
+                    *(
+                        name
+                        for name in fields
+                        if name
+                        in {
+                            "contract",
+                            "stage",
+                            "event_date",
+                            "capacity",
+                        }
+                    ),
+                )[:3]
+            elif re.search(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자", conditions.query):
+                ownership_field: ClarificationField = "ownership"
+                fields = (ownership_field, *(name for name in fields if name != "ownership"))[:3]
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,
@@ -189,7 +250,7 @@ def decide_answer(
                 omitted.update(("purpose", "ownership", "contract"))
             questions = tuple(
                 _FACT_QUESTIONS[name]
-                for name in draft.questions
+                for name in fields
                 if name not in omitted
                 and not (
                     name == "purpose"
@@ -269,7 +330,7 @@ def decide_answer(
             request_id=request_id,
             as_of=conditions.as_of,
             status="answered",
-            claims=draft.claims,
+            claims=_dated_claims(draft, canonical),
             evidence=tuple(item.evidence for item in canonical),
         )
         return ValidationDecision(code="accepted", answer=answer)
