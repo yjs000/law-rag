@@ -36,6 +36,8 @@ async def run_question(
     limits: ExecutionLimits | None = None,
     cancel: asyncio.Event | None = None,
     on_event: Callable[[Event], None] | None = None,
+    on_generation_usage: Callable[[int | None, int | None, float], None] | None = None,
+    on_validation: Callable[[str, str], None] | None = None,
 ) -> ExecutionReport:
     if settings.ai_mode != "live":
         raise QuestionServiceError("ai_disabled")
@@ -62,14 +64,20 @@ async def run_question(
         async def generate(
             value: QuestionRequest, pack: EvidencePack, seconds: float
         ) -> GenerationResult:
-            return await generator.generate(value, pack, total_seconds=min(45, seconds))
+            result = await generator.generate(value, pack, total_seconds=min(45, seconds))
+            if on_generation_usage is not None:
+                on_generation_usage(result.input_tokens, result.output_tokens, result.elapsed_ms)
+            return result
 
         async def validate(
             request: UUID, conditions: SearchConditions, pack: EvidencePack, draft: AnswerDraft
         ) -> ValidationDecision:
             conditions = replace(conditions, reference_source_keys=REFERENCE_SOURCE_KEYS)
             citations = await verify_citations(conditions, pack, draft, database_url=database_url)
-            return decide_answer(request, conditions, pack, draft, citations)
+            decision = decide_answer(request, conditions, pack, draft, citations)
+            if on_validation is not None:
+                on_validation(citations.code, decision.code)
+            return decision
 
         return await execute(
             request_id,
