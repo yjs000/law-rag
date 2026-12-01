@@ -1,20 +1,20 @@
 """Validated HTTP publication; never expose execution state or provider details."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
+from .anonymous_ownership import require_browser_mutation
 from .citations import CitationError
 from .contracts import CalendarDate, QuestionRequest
 from .errors import ErrorResponse, error_response
 from .events import Cancelled, Failed, FailureCode
 from .execution import Terminal
-from .nvidia_embeddings import EmbeddingError
-from .nvidia_generation import GenerationError
-from .provider_budget import ProviderBudgetError
-from .question_admission import QuestionAdmissionError
-from .question_service import QuestionServiceError, run_question
+from .question_failures import QUESTION_ERRORS, question_failure
+from .question_recording import question_recording, run_recorded_question
+from .question_service import run_question
 from .question_stream import stream_router
 from .settings import Settings
 from .source_lookup import SourceDetail, SourceLookupError, lookup_source
@@ -51,45 +51,29 @@ def question_router(settings: Settings) -> APIRouter:
             500: {"model": ErrorResponse | Failed},
         },
     )
-    async def question(request: Request, body: QuestionRequest, response: Response) -> Terminal:
+    async def question(
+        request: Request,
+        body: QuestionRequest,
+        response: Response,
+        conversation_id: UUID | None = None,
+    ) -> Terminal:
+        if conversation_id is not None:
+            require_browser_mutation(request, settings)
         try:
-            report = await run_question(request.state.request_id, body, settings)
-            terminal = report.terminal
-        except TimeoutError:
-            terminal = Failed(
-                request_id=request.state.request_id,
-                sequence=1,
-                event="failed",
-                code="timeout",
-            )
-        except QuestionAdmissionError as error:
-            if error.retry_after is not None:
-                response.headers["Retry-After"] = str(error.retry_after)
-            terminal = Failed(
-                request_id=request.state.request_id,
-                sequence=1,
-                event="failed",
-                retry_after_seconds=error.retry_after,
-                code="rate_limited"
-                if error.code == "rate_limited"
-                else "corpus_not_ready"
-                if error.code == "corpus_not_ready"
-                else "upstream_unavailable",
-            )
-        except QuestionServiceError as error:
-            terminal = Failed(
-                request_id=request.state.request_id,
-                sequence=1,
-                event="failed",
-                code="ai_disabled" if str(error) == "ai_disabled" else "upstream_unavailable",
-            )
-        except (EmbeddingError, GenerationError, ProviderBudgetError):
-            terminal = Failed(
-                request_id=request.state.request_id,
-                sequence=1,
-                event="failed",
-                code="upstream_unavailable",
-            )
+            async with question_recording(
+                request.state.request_id,
+                conversation_id,
+                request.headers.get("authorization"),
+                body,
+                settings,
+            ) as record:
+                if record is not None:
+                    terminal = await run_recorded_question(record, body, run_question)
+                else:
+                    report = await run_question(request.state.request_id, body, settings)
+                    terminal = report.terminal
+        except QUESTION_ERRORS as error:
+            terminal = question_failure(error, request.state.request_id, 1)
         if isinstance(terminal, Failed):
             response.status_code = failure_status(terminal.code)
             if terminal.retry_after_seconds is not None:

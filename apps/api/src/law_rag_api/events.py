@@ -13,6 +13,9 @@ class EventContext(Contract):
     sequence: int = Field(gt=0, strict=True)
 
 
+PROGRESS_PHASE_ORDER = {"accepted": 0, "retrieving": 1, "generating": 2, "validating": 3}
+
+
 class Progress(EventContext):
     event: Literal["progress"]
     phase: Literal["accepted", "retrieving", "generating", "validating"]

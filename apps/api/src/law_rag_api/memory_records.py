@@ -5,12 +5,13 @@ from datetime import UTC, datetime
 from typing import Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import text
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .contracts import Contract
+from .conversation_records import append_message
 from .memory_contracts import (
     FactKey,
     MemorySource,
@@ -170,7 +171,7 @@ async def change_memory(
     ):
         raise MemoryRecordError("conflict")
     replacement = change.value if change.value is not None else current.value
-    payload = {
+    payload: dict[str, JsonValue] = {
         "memory_confirmation": {
             "memory_id": str(memory),
             "expected_version": change.expected_version,
@@ -178,20 +179,7 @@ async def change_memory(
             "value": replacement,
         }
     }
-    ordinal = await connection.scalar(
-        text("""SELECT coalesce(max(ordinal),0)+1 FROM chat.messages
-        WHERE conversation_id=:id"""),
-        {"id": conversation},
-    )
-    proof = await connection.scalar(
-        text("""INSERT INTO chat.messages(conversation_id,ordinal,role,payload)
-        VALUES(:id,:ordinal,'user',:payload) RETURNING message_id"""),
-        {
-            "id": conversation,
-            "ordinal": ordinal,
-            "payload": json.dumps(payload, ensure_ascii=False),
-        },
-    )
+    proof = await append_message(connection, conversation, "user", payload)
     source = current.source
     if change.action == "correct":
         source = MemorySource(

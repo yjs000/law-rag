@@ -2476,3 +2476,31 @@ flowchart TD
 ```
 
 근거: [confirmation_contracts.py](apps/api/src/law_rag_api/confirmation_contracts.py), [변경·소유권·만료·JSON/UI 예시 검사](apps/api/tests/test_confirmation_contracts.py). 해시는 인증을 대신하지 않는다. 사실 정정 API 호출만으로 실행 확인·재개를 승인하지 않는다. 선택한 expires_at이 없으면 자동 TTL은 없지만 사실·자료·상태 변경 검증은 항상 수행한다. 모델/외부 문서의 텍스트를 실행 권한으로 취급하지 않는다.
+
+## Project 2 — 질문 실행의 원문과 최종 기록 (RAG-111)
+
+`/questions`와 `/questions/stream`에 선택적 `conversation_id`를 연결한다. 대화를 지정한 요청만 JSON·Origin·Bearer 소유권 검사를 거쳐 기록하며, 기존 대화 없는 요청의 계약은 유지한다. 원래 질문 DTO에 내부 식별자·자격정보를 추가하지 않는다.
+
+```mermaid
+flowchart TD
+    Input["JSON 또는 SSE 질문 / conversation_id 선택"] --> Scope["대화 지정 시 Origin·JSON·Bearer 소유권 확인"]
+    Scope --> Begin["최대5초 tx / 대화 FOR UPDATE / 다음 원문 순번·running 실행 INSERT"]
+    Begin --> Commit["입력 commit / DB 연결·잠금 종료 / 서버 기준시각 고정"]
+    Commit --> Run["기존 run_question / 전체60초에서 저장5초 예약 / 기존 호출수 상한"]
+    Run --> Progress["타입·순번·phase 검증 / progress만 즉시 전달 / 초안 저장 없음"]
+    Run --> Terminal["검증된 completed·failed·cancelled 하나 선택 / 아직 공개 안 함"]
+    Terminal --> Save["최대5초 tx / 소유권 재검사·대화 잠금 / assistant 최종 이벤트와 실행 상태 원자적 저장"]
+    Save -->|commit 확인| Publish["JSON 상태코드 또는 SSE 최종 이벤트 공개"]
+    Save -->|실패| NoSuccess["고정 저장 오류 / 완료 공개 금지 / 기존 입력 유지"]
+    Progress --> Disconnect["클라이언트 종료 / 생산자 취소·await / 닫힌 연결에 추가 출력 금지"]
+    Disconnect --> Cleanup["최대5초 DB 정리만 취소 범위에서 보호 / 이미 선택한 최종 결과 또는 취소 기록"]
+    NoSuccess --> Cleanup
+    Cleanup -->|DB 불확실·소유자 폐기| Pending["원문 유지·running 가능 / 성공 위조·소유자 재생성 없음 / RAG-149 복구 대상"]
+    Scope -->|인증·소유권 실패| Reject["401/404 / 원문·실행·모델 호출 없음"]
+    Begin -->|실패| Reject
+    Publish --> Close["HTTP·SSE 종료 / DB engine·생산자 정리"]
+    Cleanup --> Close
+    Reject --> Close
+```
+
+근거: [conversation_records.py](apps/api/src/law_rag_api/conversation_records.py), [question_recording.py](apps/api/src/law_rag_api/question_recording.py), [question_routes.py](apps/api/src/law_rag_api/question_routes.py), [question_stream.py](apps/api/src/law_rag_api/question_stream.py), [실제 DB·저장 실패·연결 종료 검사](apps/api/tests/test_question_recording.py). 진행 중 모델 호출 동안 DB 트랜잭션을 유지하지 않으며, 기존 법률 검증을 통과한 최종 이벤트만 완료 기록이 된다. 타임아웃은 고정 실패로 기록한다. 프로세스 강제 종료·DB 장애 후 복구는 후속 RAG-149이며, 외부 제공자의 연산 취소나 정확히 한 번 과금은 보장하지 않는다. 중복 제출 제어는 RAG-112에서 연결한다.
