@@ -1337,7 +1337,7 @@ flowchart TD
     Today --> Future
     Future -->|예| Unsupported["UnsupportedDatePlan / 현재 자료로 대체 없음"]
     Future -->|아니요| Conditions["SearchConditions / as_of·current/historical·날짜 선택 이유 / 원래 query·purpose·region"]
-    Conditions --> Scope["검증된 초기 태양광 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
+    Conditions --> Scope["검증된 태양광·전기사업 관련 법령 6종 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
     Scope --> Version["version_covers_date / 실제 검증한 날짜 정보를 호출자가 전달"]
     Version --> Bounds{"범위 내 source / effective_from이 기준일 이하"}
     Bounds -->|아니요| Deny["False / 자료를 근거로 선택하지 않음"]
@@ -1367,7 +1367,9 @@ flowchart TD
     Read --> State{"완성·최신 snapshot·버전·날짜 적합"}
     State -->|미준비·불완전·동률·최신 미적재·현재 날짜 미확인| NotReady["not_ready / 원인 코드 / 모델 호출 없음"]
     State -->|지원 가능한 날짜 버전 없음| EmptyDate["empty / unsupported_date / 현재 자료 대체 없음"]
-    State -->|예| Release["DB 연결·트랜잭션 종료"]
+    State -->|예| Complete{"선택 source 집합이 요청 집합과 일치"}
+    Complete -->|일부만 준비| Partial["not_ready / source_scope_incomplete / 임베딩 호출0"]
+    Complete -->|일치| Release["DB 연결·트랜잭션 종료"]
     Release --> Embed["질문만 query 임베딩 / 공유 NVIDIA_RPM 기본40 게이트 / 1회 상한·남은 시간"]
     Embed -->|429·거부·실패·형식 오류| ModelError["RetrievalError / 고정 코드·호출 수·재시도 시각 / 검색 빈 결과로 바꾸지 않음"]
     Embed --> Vector["4096차원·유한·0이 아닌 vector 검증"]
@@ -1382,6 +1384,7 @@ flowchart TD
     Search -->|DB 실패| DBError
     Input -. 전체 시간 초과 .-> Timeout["retrieval_timeout / 모델 요청 중 호출 수 미확정이면 null"]
     Input -. 취소 .-> Cancel["CancelledError 전달 / 결과 생성 없음"]
+    Partial --> Close
     NotReady --> Close["finally PGEngine·AsyncEngine 종료 / 연결 반환"]
     EmptyDate --> Close
     ModelError --> Close
@@ -1398,6 +1401,8 @@ flowchart TD
 - 현행 확인은 요청 날짜의 한국 달력 날짜와 일치하는 성공 수집 이력으로 증명한다. 최신 확인 snapshot이 아직 적재되지 않았거나 동률이면 이전 자료로 대체하지 않는다. 종료일을 모르는 과거 버전은 그 날짜의 공식 현행 확인 없이 허용하지 않는다. 동일 원문 재확인은 snapshot 재사용 상태에서도 새 수집 확인 시각을 반영하므로 재임베딩·재공개가 필요 없다.
 - 본문 조문만 검색한다. 조문 시행일 미확인·미래 조문·부칙·이미지 제외 단위는 검색 전에 제외하며 지역 조례를 추정하지 않는다. `purpose/region`은 사용자 확인 사실로 보존하고, 아직 이를 해석한 지역·용도별 필터를 만들어 넣지 않는다.
 - 결과 출처 URL은 청크의 생성 URL 대신 `LawVersion`의 검증된 canonical URL을 사용한다. 원문 hash·snapshot·manifest·날짜 검증 근거를 보존한다. cosine distance는 낮을수록 가까운 원시 거리이며 정확도·확률로 표시하지 않는다. 의미적 관련성의 승인이나 검색 기준선 평가를 대신하지 않는다.
+- 기본 검색 범위는 신재생에너지 관련3종(`000299`, `003325`, `009474`)과 전기사업법·시행령·시행규칙(`001854`, `004692`, `008038`) 총6종이다. 검색은 요청한 집합 전체가 날짜·발행 조건을 충족해야 임베딩을 호출한다. 개별 출처 조회·인용 재검증의 `resolve_published_sources`는 이미 발행된 해당 인용을 읽는 경계이며 전체 질의의 준비 판정과 구분한다.
+- RAG-77은 로컬 개발 DB에서 추가3종의 공식 버전·원문을 수집하고 v3 청크530개를 발행했다(JSON2종·시행령 XML1종, 표제 등 미처리35구간 보존). 임베딩68회·검색 검증2회이며 새 프로세스 인덱싱 재실행은0회였다. 현재6종·781개 v3 청크가 준비됐고 v1 244행·v2 251행을 보존했다. 실제 검색의 출처 ID와 기준일 선택을 확인했으며 법률 의미 정확도를 평가한 결과는 아니다.
 - [test_retrieval.py](apps/api/tests/test_retrieval.py)는 실제 TLS PostgreSQL·pgvector에서 미준비·미공개·다른 source 제외·필터 후 top-k·날짜 경계·빈 결과·429·시간 초과·취소·모델 중 DB 비점유·검색 도중 snapshot 교체·동일 원문 날짜 재확인을 검사한다. 로컬 공식 자료 3개 snapshot의 실제 NVIDIA query 임베딩 검색도 별도 확인했다. 운영 DB 마이그레이션·AI 호출 활성화는 하지 않았다.
 
 ### 라이브러리와 독립된 근거 묶음

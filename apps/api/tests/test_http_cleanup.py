@@ -6,7 +6,7 @@ import pytest
 from asgi_harness import HTTPHarness
 from sqlalchemy import event, text
 from test_retrieval import corpus as corpus
-from test_retrieval import prepare
+from test_retrieval import prepare_scope
 
 from law_rag_api.database import create_async_database_engine
 from law_rag_api.main import create_app
@@ -96,7 +96,7 @@ def waiting_models(monkeypatch, active, *, timeout=False):
 def test_disconnect_closes_actual_sdk_http_session_and_db_without_next_generation(
     corpus, collect, monkeypatch, path, spec
 ):
-    prepare(corpus, collect())
+    prepare_scope(corpus, collect)
     active = track_connections(monkeypatch, ("retrieval", "provider_budget"))
     started, sessions, held, calls, models = waiting_models(monkeypatch, active)
 
@@ -124,7 +124,7 @@ def test_disconnect_closes_actual_sdk_http_session_and_db_without_next_generatio
 def test_model_timeout_closes_session_and_returns_one_failure_without_retry(
     corpus, collect, monkeypatch
 ):
-    prepare(corpus, collect())
+    prepare_scope(corpus, collect)
     active = track_connections(monkeypatch, ("retrieval", "provider_budget"))
     _, sessions, held, calls, _ = waiting_models(monkeypatch, active, timeout=True)
 

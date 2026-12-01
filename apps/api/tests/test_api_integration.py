@@ -6,7 +6,7 @@ from conftest import migration_config
 from fastapi.testclient import TestClient
 from test_question_service import install_models
 from test_retrieval import corpus as corpus
-from test_retrieval import prepare
+from test_retrieval import prepare_scope
 
 from law_rag_api.main import create_app
 from law_rag_api.settings import Settings
@@ -24,7 +24,7 @@ def settings():
 def test_http_question_and_source_share_persisted_snapshot_and_exact_quote(
     corpus, collect, monkeypatch
 ):
-    prepare(corpus, collect())
+    prepare_scope(corpus, collect)
     calls = install_models(monkeypatch)
     with TestClient(create_app(settings())) as api:
         response = api.post(
