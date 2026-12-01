@@ -38,7 +38,7 @@ def setup(monkeypatch, *, stored=True):
     monkeypatch.setattr(
         index_snapshot, "snapshot_documents", lambda *a: SnapshotDocuments(vid, sid, (doc,))
     )
-    monkeypatch.setattr(index_snapshot, "_embed", AsyncMock(return_value=report))
+    monkeypatch.setattr(index_snapshot, "embed_index_documents", AsyncMock(return_value=report))
     monkeypatch.setattr(index_snapshot, "publish_snapshot", publish)
     monkeypatch.setattr("sys.argv", ["index", "--snapshot", str(sid)])
     return config, engine, publish
@@ -76,7 +76,9 @@ def test_remote_database_requires_explicit_flag_before_open(monkeypatch, capsys)
 def test_disabled_ai_is_not_silently_enabled(monkeypatch, capsys):
     config, engine, publish = setup(monkeypatch)
     monkeypatch.setattr(
-        index_snapshot, "_embed", AsyncMock(side_effect=EmbeddingError("embedding_not_configured"))
+        index_snapshot,
+        "embed_index_documents",
+        AsyncMock(side_effect=EmbeddingError("embedding_not_configured")),
     )
     assert index_snapshot.main() == 1
     assert config.ai_mode == "disabled"
@@ -87,7 +89,9 @@ def test_disabled_ai_is_not_silently_enabled(monkeypatch, capsys):
 
 def test_unexpected_failure_and_interrupt_do_not_echo_error_or_publish(monkeypatch, capsys):
     _, engine, publish = setup(monkeypatch)
-    monkeypatch.setattr(index_snapshot, "_embed", AsyncMock(side_effect=RuntimeError("private")))
+    monkeypatch.setattr(
+        index_snapshot, "embed_index_documents", AsyncMock(side_effect=RuntimeError("private"))
+    )
     assert index_snapshot.main() == 1
     assert "private" not in capsys.readouterr().out
     publish.assert_not_called()
@@ -96,7 +100,9 @@ def test_unexpected_failure_and_interrupt_do_not_echo_error_or_publish(monkeypat
 
 def test_keyboard_interrupt_has_cancelled_exit_code(monkeypatch, capsys):
     _, engine, publish = setup(monkeypatch)
-    monkeypatch.setattr(index_snapshot, "_embed", AsyncMock(side_effect=KeyboardInterrupt))
+    monkeypatch.setattr(
+        index_snapshot, "embed_index_documents", AsyncMock(side_effect=KeyboardInterrupt)
+    )
     assert index_snapshot.main() == 130
     assert "indexing_cancelled" in capsys.readouterr().out
     publish.assert_not_called()

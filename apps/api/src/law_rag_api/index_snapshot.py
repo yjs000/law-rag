@@ -3,8 +3,11 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Sequence
+from typing import Literal
 from uuid import UUID
 
+from langchain_core.documents import Document
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -12,20 +15,25 @@ from .database import create_database_engine
 from .embedding_jobs import EmbeddingReport, embed_and_store
 from .nvidia_embeddings import BoundedNVIDIAEmbeddings, EmbeddingError
 from .provider_budget import ProviderBudgetError, open_provider_budget
-from .publication import PublicationError, SnapshotDocuments, publish_snapshot, snapshot_documents
+from .publication import PublicationError, publish_snapshot, snapshot_documents
 from .settings import Settings
 from .vector_store import VectorStoreError, open_vector_store
 
 
-async def _embed(settings: Settings, snapshot: SnapshotDocuments) -> EmbeddingReport:
+async def embed_index_documents(
+    settings: Settings,
+    documents: Sequence[Document],
+    *,
+    corpus: Literal["law", "reference"] = "law",
+) -> EmbeddingReport:
     if settings.database_url is None:
         raise PublicationError("database_required")
     async with (
         open_provider_budget(settings.database_url, rpm=settings.nvidia_rpm) as budget,
-        open_vector_store(settings.database_url) as store,
+        open_vector_store(settings.database_url, corpus=corpus) as store,
     ):
         model = BoundedNVIDIAEmbeddings(settings, budget)
-        return await embed_and_store(snapshot.documents, model, store)
+        return await embed_and_store(documents, model, store)
 
 
 def main() -> int:
@@ -48,7 +56,7 @@ def main() -> int:
             return 2
         engine = create_database_engine(settings.database_url)
         snapshot = snapshot_documents(engine, args.snapshot)
-        report = asyncio.run(_embed(settings, snapshot))
+        report = asyncio.run(embed_index_documents(settings, snapshot.documents))
         if report.stored != len(snapshot.documents):
             print(
                 json.dumps(

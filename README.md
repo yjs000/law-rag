@@ -158,6 +158,18 @@ uv run --directory apps/api python -m law_rag_api.store_reference --kind housing
 
 이 명령은 저장만 수행한다. FAQ의 다른 페이지나 첨부를 자동으로 다운로드하지 않으며, 새 자료를 검색·답변 근거로 공개하지 않는다. 이후 청크·색인·원자적 공개·출처 검증 연결은 별도 단계다.
 
+## 이종 정본의 수동 색인
+
+migration0010 적용 뒤 위 저장 명령의 snapshot UUID를 사용한다. 같은 NVIDIA 설정·배치8·최대40호출/300초·동일 DB40RPM 경계를 재사용한다.
+
+```bash
+AI_MODE=live uv run --directory apps/api python -m law_rag_api.index_reference --snapshot <저장된-snapshot-UUID>
+```
+
+원격/Production 대상은 별도 `--allow-remote` 확인이 필요하다. 기본 법령 벡터와 분리된 private `retrieval.reference_chunks`에 적재하고 전체 정본/청크/metadata/최신 관측 검증 뒤 `published_references`를 원자적으로 전환한다. 부분 적재·실패는 이전 완료 목록을 유지한다. 같은 source의 수집·공개는 짧은 DB 잠금을 공유하고 모델 요청 중에는 그 잠금을 잡지 않는다.
+
+보고되는 `index_ready`는 지원하는 원문 청크의 자료 가용성이다. 법률 현재성·개인 자격 승인이나 질문 검색/인용 연결 완료를 뜻하지 않는다. 기관 자료에 가짜 조문을 붙이지 않으며, 표제·이미지·표·미확보 첨부/날짜·종료 상태를 구분한다. 새 명령은 저장된 동일 벡터를 재사용하고 기존 버전·벡터를 삭제하지 않는다.
+
 ## 수동 임베딩과 검색 대상 전환
 
 수집 이력의 성공 항목에서 대상 `snapshot_id`를 확인한다. API 시작·배포는 이 명령을 실행하지 않는다.

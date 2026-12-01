@@ -1,8 +1,10 @@
 """Publish an exact complete snapshot in a short, model-free database transaction."""
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from langchain_core.documents import Document
@@ -36,6 +38,35 @@ class Publication:
     chunk_count: int
     source_checked_at: datetime
     current_checked_at: datetime | None
+
+
+def chunk_manifest(documents: Sequence[Document]) -> tuple[dict[str, Document], list[str], str]:
+    by_id = {document.id: document for document in documents if document.id is not None}
+    if not documents or len(by_id) != len(documents):
+        raise PublicationError("invalid_chunk_manifest")
+    identifiers = sorted(by_id)
+    return by_id, identifiers, hashlib.sha256("\n".join(identifiers).encode()).hexdigest()
+
+
+def verify_indexed_rows(documents: dict[str, Document], rows: Sequence[Any]) -> None:
+    if len(rows) != len(documents):
+        raise PublicationError("incomplete_index_snapshot")
+    seen: set[str] = set()
+    for row in rows:
+        identifier = str(row.langchain_id)
+        if identifier not in documents or identifier in seen:
+            raise PublicationError("indexed_snapshot_conflict")
+        seen.add(identifier)
+        original = documents[identifier]
+        metadata = row.langchain_metadata | {
+            "embedding_spec": row.embedding_spec,
+            "version_id": str(row.version_id),
+            "snapshot_id": str(row.snapshot_id),
+        }
+        if row.content != original.page_content or metadata != original.metadata | {
+            "embedding_spec": EMBEDDING_SPEC
+        }:
+            raise PublicationError("indexed_snapshot_conflict")
 
 
 def snapshot_documents(
@@ -89,11 +120,7 @@ def publish_snapshot(
     engine: Engine, snapshot_id: UUID, *, max_chars: int = 1600, overlap: int = 160
 ) -> Publication:
     expected = snapshot_documents(engine, snapshot_id, max_chars=max_chars, overlap=overlap)
-    documents = {document.id: document for document in expected.documents}
-    identifiers = sorted(key for key in documents if key is not None)
-    if len(identifiers) != len(expected.documents):
-        raise PublicationError("invalid_chunk_manifest")
-    digest = hashlib.sha256("\n".join(identifiers).encode()).hexdigest()
+    documents, identifiers, digest = chunk_manifest(expected.documents)
     try:
         with engine.begin() as connection:
             connection.exec_driver_sql("SET LOCAL statement_timeout='10s'")
@@ -138,19 +165,7 @@ def publish_snapshot(
                     "ids": [UUID(identifier) for identifier in identifiers],
                 },
             ).all()
-            if len(rows) != len(documents):
-                raise PublicationError("incomplete_index_snapshot")
-            for row in rows:
-                original = documents[str(row.langchain_id)]
-                metadata = row.langchain_metadata | {
-                    "embedding_spec": row.embedding_spec,
-                    "version_id": str(row.version_id),
-                    "snapshot_id": str(row.snapshot_id),
-                }
-                if row.content != original.page_content or metadata != original.metadata | {
-                    "embedding_spec": EMBEDDING_SPEC
-                }:
-                    raise PublicationError("indexed_snapshot_conflict")
+            verify_indexed_rows(documents, rows)
             connection.execute(
                 text("""
                 INSERT INTO retrieval.published_snapshots(
