@@ -18,6 +18,7 @@ from .evidence_pack import EvidencePack
 from .http_retry import retry_after_time
 from .nvidia_embeddings import BASE_URL, Admission
 from .provider_budget import ProviderBudgetError
+from .request_limits import EXECUTION_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS
 from .settings import Settings
 
 GENERATION_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
@@ -39,8 +40,8 @@ class GenerationError(Exception):
 
 @dataclass(frozen=True)
 class GenerationLimits:
-    request_seconds: float = 30
-    total_seconds: float = 45
+    request_seconds: float = GENERATION_TIMEOUT_SECONDS
+    total_seconds: float = GENERATION_TIMEOUT_SECONDS
     max_tokens: int = 2048
     reasoning_effort: Literal["none", "medium", "high"] = "none"
 
@@ -50,7 +51,7 @@ class GenerationLimits:
             or not math.isfinite(self.request_seconds)
             or type(self.total_seconds) not in {int, float}
             or not math.isfinite(self.total_seconds)
-            or not 0 < self.request_seconds <= self.total_seconds <= 120
+            or not 0 < self.request_seconds <= self.total_seconds <= EXECUTION_TIMEOUT_SECONDS
             or type(self.max_tokens) is not int
             or not 1 <= self.max_tokens <= 4096
             or self.reasoning_effort not in {"none", "medium", "high"}
@@ -149,7 +150,7 @@ class BoundedNVIDIAGeneration:
             )
             self._sdk._client.timeout = self._limits.request_seconds
             self._sdk._async_client.timeout = self._limits.request_seconds
-            self._sdk._async_client.interval = 180
+            self._sdk._async_client.interval = EXECUTION_TIMEOUT_SECONDS + 60
         except Exception:
             raise GenerationError("generation_not_configured") from None
 
@@ -161,7 +162,7 @@ class BoundedNVIDIAGeneration:
         if (
             type(seconds) not in {int, float}
             or not math.isfinite(seconds)
-            or not 0 < seconds <= 120
+            or not 0 < seconds <= EXECUTION_TIMEOUT_SECONDS
         ):
             raise GenerationError("invalid_generation_limits")
         seconds = min(seconds, self._limits.total_seconds)

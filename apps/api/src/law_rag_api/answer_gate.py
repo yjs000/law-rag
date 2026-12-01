@@ -121,6 +121,18 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if source.source_kind not in {"national_law", "administrative_rule"}:
             continue
         quote = _compact_text(source.quote)
+        if "발전전력이수전전력보다많은경우그차이에대하여" in quote:
+            for sentence in re.split(r"[。.!?]", text):
+                difference = re.search(
+                    r"(?:발전량|발전전력|사용량|수전전력)[^。.!?]{0,80}?"
+                    r"차액(?:을|은|이)?(?:현금|정산|지급|받)",
+                    sentence,
+                )
+                if difference and not re.search(
+                    r"요금채권|전기요금의|요금의|금액으로환산|요금으로환산",
+                    difference[0],
+                ):
+                    return "source_quantity_kind_mismatch"
         scopes = re.findall(r"제([0-9]+)항에따른이격거리가적용되지아니한다", quote)
         if len(scopes) == 1:
             for sentence in re.split(r"[。.!?]", text):
@@ -136,8 +148,10 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
                 ):
                     return "source_scope_mismatch"
         if "전기판매사업자에게전력거래중개를요청" in quote and re.search(
-            r"수요관리사업자(?:가|는)[^.。!?]{0,24}?"
-            r"중개(?:하면|하는|하여|하고|하며|하거나|하게|해|합니다|를통해)",
+            r"수요관리사업자(?:"
+            r"(?:가|는)[^.。!?]{0,24}?"
+            r"중개(?:하면|하는|하여|하고|하며|하거나|하게|해|합니다|를통해)"
+            r"|(?:의)?중개(?:[)）]|로|방식|를통해|입니다))",
             text,
         ):
             return "source_role_mismatch"

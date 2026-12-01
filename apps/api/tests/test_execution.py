@@ -80,7 +80,7 @@ def test_limits_pass_remaining_time_and_observe_only_safe_steps(context):
     assert report.phases == ("accepted", "retrieving", "generating", "validating")
     assert report.model_calls == report.reserved_calls == 2
     assert calls == ["search", "generate", "validate"]
-    assert 0 < remaining[1] < remaining[0] <= 60
+    assert 0 < remaining[1] < remaining[0] <= 290
     assert all(
         set(event.model_dump()) <= {"request_id", "sequence", "event", "phase"}
         for event in events
@@ -240,7 +240,7 @@ def test_broken_event_consumer_does_not_create_two_terminal_states(context):
         {"max_model_calls": True},
         {"total_seconds": 0},
         {"total_seconds": float("inf")},
-        {"total_seconds": 121},
+        {"total_seconds": 291},
     ],
 )
 def test_invalid_limits_fail_before_any_execution(limits):
@@ -282,3 +282,26 @@ def test_provider_access_denial_requires_operator_action_without_retry(context, 
     assert terminal.code == "provider_access_denied" and terminal.retryable is False
     assert terminal.retry_after_seconds is None
     assert calls == (["search"] if stage == "search" else ["search", "generate"])
+
+
+def test_generation_can_cross_old_deadline_without_exposing_unverified_content(
+    context, monkeypatch
+):
+    from types import SimpleNamespace
+
+    clock = [1000.0]
+    monkeypatch.setattr("law_rag_api.execution.time", SimpleNamespace(monotonic=lambda: clock[0]))
+    deps, calls, _, _ = dependencies(context[1])
+    original = deps["generate"]
+
+    async def generate(*args):
+        clock[0] += 75
+        return await original(*args)
+
+    deps["generate"] = generate
+    events = []
+    report = asyncio.run(execute(uuid4(), context[0], now=NOW, on_event=events.append, **deps))
+    assert isinstance(assert_single_terminal(events), Completed)
+    assert report.elapsed_ms == 75000 and report.model_calls == 2
+    assert calls == ["search", "generate", "validate"]
+    assert all("claims" not in event.model_dump_json() for event in events[:-1])

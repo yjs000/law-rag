@@ -24,7 +24,7 @@ flowchart LR
     View --> User
     Web --> Page["QuestionPage / useQuestion / 입력·진행·최종 답변 상태 분리"]
     Page --> QuestionUI["QuestionForm / 검증·입력 보존·중복 제출 방지"]
-    QuestionUI --> SSEClient["streamQuestion / POST1회·자동 재연결 없음 / 70초·2MiB / 이벤트 계약·ID·순서 검사"]
+    QuestionUI --> SSEClient["streamQuestion / POST1회·자동 재연결 없음 / 300초·2MiB / 이벤트 계약·ID·순서 검사"]
     SSEClient --> StreamAPI["POST /questions/stream / native SSE"]
     StreamAPI --> Run
     SSEClient --> AnswerUI["useQuestion 요청별 controller·늦은 응답 차단 / 검증된 최종 답변·질문 원문만 보관 / 실패·취소 시 이전 결과 유지"]
@@ -264,7 +264,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Submit["streamQuestion / QuestionRequest safeParse / timeout1~70000ms / 호출자 취소 사전 확인"] --> Fetch["owned AbortController + caller +70초 / POST questions/stream JSON / credentials omit·no-store·redirect error"]
+    Submit["streamQuestion / QuestionRequest safeParse / timeout1~300000ms / 호출자 취소 사전 확인"] --> Fetch["owned AbortController + caller +300초 / POST questions/stream JSON / credentials omit·no-store·redirect error"]
     Fetch -->|비성공 HTTP| ErrorBody["JSON unknown 또는 고정 플랫폼 실패 / apiFailure / 다른 POST·모델로 재시도 없음"]
     Fetch -->|성공| Headers{"text/event-stream / body / 서버 X-Request-ID UUID 유효"}
     Headers -->|아니요| Invalid["고정 invalid_response / 원문 비공개"]
@@ -1627,7 +1627,7 @@ flowchart TD
     Combined --> Pack["국가 법령 evidence_from_hit / 참조 reference_evidence_from_chunk / HTML 문단 좌표를 구분해 중복 제거"]
     Pack --> Generate["기존 생성1회 / 공개 근거만 / legal와 날짜를 명시한 guidance 분리 / 첨부·현재 자격 미확인 안내"]
     Generate --> Raw["인용한 snapshot만 읽기 / 정본 재파싱·정확한 청크·manifest hash·kind·quote·좌표 / 재확인"]
-    Raw --> Gate["기존 답변 gate / 출처 권한·날짜·종료 공고 거부 / 제한된 수치·안내 문구 검사 / 명시적 태양에너지 kW 예외·참조 항 범위·중개 요청 역할 오적용 거부"]
+    Raw --> Gate["기존 답변 gate / 출처 권한·날짜·종료 공고 거부 / 제한된 수치·안내 문구 검사 / 명시적 태양에너지 kW 예외·참조 항 범위·중개 요청 역할과 명사구·전력량을 금전 차액으로 바꾼 표현 거부"]
     Gate --> Result["검증한 최종 Answer 또는 고정 실패 / 재생성·자동 fallback 없음"]
     Source["Source GET / UUID·기준일"] --> Lookup["국가 법령 또는 참조 종류별 한 출처 publication 선택 / 다른 참조의 준비를 요구하지 않음"]
     Lookup --> Read["고정 공개 view에서 해당 ID 읽기 / 모델0 / private raw 전체 미반환"]
@@ -1640,6 +1640,7 @@ flowchart TD
 - `legal`은 국가 법령·행정규칙만, `guidance`는 기관 자료만 연결한다. 안내 주장에는 실제 항목 기준일 또는 게시일의 ISO 날짜를 반드시 쓴다. 인용에 없는 수치/단위와 일부 명시적인 현재 지원 자격 단정 문구는 `unsupported_claim`으로 차단한다. 이 어휘 검사는 함의·조건·부정·개인 적용을 모두 판정하는 의미 검사기가 아니며 RAG-59 평가를 대신하지 않는다.
 - RAG-159는 정본 법령·행정규칙에 `다만, 태양에너지 발전설비는 … kW 이하`가 명시된 경우, 태양광 상한을 다른 kW 값으로 설명한 주장을 `source_exception_mismatch`로 차단한다. 잘못된 주장을 고쳐 쓰거나 삭제해 성공으로 바꾸지 않는다. 명시된 일부 문구에 대한 보수적 검사이며 임의의 법률 예외·개인 적용을 판정하지 않는다. 합성 경계 검사와 기존 실제 오답의 원문 재검증·모델0회 재생으로 확인한다.
 - RAG-162는 정본에 특정 항에 따른 이격거리 예외가 명시됐는데 이를 항의 한정 없이 규제 전체의 예외로 설명하면 `source_scope_mismatch`, 전기판매사업자에게 중개를 요청하는 주체를 직접 중개자로 설명하면 `source_role_mismatch`로 답변 전체를 거부한다. 명시된 원문·주장 표현에 대한 제한 검사이며 출처에 없는 조건을 덧붙이거나 잘못된 주장을 고쳐 쓰지 않는다. 지정한 항을 밝힌 설명·일반 개요·중개 요청/중개 구분·부정 표현·기관 안내 경계를 검사하고, 두 실제 오답은 같은 기준일의 공식 원문을 다시 대조해 모델0회 재생으로 차단한다. 이 두 문구를 통과했다고 일반적인 법률 의미·개인 적용을 승인하지 않는다.
+- RAG-167은 정본에 발전전력과 수전전력의 차이를 다룬 문구가 있는데 이를 현금 차액으로 설명한 일부 표현을 `source_quantity_kind_mismatch`로, 중개 요청 주체를 괄호·소유격 명사구의 직접 중개자로 표현하면 `source_role_mismatch`로 거부한다. 명시적 금액 환산·부정·중개 요청·기관 안내 경계는 보존한다. 확보한 두 실제 오답을 같은 기준일의 공식 원문과 재대조해 모델0회 차단하며, 전체 의미 검증을 대신하지 않는다.
 - 원문 조회는 모델을 호출하지 않는다. 인용과 같은 manifest·분할 설정에서 실제 청크를 재생성하고 ID·hash·내용·좌표를 대조한다. 종료 공고는 출처 정보로 조회할 수 있지만 `Answered`의 현재 근거로 승인하지 않는다. HTML 전체의 숨은 필드·비밀값은 공개하지 않는다.
 - 새 서비스·migration·의존성·임베딩 호출·자동 수집을 추가하지 않았다. 운영 DB migration·Production AI 활성화는 이 변경에 포함하지 않는다. 웹의 새 유형 표시·수용은 위 출처 대화상자와 엄격한 클라이언트 계약에 연결했다.
 - 실제 NVIDIA query 임베딩1회로 국가 법령·행정규칙·FAQ의 혼합12개 근거를 약1.4초에 검색하고 정본 인용 검증을 통과했다(의미 평가는 아님). 실제 로컬 HTTP→NVIDIA→공식 개발 DB→법률 답변은 모델2회·약7.1초로 통과했고 세 참조 종류의 Source GET도200·정확한 인용 구간을 확인했다. 포괄적 설치 질문의502와 추가 진단의504 timeout은 성공으로 집계하지 않는다. 생성 시간 초과는2회 호출 뒤 자동 재생성 없이 종료됐다. 이 사례의 답변 품질·지연은 후속 의미/성능 평가 대상이다.
@@ -1685,7 +1686,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Config["live·키·고정 NVIDIA URL·선정 Ultra 모델 확인 / 미설정이면 generation_not_configured"] --> Limits["GenerationLimits / 요청30초·전체45초·출력2048 tokens·reasoning none / 상한 전체120초·4096 tokens"]
+    Config["live·키·고정 NVIDIA URL·선정 Ultra 모델 확인 / 미설정이면 generation_not_configured"] --> Limits["GenerationLimits / 요청·전체275초·출력2048 tokens·reasoning none / 최대290초·4096 tokens"]
     Limits --> Input["QuestionRequest + ready EvidencePack / 근거 문자 최대8000 / 직렬화 입력 최대24000자"]
     Input -->|미준비·초과| NoCall["고정 입력 오류 / 모델 호출 없음"]
     Input --> Prompt["고정 system 지시 + user JSON / 확정 사실·기준일·근거만 / 외부 문서 비신뢰 자료 / 도구 없음"]
@@ -1712,9 +1713,10 @@ flowchart TD
     Cancel --> Close
 ```
 
+- RAG-165의 [request_limits.py](apps/api/src/law_rag_api/request_limits.py)는 사용자5분 한도 안의 실행290초·생성275초·전송295초·lease330초를 한 곳에서 관리한다. 생성 전에 원문 검증10초를 남기고 예산이 없으면 생성 호출을 시작하지 않는다. 기존 모델2회·동시질문2개·40RPM·실패/취소 검증은 유지한다.
 - RAG-161의 생성 진단은 실패 검사를 완화하거나 출력 수정을 하지 않는다. 정해진 열거값만 운영자 전용 평가 영수증에 남기며 미수신/시간 초과에 출력 오류 원인을 추정하지 않는다. 원문·중간 추론·Pydantic 오류 입력은 기록하지 않고 과거 영수증은 필드가 없어도 읽힌다. 실제 호출 수·공개 실패 코드·정리 경계는 유지한다.
 - SDK `with_structured_output`은 다른 형식으로 자동 재호출하므로 여기서는 단일 `response_format`과 SDK의 비동기 payload/응답 경계를 사용한다. 입력·근거가 글로벌 LangChain trace callback으로 전달되지 않도록 공개 Runnable 호출 경로를 사용하지 않는다. 이 제한된 내부 API 사용은 고정 SDK 버전의 실제 payload·실패·세션 정리 테스트로 검증한다. 자동 제공자 전환·유료 fallback·OpenCode CLI는 없다.
-- SDK의 202 polling interval을 180초로 두어 전체120초 상한 안에서 숨은 polling 요청이 발생하지 않게 한다. 임베딩과 같은 NVIDIA_RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
+- SDK의202 polling interval은 실행 상한290초보다 긴350초로 두어 숨은 추가 요청을 차단한다. 단일 비스트리밍 생성 응답을 받은 뒤 JSON 초안을 검증한다. 임베딩과 같은 NVIDIA_RPM 계정 게이트를 사용하고 429 대기는 별도 재호출 없이 상위 실행기로 전달한다. 대기 중 취소된 다른 요청이 실행 중 요청의 SDK 상태를 지우지 않는다.
 - `answered/needs_clarification/insufficient_evidence/out_of_scope`별 필드를 검사한다. 법률 주장은 주어진 근거 ID만 가리킬 수 있지만 이 검사는 주장이 실제 원문으로 뒷받침된다는 의미적 승인이 아니다. source URL·quote·기준일을 모델이 생성해 덮어쓰게 하지 않는다. 생성 초안의 공개는 인용 검사 이후의 답변 정책 게이트 책임이다.
 - 추론 모드는 공식 Nemotron chat template의 `enable_thinking`과 `medium_effort`로 변환한다. none은 둘 다 false, medium은 둘 다 true, high는 thinking만 true다. 최상위 `reasoning_effort`와 같은 모드를 명시하며 템플릿에 지원되지 않는 동명 필드를 넣지 않는다. 출력 토큰·시간·추론 설정은 명시적 constructor 설정이며 기본 reasoning none은 초기 지연·호출비용을 제한하는 시작값이다. 품질 우월성을 보장하지 않으며 변경 시 같은 평가를 다시 수행한다. 로그에는 질문·인용문·초안·중간 추론·비밀값을 남기지 않는다.
 - [test_nvidia_generation.py](apps/api/tests/test_nvidia_generation.py)는 실제 SDK와 가짜 HTTP 세션으로 1회 호출·스키마·한도·모델 ID·상태·잘린 출력·존재하지 않는 ID·제공자 오류·429 공유 대기·202·취소·대기 중 동시 취소·세션 정리·전역 tracing 우회를 확인한다. 개발용 공식 자료의 실제 NVIDIA 검색→근거 묶음→Ultra 구조화 생성도 확인했으며 의미 정확성 평가와 구분한다.
@@ -1767,7 +1769,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    Input["UUID·QuestionRequest·현재 시각 / search·generate·필수 validate / 선택 cancel Event·동기 nonblocking event callback"] --> Limits["ExecutionLimits / 기본 전체60초·모델 호출 슬롯2 / 최대120초·슬롯0~2"]
+    Input["UUID·QuestionRequest·현재 시각 / search·generate·필수 validate / 선택 cancel Event·동기 nonblocking event callback"] --> Limits["ExecutionLimits / 전체290초·모델 호출 슬롯2 / 슬롯0~2 / 사용자5분 한도 안에 종료 여유 확보"]
     Limits --> Start["monotonic 전체 deadline / accepted Progress / 그래프 task / 선택 취소 watcher"]
     Start --> Policy["그래프의 기준일 정책 / 추가 확인·미래는 슬롯 없이 완료 가능"]
     Policy --> Reserve["모델 가능 단계 진입 전 취소·남은 시간·슬롯 검사 / 단계당 최대1회 보수적 예약"]
@@ -1944,18 +1946,18 @@ flowchart TD
     Open --> Lock["짧은 TX / singleton 행 잠금 / DB clock / 만료 lease 삭제"]
     Lock --> Check{"동일 UUID 없음 / 동시2개 미만 / 이전 시작 후 max 3초 또는120/RPM초"}
     Check -->|아니요| Reject["즉시 rate_limited / 대기열 없음 / 모델0회 / JSON429 Retry-After 또는 SSE Failed"]
-    Check -->|예| Lease["UUID lease150초 / 다음 시작 max 3초 또는120/RPM초 뒤 / commit·DB 연결 반환"]
+    Check -->|예| Lease["UUID lease330초 / 다음 시작 max 3초 또는120/RPM초 뒤 / commit·DB 연결 반환"]
     Lock -->|DB 오류·5초 초과| Unavailable["admission_unavailable 또는 schema 미준비 corpus_not_ready / 모델 없음"]
-    Lease --> Work["외부 어댑터와 실행 / outer125초 / graph 최대120초 / 모델별 공유 NVIDIA_RPM 기본40 별도"]
+    Lease --> Work["외부 어댑터와 실행 / outer295초 / graph 최대290초 / 모델별 공유 NVIDIA_RPM 기본40 별도"]
     Work -->|성공·실패·취소| Release["finally 별도 shield task / 자신의 lease DELETE 최대5초·엔진 dispose / 정리 전체10초"]
     Release --> CancelWait["정리 중 취소·반복 취소는 정리 완료 후 전파 / 모델 추가 호출 없음"]
-    Release -->|DB 해제 실패·정리10초 만료| TTL["원래 결과 보존 / 150초 만료 후 다음 승인에서 회수"]
+    Release -->|DB 해제 실패·정리10초 만료| TTL["원래 결과 보존 / 330초 만료 후 다음 승인에서 회수"]
 ```
 
 - 질문 본문64KiB와 `QuestionRequest.question` 최대4000 code points는 별도 제한이다. FastAPI 네이티브 byte 제한은 Content-Length가 없어도 본문 조각을 합산한다. 선언한 길이 초과에서는 프레임워크의 고정413 본문이 반환될 수도 있으며 비밀값·입력은 반사하지 않는다. CORS는 호출 제한이 아니다.
 - 시작 간격 max(3,120/NVIDIA_RPM)초(기본 전체20회/분 상당)와 동시2개는 모델의40RPM과 다른 제어다. 질문당 최대2모델 호출이며 실제 임베딩·생성·배치·재시도는 기존 provider_budget 계정 게이트를 따로 공유한다. 모델 호출 없는 날짜 확인도 질문 시작 예산을 소비한다. 취소·실패 후 시작 간격을 환불하지 않는다.
-- RAG-160은 terminal 수신 직후 클라이언트가 닫아 정리 도중 취소되는 경우에도 질문 슬롯의 반환과 엔진 종료를 별도 task에서 끝낸다. 반복 취소를 유보하고 전체10초 안에 정리한 뒤 취소를 전파한다. 정리 시간 초과·DB 오류이면 기존150초 lease 만료 복구를 유지한다. 실제 DB에서 정리 도중 취소 시 lease가 남는 기존 실패와 반복 취소·정리 상한을 검증한다.
-- 모델·사용자 대기 중 DB 연결/트랜잭션을 점유하지 않는다. lease에는 서버가 만든 UUID와 만료 시각만 저장한다. 정상·실패·취소 때 해제하고 worker 강제 종료 때는 만료로 회수한다. 150초 lease보다 실행의125초 외부 상한을 짧게 둔다. 네트워크/제공자의 원격 연산 중단 보장은 아니다.
+- RAG-160은 terminal 수신 직후 클라이언트가 닫아 정리 도중 취소되는 경우에도 질문 슬롯의 반환과 엔진 종료를 별도 task에서 끝낸다. 반복 취소를 유보하고 전체10초 안에 정리한 뒤 취소를 전파한다. 정리 시간 초과·DB 오류이면 기존330초 lease 만료 복구를 유지한다. 실제 DB에서 정리 도중 취소 시 lease가 남는 기존 실패와 반복 취소·정리 상한을 검증한다.
+- 모델·사용자 대기 중 DB 연결/트랜잭션을 점유하지 않는다. lease에는 서버가 만든 UUID와 만료 시각만 저장한다. 정상·실패·취소 때 해제하고 worker 강제 종료 때는 만료로 회수한다. 330초 lease보다 실행의295초 외부 상한과 정리10초 합계를 짧게 둔다. 네트워크/제공자의 원격 연산 중단 보장은 아니다.
 - GET 출처·health·ready는 모델 실행 슬롯을 소비하지 않는다. 이 게이트는 질문 실행을 보호하며 모든 HTTP 경로의 DDoS 차단기는 아니다. 운영 migration을 자동 실행하지 않으며 미적용 DB는 fail closed다.
 - 기존 플랫폼 기능을 먼저 확인했다. [Vercel WAF 공식 문서](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)는 Hobby에 규칙1개·IP/JA4 집계·fixed window를 제공한다. 이 기능은 계정 전체 모델 예산과 worker 간 실행 lease를 대신하지 않아 기존 PostgreSQL을 사용한다. 유료 서비스·Redis·큐·새 WAF 운영 규칙은 추가하지 않았다. 본문 제한은 [FastAPI 공식 기능](https://fastapi.tiangolo.com/advanced/request-body-limits/)을 재사용한다.
 - [test_question_admission.py](apps/api/tests/test_question_admission.py)는 독립 엔진 경쟁·동시2개·다른 UUID 해제 금지·중복·만료·실패/취소 정리·모델 대기 중 연결0개·익명 DB 접근 거부·길이 없는 분할 본문413·JSON/SSE 거절 상태를 검증한다.
@@ -2057,7 +2059,7 @@ flowchart TD
     Guard -->|잘못된 입력·재연결 ID| Invalid["422 ErrorResponse invalid_request / 실행 없음"]
     Guard -->|disabled 또는 mock| Disabled["503 ErrorResponse ai_disabled / 실행 없음"]
     Guard --> Native["FastAPI 내장 SSE / text/event-stream / X-Accel-Buffering no / keepalive comment"]
-    Native --> Bridge["요청별 EventSequence·크기8 queue / source producer task / 전체 transport65초"]
+    Native --> Bridge["요청별 EventSequence·크기8 queue / source producer task / 전체 transport295초"]
     Bridge --> Run["run_question on_event callback / 실제 execute60초·단계 슬롯2"]
     Run --> Callback["Event 계약 재검사 / UUID·연속 sequence / 진행 phase 단조 증가 / 최대4 progress +1 terminal"]
     Callback -->|위반| Protocol["invalid_response Failed / 현재 sequence의 다음 번호 / 이미 terminal이면 추가 생성 없음"]
@@ -2068,7 +2070,7 @@ flowchart TD
     Run -->|초기 제공자·설정 오류| Failure["고정 Failed / raw 상세 숨김 / 이미 terminal이면 교체 없음"]
     Run -->|반환됐지만 callback terminal 없음| Report["report terminal도 같은 UUID·sequence 검사 / 임의 진행 보충 없음"]
     Report --> Callback
-    Bridge -.65초 만료.-> Timeout["진행 중 producer 취소 / Failed timeout / 재실행 없음"]
+    Bridge -.295초 만료.-> Timeout["진행 중 producer 취소 / Failed timeout / 재실행 없음"]
     Protocol --> Queue
     Failure --> Queue
     Timeout --> Queue

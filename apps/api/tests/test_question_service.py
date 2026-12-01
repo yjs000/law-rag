@@ -151,3 +151,39 @@ def test_repeated_service_request_is_rejected_before_more_models(corpus, collect
         assert calls == ["embed", "generate"]
 
     asyncio.run(scenario())
+
+
+def test_short_budget_reserves_verification_time_instead_of_starting_generation(
+    corpus, collect, monkeypatch
+):
+    from law_rag_api.execution import ExecutionLimits
+
+    prepare_scope(corpus, collect, include_references=True)
+    calls = install_models(monkeypatch)
+    result = asyncio.run(
+        run_question(
+            uuid4(),
+            QuestionRequest(question="태양광 정의"),
+            settings(),
+            now=NOW,
+            limits=ExecutionLimits(total_seconds=5),
+        )
+    )
+    assert isinstance(result.terminal, Failed) and result.terminal.code == "timeout"
+    assert result.model_calls == 1 and calls == ["embed"]
+
+
+def test_time_policy_outlives_execution_and_reserves_cleanup():
+    from law_rag_api.question_admission import CLEANUP_SECONDS
+    from law_rag_api.request_limits import (
+        ADMISSION_TIMEOUT_SECONDS,
+        EXECUTION_TIMEOUT_SECONDS,
+        GENERATION_TIMEOUT_SECONDS,
+        QUESTION_LEASE_SECONDS,
+        TRANSPORT_TIMEOUT_SECONDS,
+        VALIDATION_RESERVE_SECONDS,
+    )
+
+    assert GENERATION_TIMEOUT_SECONDS + VALIDATION_RESERVE_SECONDS < EXECUTION_TIMEOUT_SECONDS
+    assert EXECUTION_TIMEOUT_SECONDS < TRANSPORT_TIMEOUT_SECONDS <= 300
+    assert QUESTION_LEASE_SECONDS > ADMISSION_TIMEOUT_SECONDS + CLEANUP_SECONDS
