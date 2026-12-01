@@ -74,12 +74,18 @@ for (const [mode, kind, label] of [
         await expect(dialog.getByText('항목 기준일')).toBeVisible()
       }
     }
-    await dialog.getByText('자료 정보 더보기').click()
-    await expect(
-      dialog.getByText(referenceSourceDetail(kind).item.evidence.version, {
-        exact: true,
-      }),
-    ).toBeVisible()
+    if (mode === 'rule') {
+      await dialog.getByText('자료 정보 더보기').click()
+      await expect(
+        dialog.getByText(referenceSourceDetail(kind).item.evidence.version, {
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(dialog.getByText('33702', { exact: true })).toBeVisible()
+    } else {
+      await expect(dialog.getByText('자료 정보 더보기')).toHaveCount(0)
+      await expect(dialog.getByText('자료 식별 번호')).toHaveCount(0)
+    }
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(origin).toBeFocused()
@@ -140,10 +146,10 @@ test('long reference titles and quotes fit small touch screens and preserve keyb
       ),
     ).toBe(true)
   }
-  await dialog.getByText('자료 정보 더보기').tap()
-  await expect(
-    dialog.getByText(detail.item.evidence.version, { exact: true }),
-  ).toBeVisible()
+  await expect(dialog.getByText('자료 정보 더보기')).toHaveCount(0)
+  await dialog.getByRole('button', { name: '원문 닫기' }).tap()
+  await expect(origin).toBeFocused()
+  await origin.tap()
   await page.keyboard.press('Escape')
   await expect(origin).toBeFocused()
 })

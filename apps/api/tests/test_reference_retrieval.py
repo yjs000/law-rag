@@ -92,7 +92,7 @@ def test_reference_raw_verification_answer_authority_and_source_get_share_exact_
         claims=(
             {
                 "text": (
-                    "2026-02-25 · 2024-08-22 당시의 합성 안내"
+                    f"{pack.items[0].evidence.item_reference_day} 당시의 합성 안내"
                     if claim_kind == "guidance"
                     else "출처 범위 안의 합성 설명"
                 ),
@@ -214,10 +214,11 @@ def test_dated_agency_information_cannot_publish_an_unverified_quantity_or_curre
         verify_evidence(plan, pack, {item.evidence.evidence_id}, database_url=database_url())
     )
     day = item.evidence.item_reference_day.isoformat()
-    for sentence in (
-        "날짜 없이 현재에도 적용되는 안내입니다.",
-        f"{day} 안내에 따라 보조금 999만원을 지급합니다.",
-        f"{day} 안내에 따라 당신은 지원 대상입니다.",
+    for sentence, expected in (
+        ("날짜 없이 현재에도 적용되는 안내입니다.", "unverified_agency_eligibility"),
+        ("2000-01-01 당시의 안내입니다.", "conflicting_guidance_date"),
+        (f"{day} 안내에 따라 보조금 999만원을 지급합니다.", "unsupported_quantity"),
+        (f"{day} 안내에 따라 당신은 지원 대상입니다.", "unverified_agency_eligibility"),
     ):
         draft = AnswerDraft(
             status="answered",
@@ -233,7 +234,41 @@ def test_dated_agency_information_cannot_publish_an_unverified_quantity_or_curre
             explanation=None,
         )
         decision = decide_answer(uuid4(), plan, pack, draft, checked)
-        assert decision.code == "unsupported_claim" and decision.answer is None
+        assert decision.code == expected and decision.answer is None
+
+    neutral = AnswerDraft(
+        status="answered",
+        claims=(
+            {
+                "kind": "guidance",
+                "text": "당시의 일반 안내입니다.",
+                "evidence_ids": (item.evidence.evidence_id,),
+            },
+        ),
+        questions=(),
+        reason=None,
+        explanation=None,
+    )
+    accepted = decide_answer(uuid4(), plan, pack, neutral, checked)
+    assert accepted.code == "accepted"
+    assert accepted.answer.claims[0].text.startswith(day + " 당시 공식 안내: ")
+    assert accepted.answer.evidence == (item.evidence,)
+
+    undated = item.model_copy(
+        update={
+            "evidence": item.evidence.model_copy(
+                update={"item_reference_day": None, "published_on": None}
+            )
+        }
+    )
+    rejected = decide_answer(
+        uuid4(),
+        plan,
+        pack,
+        neutral,
+        checked.model_copy(update={"evidence": (undated,)}),
+    )
+    assert rejected.code == "missing_guidance_date" and rejected.answer is None
 
 
 def test_closed_notice_can_be_inspected_as_dated_information_but_cannot_answer(corpus):

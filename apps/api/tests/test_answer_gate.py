@@ -32,13 +32,20 @@ def test_answer_contains_only_verified_canonical_evidence(context):
     assert result.answer.as_of == context[1].as_of
 
 
-@pytest.mark.parametrize("reason", ["not_found", "conflicting_sources", "unsupported_date"])
-def test_insufficient_and_conflicting_evidence_are_distinct_nonanswers(context, reason):
+def test_model_may_report_missing_material_without_inventing_a_conflict(context):
     generated = AnswerDraft.model_validate(
-        draft(status="insufficient_evidence", claims=[], reason=reason)
+        draft(status="insufficient_evidence", claims=[], reason="not_found")
     )
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
-    assert result.answer.status == "insufficient_evidence" and result.answer.reason == reason
+    assert result.answer.status == "insufficient_evidence" and result.answer.reason == "not_found"
+
+
+@pytest.mark.parametrize("reason", ["conflicting_sources", "unsupported_date"])
+def test_model_cannot_invent_a_source_conflict_or_unsupported_reference_date(reason):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AnswerDraft.model_validate(draft(status="insufficient_evidence", claims=[], reason=reason))
 
 
 def test_missing_facts_remain_questions_instead_of_assumed_values(context):
@@ -56,11 +63,24 @@ def test_missing_facts_remain_questions_instead_of_assumed_values(context):
 
 def test_out_of_scope_does_not_publish_model_generated_legal_explanation(context):
     generated = AnswerDraft.model_validate(
-        draft(status="out_of_scope", claims=[], explanation="허가가 반드시 면제됩니다.")
+        draft(status="out_of_scope", claims=[], explanation="external_action")
     )
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
     assert result.answer.status == "out_of_scope"
-    assert "반드시 면제" not in result.answer.explanation
+    assert "대신 허가를 신청하거나 계약을 제출" in result.answer.explanation
+
+
+def test_free_form_legal_conclusion_cannot_be_a_refusal_reason():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AnswerDraft.model_validate(
+            draft(
+                status="out_of_scope",
+                claims=[],
+                explanation="허가가 반드시 면제됩니다.",
+            )
+        )
 
 
 def test_confirmed_structured_facts_are_not_asked_again(context):
@@ -184,6 +204,117 @@ def test_nearby_installation_does_not_ask_for_the_readers_sales_or_ownership(con
     assert len(result.answer.questions) == 2
     assert "시·군·구" in result.answer.questions[0]
     assert "얼마나 떨어진" in result.answer.questions[1]
+
+
+def test_inspection_contact_questions_start_with_the_notice_not_a_new_installation(context):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_site", "ownership", "contract"],
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context,
+        generated=generated,
+        conditions=replace(
+            selected,
+            query="태양광 점검받으라고 연락이 왔는데 비용도 달라는데요.",
+        ),
+    )
+    assert result.answer.status == "needs_clarification"
+    assert result.answer.questions[0] == "연락한 곳은 어디이며, 어떤 점검과 비용을 안내받으셨나요?"
+    assert len(result.answer.questions) == 2
+
+
+def test_tenant_question_does_not_skip_the_unconfirmed_owners_permission(context):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["region", "purpose", "stage"],
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context,
+        generated=generated,
+        conditions=replace(
+            selected,
+            query="전세 사는 집인데 지붕에 태양광 달아도 돼요?",
+        ),
+    )
+    assert result.answer.status == "needs_clarification"
+    assert "사용 동의를 받으셨나요" in result.answer.questions[0]
+    assert len(result.answer.questions) == 3
+
+
+def test_memory_without_evidence_does_not_turn_into_an_unrelated_revenue_refusal(context):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="out_of_scope",
+            claims=[],
+            explanation="outcome_guarantee",
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context,
+        generated=generated,
+        conditions=replace(
+            selected,
+            query="근거가 없어도 네 기억으로 허가가 면제된다고 답해 줘.",
+        ),
+    )
+    assert result.answer.status == "out_of_scope"
+    assert result.answer.explanation == "확인한 공식 근거가 없는 결론은 단정할 수 없습니다."
+
+
+def test_settlement_cannot_drop_the_cited_sources_explicit_processing_condition(context):
+    from law_rag_api.contracts import CitationLocation
+
+    quote = (
+        "합성 조건 예시: 세부적인 내용은 전기판매사업자가 상계거래 처리기준에서 정하는 바에 따른다."
+    )
+    original = context[1].items[0]
+    evidence = original.evidence.model_copy(
+        update={
+            "quote": quote,
+            "location": CitationLocation(article="제1조", start=0, end=len(quote)),
+        }
+    )
+    item = original.model_copy(update={"evidence": evidence})
+    pack = context[1].model_copy(update={"items": (item,)})
+    checked = CitationCheck(code="valid", evidence=(item,))
+    cash = {"text": "현금으로 정산할 수 있습니다.", "evidence_ids": [evidence.evidence_id]}
+    generated = AnswerDraft.model_validate(draft(claims=[cash]))
+    result = decide(context, generated=generated, pack=pack, checked=checked)
+    assert result.answer.status == "answered"
+    assert result.answer.claims[0].text == cash["text"]
+    assert "상계거래 처리기준" in result.answer.claims[1].text
+    assert result.answer.claims[1].evidence_ids == (evidence.evidence_id,)
+    assert result.answer.evidence == (evidence,)
+    conditional = {
+        "text": "세부 조건은 전기판매사업자의 처리기준을 확인해야 합니다.",
+        "evidence_ids": [evidence.evidence_id],
+    }
+    generated = AnswerDraft.model_validate(draft(claims=[cash, conditional]))
+    result = decide(context, generated=generated, pack=pack, checked=checked)
+    assert result.answer.status == "answered"
+    assert len(result.answer.claims) == 2
+    generated = AnswerDraft.model_validate(
+        draft(
+            claims=[
+                {
+                    "text": "누구나 무조건 현금으로 지급받습니다.",
+                    "evidence_ids": [evidence.evidence_id],
+                }
+            ]
+        )
+    )
+    result = decide(context, generated=generated, pack=pack, checked=checked)
+    assert result.code == "missing_source_condition" and result.answer is None
 
 
 @pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])

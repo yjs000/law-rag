@@ -13,8 +13,22 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from .answering import AnswerDraft, ClarificationField, GraphError, ValidationDecision
-from .contracts import Answered, InsufficientEvidence, NeedsClarification, OutOfScope
+from .answering import (
+    AnswerDraft,
+    ClarificationField,
+    GraphError,
+    RefusalReason,
+    ValidationCode,
+    ValidationDecision,
+)
+from .contracts import (
+    Answered,
+    Claim,
+    Evidence,
+    InsufficientEvidence,
+    NeedsClarification,
+    OutOfScope,
+)
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
 
@@ -23,6 +37,20 @@ if TYPE_CHECKING:
     from .evidence_pack import EvidencePack, PackedEvidence
 
 _UNSUPPORTED_MATERIAL = re.compile(r"조례|자치법규|판례|대법원")
+
+_REFUSALS: dict[RefusalReason, str] = {
+    "outcome_guarantee": "발전 수익이나 보조금 지급을 확정해 드릴 수는 없습니다. "
+    "적용 조건을 확인하는 법률정보는 안내할 수 있습니다.",
+    "remote_safety": "이 대화만으로 지붕 하중이나 전기 안전을 확정할 수 없습니다. "
+    "설비와 현장을 확인하는 별도 점검이 필요합니다.",
+    "external_action": "대신 허가를 신청하거나 계약을 제출할 수는 없습니다. "
+    "준비할 내용을 확인하는 법률정보는 안내할 수 있습니다.",
+    "unsupported_material": "이 질문에 필요한 판례나 지역 규정은 현재 확인할 수 없습니다. "
+    "확인되지 않은 근거로 결과를 단정하지 않겠습니다.",
+    "unsupported_conclusion": "확인한 공식 근거가 없는 결론은 단정할 수 없습니다.",
+    "outside_solar": "현재는 태양광과 관련된 법률정보를 안내합니다. "
+    "이 질문은 지원 범위에서 답변하기 어렵습니다.",
+}
 
 _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "purpose": "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
@@ -65,7 +93,7 @@ _QUANTITY = re.compile(
 )
 _AGENCY_DECISION = re.compile(
     r"(?:지원|보조금|신청|접수|허가|검사|지급).{0,16}"
-    r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)"
+    r"(?:대상입니다|가능합니다|받을 수 있습니다|면제됩니다|확정)|현재(?:에도)?\s*적용"
 )
 
 
@@ -74,32 +102,102 @@ def _quantities(value: str) -> set[str]:
     return {re.sub(r"\s+|,", "", match[0]) for match in _QUANTITY.finditer(normalized)}
 
 
-def _claims_within_evidence(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> bool:
+def _defers_settlement_details(source: Evidence) -> bool:
+    return source.source_kind in {
+        "national_law",
+        "administrative_rule",
+    } and "상계거래처리기준에서정하는바에따른다" in re.sub(r"\s+", "", source.quote)
+
+
+def _claim_error(
+    draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]
+) -> ValidationCode | None:
     # Conservative lexical checks, not entailment or applicability approval.
     by_id = {item.evidence.evidence_id: item.evidence for item in canonical}
     for claim in draft.claims:
         sources = [by_id[identifier] for identifier in claim.evidence_ids]
         supported = set().union(*(_quantities(source.quote) for source in sources))
         if not _quantities(claim.text) <= supported:
-            return False
+            return "unsupported_quantity"
+        if any(_defers_settlement_details(source) for source in sources) and re.search(
+            r"현금|지급|정산", claim.text
+        ):
+            if re.search(
+                r"(?:무조건|누구나).{0,30}(?:받|지급|정산)|"
+                r"(?:반드시|자동으로).{0,16}(?:지급|입금|받게|받을)",
+                claim.text,
+            ):
+                return "missing_source_condition"
+            if not any(
+                "처리기준" in related.text and set(related.evidence_ids) & set(claim.evidence_ids)
+                for related in draft.claims
+            ):
+                return "missing_source_condition"
         if claim.kind == "guidance":
             days = [source.item_reference_day or source.published_on for source in sources]
+            if any(day is None for day in days):
+                return "missing_guidance_date"
+            actual_days = {day.isoformat() for day in days if day is not None}
             if any(
-                day is None or day.isoformat() not in claim.text for day in days
-            ) or _AGENCY_DECISION.search(claim.text):
-                return False
-    return True
+                day not in actual_days and not any(day in source.quote for source in sources)
+                for day in re.findall(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", claim.text)
+            ):
+                return "conflicting_guidance_date"
+            if _AGENCY_DECISION.search(claim.text):
+                return "unverified_agency_eligibility"
+    return None
 
 
-def _out_of_scope(request_id: UUID, conditions: SearchConditions) -> ValidationDecision:
+def _bounded_claims(draft: AnswerDraft, canonical: tuple[PackedEvidence, ...]) -> tuple[Claim, ...]:
+    # Only verified dates and an explicit condition already present in the cited
+    # normative quote may be supplied. Original legal assertions are not rewritten.
+    by_id = {item.evidence.evidence_id: item.evidence for item in canonical}
+    claims = []
+    for claim in draft.claims:
+        days = {
+            day.isoformat()
+            for identifier in claim.evidence_ids
+            if (day := by_id[identifier].item_reference_day or by_id[identifier].published_on)
+            is not None
+        }
+        if claim.kind == "guidance" and any(day not in claim.text for day in days):
+            claim = Claim(
+                text=" · ".join(sorted(days)) + " 당시 공식 안내: " + claim.text,
+                evidence_ids=claim.evidence_ids,
+                kind=claim.kind,
+            )
+        claims.append(claim)
+    for source in by_id.values():
+        related = [claim for claim in claims if source.evidence_id in claim.evidence_ids]
+        if (
+            _defers_settlement_details(source)
+            and any(re.search(r"현금|지급|정산", claim.text) for claim in related)
+            and not any("처리기준" in claim.text for claim in related)
+        ):
+            claims.append(
+                Claim(
+                    text="세부 조건은 전기판매사업자의 상계거래 처리기준을 확인해야 합니다.",
+                    evidence_ids=(source.evidence_id,),
+                    kind="legal",
+                )
+            )
+    return tuple(claims)
+
+
+def _out_of_scope(
+    request_id: UUID,
+    conditions: SearchConditions,
+    reason: RefusalReason = "unsupported_material",
+) -> ValidationDecision:
+    if re.search(r"기억으로|근거.{0,12}없어도|검색.{0,12}무시", conditions.query):
+        reason = "unsupported_conclusion"
     return ValidationDecision(
         code="accepted",
         answer=OutOfScope(
             request_id=request_id,
             as_of=conditions.as_of,
             status="out_of_scope",
-            explanation="검증된 공식 자료로 태양광 관련 법률정보를 안내합니다. "
-            "이 질문에 필요한 자료나 판단은 현재 지원 범위에서 확인할 수 없습니다.",
+            explanation=_REFUSALS[reason],
         ),
     )
 
@@ -155,6 +253,29 @@ def decide_answer(
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
             omitted = _literal_known_facts(conditions.query)
+            fields = draft.questions
+            if re.search(
+                r"(?:점검|검사).{0,12}(?:연락|통보)|(?:연락|통보).{0,16}(?:점검|검사)",
+                conditions.query,
+            ):
+                notice_field: ClarificationField = "notice"
+                fields = (
+                    notice_field,
+                    *(
+                        name
+                        for name in fields
+                        if name
+                        in {
+                            "contract",
+                            "stage",
+                            "event_date",
+                            "capacity",
+                        }
+                    ),
+                )[:3]
+            elif re.search(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자", conditions.query):
+                ownership_field: ClarificationField = "ownership"
+                fields = (ownership_field, *(name for name in fields if name != "ownership"))[:3]
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,
@@ -163,7 +284,7 @@ def decide_answer(
                 omitted.update(("purpose", "ownership", "contract"))
             questions = tuple(
                 _FACT_QUESTIONS[name]
-                for name in draft.questions
+                for name in fields
                 if name not in omitted
                 and not (
                     name == "purpose"
@@ -198,7 +319,8 @@ def decide_answer(
             )
         if draft.status == "out_of_scope":
             # Do not publish free-form unsupported legal conclusions as an explanation.
-            return _out_of_scope(request_id, conditions)
+            assert draft.explanation is not None
+            return _out_of_scope(request_id, conditions, draft.explanation)
         cited = {identifier for claim in draft.claims for identifier in claim.evidence_ids}
         canonical = citations.evidence
         if (
@@ -235,8 +357,12 @@ def decide_answer(
                     reason="not_found",
                 ),
             )
-        if not _claims_within_evidence(draft, canonical):
-            return ValidationDecision(code="unsupported_claim", answer=None)
+        draft = AnswerDraft.model_validate(
+            draft.model_dump() | {"claims": _bounded_claims(draft, canonical)}
+        )
+        claim_error = _claim_error(draft, canonical)
+        if claim_error is not None:
+            return ValidationDecision(code=claim_error, answer=None)
         answer = Answered(
             request_id=request_id,
             as_of=conditions.as_of,
