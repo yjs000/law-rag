@@ -44,7 +44,8 @@ class AnswerDraft(Contract):
         repr=False,
         description=(
             "Missing facts only. reported_rule: which procedure/threshold the user heard about; "
-            "installation_form: intended height and how the installation is fixed to the ground."
+            "installation_form: height and support/fixing method, "
+            "without assuming a ground installation."
         ),
     )
     reason: Literal["not_found"] | None

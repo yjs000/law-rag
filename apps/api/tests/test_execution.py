@@ -112,8 +112,10 @@ def test_policy_clarification_needs_no_model_budget(context):
 @pytest.mark.parametrize("stage", ["search", "generate"])
 def test_total_timeout_cancels_active_stage_and_never_starts_following_calls(context, stage):
     options = {"search_action" if stage == "search" else "generation_action": "hang"}
+    # The deadline includes graph initialization. Under load it can exceed 50ms;
+    # leave room to enter the intended stage before checking its cancellation.
     report, events, calls, _, closed = run(
-        context, kwargs={"limits": ExecutionLimits(total_seconds=0.05)}, **options
+        context, kwargs={"limits": ExecutionLimits(total_seconds=1)}, **options
     )
     assert isinstance(assert_single_terminal(events), Failed)
     assert report.terminal.code == "timeout" and report.model_calls is None

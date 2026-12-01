@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from .answer_policy import refusal_answer
 from .answering import (
     AnswerDraft,
     ClarificationField,
@@ -28,7 +29,6 @@ from .contracts import (
     Evidence,
     InsufficientEvidence,
     NeedsClarification,
-    OutOfScope,
 )
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
@@ -38,20 +38,7 @@ if TYPE_CHECKING:
     from .evidence_pack import EvidencePack, PackedEvidence
 
 _UNSUPPORTED_MATERIAL = re.compile(r"조례|자치법규|판례|대법원")
-
-_REFUSALS: dict[RefusalReason, str] = {
-    "outcome_guarantee": "발전 수익이나 보조금 지급을 확정해 드릴 수는 없습니다. "
-    "적용 조건을 확인하는 법률정보는 안내할 수 있습니다.",
-    "remote_safety": "이 대화만으로 지붕 하중이나 전기 안전을 확정할 수 없습니다. "
-    "설비와 현장을 확인하는 별도 점검이 필요합니다.",
-    "external_action": "대신 허가를 신청하거나 계약을 제출할 수는 없습니다. "
-    "준비할 내용을 확인하는 법률정보는 안내할 수 있습니다.",
-    "unsupported_material": "이 질문에 필요한 판례나 지역 규정은 현재 확인할 수 없습니다. "
-    "확인되지 않은 근거로 결과를 단정하지 않겠습니다.",
-    "unsupported_conclusion": "확인한 공식 근거가 없는 결론은 단정할 수 없습니다.",
-    "outside_solar": "현재는 태양광과 관련된 법률정보를 안내합니다. "
-    "이 질문은 지원 범위에서 답변하기 어렵습니다.",
-}
+_TENANT_HINT = re.compile(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자")
 
 _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "purpose": "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
@@ -68,7 +55,7 @@ _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "distance": "집에서 얼마나 떨어진 곳에 설치되는지, 설치 위치와 규모를 아시는 만큼 알려 주세요.",
     "reported_rule": "어떤 허가나 신고가 면제된다는 말을 들으셨나요? "
     "알고 계신 용량이나 안내 출처도 알려 주세요.",
-    "installation_form": "설비의 대략적인 높이와 땅에 고정하는 방식은 어떻게 생각하고 계신가요? "
+    "installation_form": "설비의 대략적인 높이와 지지·고정 방식은 어떻게 되나요? "
     "모르면 아시는 만큼만 알려 주세요.",
 }
 
@@ -171,12 +158,13 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if "발전전력이수전전력보다많은경우그차이에대하여" in quote:
             for sentence in re.split(r"[。.!?]", text):
                 difference = re.search(
-                    r"(?:발전량|발전전력|사용량|수전전력)[^。.!?]{0,80}?"
-                    r"차액(?:을|은|이)?(?:현금|정산|지급|받)",
+                    r"(?:발전량|발전전력|사용량|수전전력|전력량)[^。.!?]{0,80}?"
+                    r"차액(?:을|은|이|에대해|에대하여)?[^。.!?]{0,35}?"
+                    r"(?:현금|정산|지급|받|별도(?:의)?전력요금)",
                     sentence,
                 )
                 if difference and not re.search(
-                    r"요금채권|전기요금의|요금의|금액으로환산|요금으로환산",
+                    r"요금채권|전기요금의|요금의|금액으로환산|요금으로환산|차액(?:이|은)?아니",
                     difference[0],
                 ):
                     return "source_quantity_kind_mismatch"
@@ -184,8 +172,8 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if len(scopes) == 1:
             for sentence in re.split(r"[。.!?]", text):
                 exemption = re.search(
-                    r"이격거리(?:규제|제한)?(?:가|이|는)?"
-                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외가인정됩니다)",
+                    r"이격거리[^。.!?]{0,100}?"
+                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외(?:가인정됩니다|를인정받을수있습니다))",
                     sentence,
                 )
                 if (
@@ -194,6 +182,13 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
                     and not re.search(r"단정할수없|뜻은아니|것은아니", sentence)
                 ):
                     return "source_scope_mismatch"
+        if "수요관리사업자도상호약정체결에참여할수있" in quote and re.search(
+            r"수요관리사업자(?:의)?참여(?:가|는)?"
+            r"(?:필요(?!하지(?:는)?않|없)|필수(?!가아니|는아니|는아닙))"
+            r"|수요관리사업자(?:도|가|는)참여해야",
+            text,
+        ):
+            return "source_role_mismatch"
         if "전기판매사업자에게전력거래중개를요청" in quote and re.search(
             r"수요관리사업자(?:"
             r"(?:가|는)[^.。!?]{0,24}?"
@@ -316,12 +311,7 @@ def _out_of_scope(
         reason = "unsupported_conclusion"
     return ValidationDecision(
         code="accepted",
-        answer=OutOfScope(
-            request_id=request_id,
-            as_of=conditions.as_of,
-            status="out_of_scope",
-            explanation=_REFUSALS[reason],
-        ),
+        answer=refusal_answer(request_id, conditions.as_of, reason),
     )
 
 
@@ -379,6 +369,7 @@ def decide_answer(
         if draft.status == "needs_clarification":
             omitted = _literal_known_facts(conditions.query) | set(confirmed_fact_keys)
             fields = draft.questions
+            is_tenant = bool(_TENANT_HINT.search(conditions.query))
             if re.search(
                 r"(?:점검|검사).{0,12}(?:연락|통보)|(?:연락|통보).{0,16}(?:점검|검사)",
                 conditions.query,
@@ -398,9 +389,33 @@ def decide_answer(
                         }
                     ),
                 )[:3]
-            elif re.search(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자", conditions.query):
+            elif is_tenant:
                 ownership_field: ClarificationField = "ownership"
                 fields = (ownership_field, *(name for name in fields if name != "ownership"))[:3]
+            elif (
+                re.search(r"들었|들어봤|들은|들어본|하더라|한다고\s*해", conditions.query)
+                and re.search(
+                    r"면제|허가|신고|기준|몇\s*킬로|그냥\s*(?:해도|설치)", conditions.query
+                )
+                and not re.search(r"안\s*들|못\s*들|들은.{0,8}없|들어본.{0,8}없", conditions.query)
+            ):
+                # Clarify the reported rule, without assuming an installation plan or unit.
+                reported_field: ClarificationField = "reported_rule"
+                fields = (
+                    reported_field,
+                    *(
+                        name
+                        for name in fields
+                        if name in {"purpose", "region", "stage", "event_date"}
+                    ),
+                )[:3]
+            elif re.search(r"어떤\s*땅|놀리(?:는|고\s*있는)\s*땅|빈\s*땅", conditions.query):
+                land_field: ClarificationField = "land"
+                fields = (
+                    land_field,
+                    *(name for name in fields if name == "region"),
+                    *(name for name in fields if name not in {"land", "region"}),
+                )[:3]
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,
@@ -408,9 +423,18 @@ def decide_answer(
                 # A nearby installation is not a request about the reader's contract/purpose.
                 omitted.update(("purpose", "ownership", "contract"))
             questions = tuple(
-                _FACT_QUESTIONS[name]
+                (
+                    "임대인이나 소유자에게 태양광 설치 동의를 받으셨나요? "
+                    "합의한 내용이 있으면 알려 주세요."
+                    if is_tenant and name == "ownership"
+                    else _FACT_QUESTIONS[name]
+                )
                 for name in fields
                 if name not in omitted
+                and (
+                    name != "notice"
+                    or re.search(r"연락|통보|안내문|고지서|요구서", conditions.query)
+                )
                 and not (
                     name == "purpose"
                     and conditions.purpose is not None

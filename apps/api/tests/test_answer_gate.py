@@ -246,7 +246,9 @@ def test_tenant_question_does_not_skip_the_unconfirmed_owners_permission(context
         ),
     )
     assert result.answer.status == "needs_clarification"
-    assert "사용 동의를 받으셨나요" in result.answer.questions[0]
+    assert "임대인이나 소유자" in result.answer.questions[0]
+    assert "설치 동의를 받으셨나요" in result.answer.questions[0]
+    assert "본인 소유인가요" not in result.answer.questions[0]
     assert len(result.answer.questions) == 3
 
 
@@ -480,6 +482,16 @@ def test_solar_exception_check_requires_an_explicit_normative_source_exception(c
         ),
         (
             "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "자가소비용·지붕형 태양광은 이격거리 적용 예외를 인정받을 수 있습니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리 적용 예외를 인정받을 수 있습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
             "제2항에 따른 이격거리 적용 예외가 인정됩니다.",
             "accepted",
         ),
@@ -568,6 +580,16 @@ def test_explicit_source_scope_and_requester_role_are_preserved(context, quote, 
             "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
             "발전량이 사용량보다 많으면 차액을 현금으로 받습니다.",
             "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전전력이 수전전력보다 많으면 그 차액에 대해 별도 전력요금을 지급받습니다.",
+            "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
+            "발전전력의 차이를 금액으로 환산한 차액에 대해 별도 전력요금을 지급합니다.",
+            "accepted",
         ),
         (
             "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여는 별도 전력요금을 지급한다.",
@@ -701,7 +723,7 @@ def test_exact_quantity_spellings_preserve_value_dimension_and_sign(
         (
             "installation_form",
             "마당에 태양광 몇 장 놓고 집에서 쓰려고 하는데 그냥 설치해도 되나요?",
-            "설비의 대략적인 높이와 땅에 고정하는 방식",
+            "설비의 대략적인 높이와 지지·고정 방식",
         ),
         (
             "stage",
@@ -742,3 +764,148 @@ def test_explicit_solar_exception_is_preserved_in_korean_unit_spelling(context):
     )
     assert _solar_exception_mismatch("태양광 발전설비는 10kW 이하입니다.", [source])
     assert not _solar_exception_mismatch("태양광 발전설비는 1000킬로와트 이하입니다.", [source])
+
+
+@pytest.mark.parametrize(
+    ("query", "reported_first"),
+    [
+        ("태양광 몇 킬로까지는 그냥 해도 된다고 들었는데 맞나요?", True),
+        ("태양광 허가가 면제된다고 들었는데 무슨 말인가요?", True),
+        ("마당에 태양광을 설치하고 싶은데 어떻게 시작하나요?", False),
+        ("태양광 허가가 면제된다는 말은 들어본 적 없어요. 설치하려면요?", False),
+    ],
+)
+def test_heard_threshold_clarifies_the_reported_rule_without_assuming_a_project(
+    context, query, reported_first
+):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_form", "ownership", "purpose"],
+        )
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=query
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.code == "accepted"
+    assert result.answer.questions[0].startswith("어떤 허가나 신고") == reported_first
+    if reported_first:
+        assert len(result.answer.questions) == 2
+        assert "직접 쓰실" in result.answer.questions[1]
+
+
+def test_installation_form_question_does_not_assume_ground_or_the_users_plan(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["installation_form"])
+    )
+    result = decide(context, generated=generated)
+    assert "지지·고정 방식" in result.answer.questions[0]
+    assert "땅에" not in result.answer.questions[0]
+    assert "생각하고" not in result.answer.questions[0]
+
+
+def test_clarification_does_not_invent_a_previous_notice_or_contact(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["ownership", "notice"])
+    )
+    result = decide(context, generated=generated)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 1
+    assert "소유" in result.answer.questions[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["시골에 놀리는 땅이 있는데 어떤 땅이면 태양광이 되나요?", "빈 땅에 태양광 하려면요?"]
+)
+def test_land_suitability_clarification_starts_with_actual_land_use_and_selected_region(
+    context, query
+):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_form", "ownership", "region"],
+        )
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=query
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.answer.questions[0].startswith("땅을 현재 어떻게 이용")
+    assert "시·군·구" in result.answer.questions[1]
+    assert len(result.answer.questions) == 3
+
+
+def test_land_priority_does_not_change_explicit_garden_self_consumption_question(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["installation_form", "capacity"])
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at),
+        query="마당에 태양광 몇 장 놓고 집에서 쓰려고 합니다.",
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert "지지·고정" in result.answer.questions[0]
+    assert len(result.answer.questions) == 2
+
+
+@pytest.mark.parametrize(
+    ("quote", "text", "expected"),
+    [
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "이격거리 규제는 지붕형·자가소비용 태양광에는 적용되지 않으나 "
+            "그 외에는 적용될 수 있습니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리 규제는 지붕형 태양광에는 적용되지 않습니다.",
+            None,
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "이격거리 규제의 대상과 조건은 확인해야 합니다.",
+            None,
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여 처리한다.",
+            "생산한 전력과 사용한 전력량을 상계하고 남는 차액은 처리기준에 따라 정산됩니다.",
+            "source_quantity_kind_mismatch",
+        ),
+        (
+            "합성: 발전전력이 수전전력보다 많은 경우 그 차이에 대하여 처리한다.",
+            "전력량의 차이는 금전 차액이 아니라 전력량으로 정산합니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "상호 약정과 수요관리사업자 참여가 필요합니다.",
+            "source_role_mismatch",
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자도 상호 약정 체결에 참여할 수 있습니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자 참여가 필요하지는 않습니다.",
+            None,
+        ),
+        (
+            "합성: 수요관리사업자도 상호 약정 체결에 참여할 수 있으며 역할을 정한다.",
+            "수요관리사업자 참여는 필수는 아닙니다.",
+            None,
+        ),
+    ],
+)
+def test_source_relations_are_preserved_with_subject_and_condition_between_predicates(
+    context, quote, text, expected
+):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = context[1].items[0].evidence.model_copy(update={"quote": quote})
+    assert _source_relation_error(text, [source]) == expected
