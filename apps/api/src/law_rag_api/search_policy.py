@@ -10,7 +10,7 @@ from .contracts import QuestionRequest
 
 # Verified official source IDs of the initial solar corpus. Additional sources
 # require collection/validation; arbitrary user/model source lists are not accepted.
-SOLAR_SOURCE_IDS = ("000299", "003325", "009474", "001854", "004692", "008038")
+SOLAR_SOURCE_IDS = ("000299", "003325", "009474", "001854", "004692", "008038", "002118", "013718")
 TemporalIntent = Literal["current", "past", "uncertain"]
 DateBasis = Literal["explicit_as_of", "event_date", "current_date"]
 
