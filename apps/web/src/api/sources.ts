@@ -19,6 +19,10 @@ const location = z.strictObject({
   source_start: z.number().int().nonnegative(),
   source_end: z.number().int().positive(),
   hierarchy: z.array(label).min(1).max(4),
+  kind: z.literal('field').optional(),
+  html_start: z.null().optional(),
+  html_end: z.null().optional(),
+  text_projection: z.null().optional(),
 })
 export const sourceDetailSchema = z.strictObject({
   as_of: calendarDate,

@@ -58,10 +58,15 @@ export const evidenceSchema = z
     effective_until: calendarDate.nullable(),
     location: z.strictObject({
       article: text,
+      label: z.null().optional(),
       start: z.number().int().nonnegative(),
       end: z.number().int().positive(),
     }),
     quote: text,
+    source_kind: z.literal('national_law').optional(),
+    published_on: z.null().optional(),
+    item_reference_day: z.null().optional(),
+    observed_state: z.null().optional(),
   })
   .refine(
     (item) =>
@@ -80,6 +85,7 @@ export const answerSchema = z.discriminatedUnion('status', [
         .array(
           z.strictObject({
             text,
+            kind: z.literal('legal').optional(),
             evidence_ids: z.array(identifier).min(1).max(20),
           }),
         )

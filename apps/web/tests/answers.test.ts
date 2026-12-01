@@ -89,3 +89,23 @@ test('distinguishes clarification, abstention and out-of-scope from answered', (
   ])
     assert.equal(parseAnswer(value).status, value.status)
 })
+
+// The Python contract now emits explicit defaults for existing national citations.
+test('accepts explicit national defaults while rejecting other unconnected source kinds', () => {
+  const value = answer()
+  const input = {
+    ...value,
+    claims: value.claims.map((claim) => ({ ...claim, kind: 'legal' })),
+    evidence: value.evidence.map((item) => ({
+      ...item,
+      source_kind: 'national_law',
+      published_on: null,
+      item_reference_day: null,
+      observed_state: null,
+      location: { ...item.location, label: null },
+    })),
+  }
+  assert.equal(parseAnswer(input).status, 'answered')
+  input.evidence[0].source_kind = 'agency_guidance'
+  assert.throws(() => parseAnswer(input), ApiError)
+})
