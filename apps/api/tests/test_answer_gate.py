@@ -169,6 +169,23 @@ def test_ambiguous_or_negated_text_does_not_silently_confirm_a_fact(context, que
     assert len(result.answer.questions) == 2
 
 
+def test_nearby_installation_does_not_ask_for_the_readers_sales_or_ownership(context):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["region", "distance", "purpose"],
+        )
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    query = "집 근처에 태양광 들어온다는데 이렇게 가까워도 되는 건가요?"
+    result = decide(context, generated=generated, conditions=replace(selected, query=query))
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 2
+    assert "시·군·구" in result.answer.questions[0]
+    assert "얼마나 떨어진" in result.answer.questions[1]
+
+
 @pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])
 def test_unindexed_material_types_are_not_approved_by_valid_national_citation(context, query):
     selected = plan_search(context[0], now=context[1].items[0].source_checked_at)

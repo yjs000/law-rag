@@ -154,11 +154,17 @@ def decide_answer(
         if _UNSUPPORTED_MATERIAL.search(conditions.query):
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
-            known = _literal_known_facts(conditions.query)
+            omitted = _literal_known_facts(conditions.query)
+            if re.search(
+                r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
+                conditions.query,
+            ):
+                # A nearby installation is not a request about the reader's contract/purpose.
+                omitted.update(("purpose", "ownership", "contract"))
             questions = tuple(
                 _FACT_QUESTIONS[name]
                 for name in draft.questions
-                if name not in known
+                if name not in omitted
                 and not (
                     name == "purpose"
                     and conditions.purpose is not None
