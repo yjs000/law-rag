@@ -31,6 +31,7 @@ class SearchConditions:
     purpose: Literal["self_consumption", "generation_business"] | None
     region: str | None = field(repr=False)
     source_ids: tuple[str, ...] = SOLAR_SOURCE_IDS
+    reference_source_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

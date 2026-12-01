@@ -17,9 +17,12 @@ from .answering import AnswerDraft
 from .contracts import Contract
 from .database import create_async_database_engine
 from .evidence_pack import EvidencePack, PackedEvidence, evidence_from_hit
-from .law_chunks import chunk_law
+from .law_chunks import ChunkResult, chunk_law
 from .law_documents import LawParseError, parse_law_json
 from .law_loading import parse_law_xml
+from .reference_chunks import ReferenceChunks, chunk_reference
+from .reference_evidence import verify_reference_provenance
+from .reference_storage import parse_retained_reference, reference_metadata
 from .retrieval import SearchHit, resolve_published_sources
 from .search_policy import SearchConditions
 
@@ -102,8 +105,16 @@ async def verify_evidence(
                     await connection.execute(
                         text("""
                     SELECT s.snapshot_id,s.version_id,s.raw_source,s.source_format,s.collected_at,
-                           v.master_id,v.promulgated_on
+                           v.master_id,v.promulgated_on,NULL::jsonb source_metadata,
+                           NULL::text source_key,NULL::text version_key
                     FROM legal.law_snapshots s JOIN legal.law_versions v USING(version_id)
+                    WHERE s.snapshot_id=ANY(CAST(:ids AS uuid[]))
+                    UNION ALL
+                    SELECT s.snapshot_id,p.version_id,s.raw_source,s.source_format,
+                           s.first_collected_at,NULL::text,NULL::date,s.source_metadata,
+                           s.source_key,s.version_key
+                    FROM legal.reference_snapshots s
+                    JOIN retrieval.published_references p ON p.snapshot_id=s.snapshot_id
                     WHERE s.snapshot_id=ANY(CAST(:ids AS uuid[]))
                 """),
                         {"ids": snapshot_ids},
@@ -122,24 +133,50 @@ async def verify_evidence(
                     or hashlib.sha256(row.raw_source).hexdigest() != source.raw_sha256
                 ):
                     return CitationCheck(code="invalid_provenance")
-                parser = parse_law_json if row.source_format == "JSON" else parse_law_xml
-                document = parser(row.raw_source, collected_at=row.collected_at)
-                if (
-                    document.law_id != source.source_id
-                    or document.version_key != source.version_key
-                    or document.title != source.title
-                    or document.effective_from != source.effective_from
-                    or document.promulgated_on != row.promulgated_on
-                ):
-                    return CitationCheck(code="invalid_provenance")
-                chunks = chunk_law(
-                    document,
-                    version_id=source.version_id,
-                    snapshot_id=source.snapshot_id,
-                    master_id=row.master_id,
-                    max_chars=selected.max_chars,
-                    overlap=selected.overlap,
-                )
+                chunks: ChunkResult | ReferenceChunks
+                if source.source_kind == "national_law":
+                    parser = parse_law_json if row.source_format == "JSON" else parse_law_xml
+                    document = parser(row.raw_source, collected_at=row.collected_at)
+                    if (
+                        document.law_id != source.source_id
+                        or document.version_key != source.version_key
+                        or document.title != source.title
+                        or document.effective_from != source.effective_from
+                        or document.promulgated_on != row.promulgated_on
+                    ):
+                        return CitationCheck(code="invalid_provenance")
+                    chunks = chunk_law(
+                        document,
+                        version_id=source.version_id,
+                        snapshot_id=source.snapshot_id,
+                        master_id=row.master_id,
+                        max_chars=selected.max_chars,
+                        overlap=selected.overlap,
+                    )
+                else:
+                    reference = parse_retained_reference(
+                        row.source_key, row.version_key, row.raw_source, row.collected_at
+                    )
+                    if (
+                        reference_metadata(reference) != row.source_metadata
+                        or reference.source_key != source.source_id
+                        or reference.title != source.title
+                        or reference.source_url != source.source_url
+                        or reference.source_kind != source.source_kind
+                    ):
+                        return CitationCheck(code="invalid_provenance")
+                    chunks = chunk_reference(
+                        reference,
+                        snapshot_id=source.snapshot_id,
+                        max_chars=selected.max_chars,
+                        overlap=selected.overlap,
+                    )
+                    for item in selected_items:
+                        if (
+                            item.snapshot_id == source.snapshot_id
+                            and not verify_reference_provenance(reference, item)
+                        ):
+                            return CitationCheck(code="invalid_provenance")
                 ids = {item.id for item in chunks.documents}
                 if ids != selected.chunk_ids:
                     return CitationCheck(code="invalid_provenance")

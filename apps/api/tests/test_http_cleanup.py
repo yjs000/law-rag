@@ -96,7 +96,7 @@ def waiting_models(monkeypatch, active, *, timeout=False):
 def test_disconnect_closes_actual_sdk_http_session_and_db_without_next_generation(
     corpus, collect, monkeypatch, path, spec
 ):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     active = track_connections(monkeypatch, ("retrieval", "provider_budget"))
     started, sessions, held, calls, models = waiting_models(monkeypatch, active)
 
@@ -124,7 +124,7 @@ def test_disconnect_closes_actual_sdk_http_session_and_db_without_next_generatio
 def test_model_timeout_closes_session_and_returns_one_failure_without_retry(
     corpus, collect, monkeypatch
 ):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     active = track_connections(monkeypatch, ("retrieval", "provider_budget"))
     _, sessions, held, calls, _ = waiting_models(monkeypatch, active, timeout=True)
 

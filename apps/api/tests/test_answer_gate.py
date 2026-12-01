@@ -62,9 +62,7 @@ def test_out_of_scope_does_not_publish_model_generated_legal_explanation(context
     assert "반드시 면제" not in result.answer.explanation
 
 
-@pytest.mark.parametrize(
-    "query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례", "태양광 행정규칙의 내용"]
-)
+@pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])
 def test_unindexed_material_types_are_not_approved_by_valid_national_citation(context, query):
     selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
     result = decide(context, conditions=replace(selected, query=query))

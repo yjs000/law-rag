@@ -145,6 +145,48 @@ def _path(value: object) -> tuple[str | int, ...]:
 def evidence_from_hit(hit: "SearchHit", conditions: SearchConditions) -> PackedEvidence:
     doc, source = hit.document, hit.source
     meta = doc.metadata
+    if source.source_kind != "national_law":
+        from .reference_evidence import reference_evidence_from_chunk
+
+        if (
+            source.source_id not in conditions.reference_source_keys
+            or meta.get("source_key") != source.source_id
+            or meta.get("version_key") != source.version_key
+            or meta.get("source_kind") != source.source_kind
+            or meta.get("version_id") != str(source.version_id)
+            or meta.get("snapshot_id") != str(source.snapshot_id)
+            or meta.get("raw_sha256") != source.raw_sha256
+            or meta.get("title") != source.title
+            or meta.get("source_url") != source.source_url
+            or meta.get("source_format") != source.source_format
+            or source.source_kind == "administrative_rule"
+            and (
+                source.verified_current_on != conditions.as_of
+                or source.effective_from is None
+                or source.effective_from > conditions.as_of
+            )
+        ):
+            raise EvidencePackError("invalid_reference_provenance")
+        reference_item = reference_evidence_from_chunk(
+            doc,
+            manifest_sha256=source.manifest_sha256,
+            source_checked_at=source.source_checked_at,
+            verified_current_on=source.verified_current_on,
+            rank=hit.rank,
+            cosine_distance=hit.cosine_distance,
+        )
+        if (
+            reference_item.evidence.effective_from != source.effective_from
+            or reference_item.evidence.effective_until != source.effective_until
+            or reference_item.evidence.published_on != source.published_on
+            or reference_item.evidence.observed_state != source.observed_state
+            or reference_item.evidence.item_reference_day is not None
+            and reference_item.evidence.item_reference_day > conditions.as_of
+        ):
+            raise EvidencePackError("invalid_reference_dates")
+        return reference_item
+    if source.effective_from is None:
+        raise EvidencePackError("invalid_evidence_provenance")
     start, end = meta["unit_start"], meta["unit_end"]
     if (
         type(start) is not int
@@ -268,6 +310,8 @@ def pack_evidence(
             covered = any(
                 previous.snapshot_id == item.snapshot_id
                 and previous.unit_path == item.unit_path
+                and previous.locations[0].html_start == item.locations[0].html_start
+                and previous.locations[0].html_end == item.locations[0].html_end
                 and previous.evidence.location.start <= item.evidence.location.start
                 and previous.evidence.location.end >= item.evidence.location.end
                 and previous.evidence.quote[
