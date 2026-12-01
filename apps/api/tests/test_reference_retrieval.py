@@ -214,10 +214,10 @@ def test_dated_agency_information_cannot_publish_an_unverified_quantity_or_curre
         verify_evidence(plan, pack, {item.evidence.evidence_id}, database_url=database_url())
     )
     day = item.evidence.item_reference_day.isoformat()
-    for sentence in (
-        "날짜 없이 현재에도 적용되는 안내입니다.",
-        f"{day} 안내에 따라 보조금 999만원을 지급합니다.",
-        f"{day} 안내에 따라 당신은 지원 대상입니다.",
+    for sentence, expected in (
+        ("날짜 없이 현재에도 적용되는 안내입니다.", "missing_guidance_date"),
+        (f"{day} 안내에 따라 보조금 999만원을 지급합니다.", "unsupported_quantity"),
+        (f"{day} 안내에 따라 당신은 지원 대상입니다.", "unverified_agency_eligibility"),
     ):
         draft = AnswerDraft(
             status="answered",
@@ -233,7 +233,7 @@ def test_dated_agency_information_cannot_publish_an_unverified_quantity_or_curre
             explanation=None,
         )
         decision = decide_answer(uuid4(), plan, pack, draft, checked)
-        assert decision.code == "unsupported_claim" and decision.answer is None
+        assert decision.code == expected and decision.answer is None
 
 
 def test_closed_notice_can_be_inspected_as_dated_information_but_cannot_answer(corpus):

@@ -32,13 +32,20 @@ def test_answer_contains_only_verified_canonical_evidence(context):
     assert result.answer.as_of == context[1].as_of
 
 
-@pytest.mark.parametrize("reason", ["not_found", "conflicting_sources", "unsupported_date"])
-def test_insufficient_and_conflicting_evidence_are_distinct_nonanswers(context, reason):
+def test_model_may_report_missing_material_without_inventing_a_conflict(context):
     generated = AnswerDraft.model_validate(
-        draft(status="insufficient_evidence", claims=[], reason=reason)
+        draft(status="insufficient_evidence", claims=[], reason="not_found")
     )
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
-    assert result.answer.status == "insufficient_evidence" and result.answer.reason == reason
+    assert result.answer.status == "insufficient_evidence" and result.answer.reason == "not_found"
+
+
+@pytest.mark.parametrize("reason", ["conflicting_sources", "unsupported_date"])
+def test_model_cannot_invent_a_source_conflict_or_unsupported_reference_date(reason):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AnswerDraft.model_validate(draft(status="insufficient_evidence", claims=[], reason=reason))
 
 
 def test_missing_facts_remain_questions_instead_of_assumed_values(context):
@@ -56,11 +63,24 @@ def test_missing_facts_remain_questions_instead_of_assumed_values(context):
 
 def test_out_of_scope_does_not_publish_model_generated_legal_explanation(context):
     generated = AnswerDraft.model_validate(
-        draft(status="out_of_scope", claims=[], explanation="허가가 반드시 면제됩니다.")
+        draft(status="out_of_scope", claims=[], explanation="external_action")
     )
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
     assert result.answer.status == "out_of_scope"
-    assert "반드시 면제" not in result.answer.explanation
+    assert "대신 허가를 신청하거나 계약을 제출" in result.answer.explanation
+
+
+def test_free_form_legal_conclusion_cannot_be_a_refusal_reason():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AnswerDraft.model_validate(
+            draft(
+                status="out_of_scope",
+                claims=[],
+                explanation="허가가 반드시 면제됩니다.",
+            )
+        )
 
 
 def test_confirmed_structured_facts_are_not_asked_again(context):

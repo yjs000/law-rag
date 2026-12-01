@@ -5,7 +5,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from .contracts import Answer, Claim, Contract, Text
+from .contracts import Answer, Claim, Contract
 
 type ClarificationField = Literal[
     "purpose",
@@ -22,6 +22,15 @@ type ClarificationField = Literal[
     "distance",
 ]
 
+type RefusalReason = Literal[
+    "outcome_guarantee",
+    "remote_safety",
+    "external_action",
+    "unsupported_material",
+    "unsupported_conclusion",
+    "outside_solar",
+]
+
 
 class AnswerDraft(Contract):
     """Generated content is unverified until citation and answer gates accept it."""
@@ -29,8 +38,8 @@ class AnswerDraft(Contract):
     status: Literal["answered", "needs_clarification", "insufficient_evidence", "out_of_scope"]
     claims: tuple[Claim, ...] = Field(max_length=30, repr=False)
     questions: tuple[ClarificationField, ...] = Field(max_length=3, repr=False)
-    reason: Literal["not_found", "conflicting_sources", "unsupported_date"] | None
-    explanation: Text | None = Field(repr=False)
+    reason: Literal["not_found"] | None
+    explanation: RefusalReason | None = Field(repr=False)
 
     @model_validator(mode="after")
     def consistent_status(self) -> Self:
@@ -58,6 +67,9 @@ type ValidationCode = Literal[
     "accepted",
     "invalid_citation",
     "unsupported_claim",
+    "unsupported_quantity",
+    "missing_guidance_date",
+    "unverified_agency_eligibility",
     "conflicting_evidence",
     "insufficient_evidence",
     "validation_not_configured",
