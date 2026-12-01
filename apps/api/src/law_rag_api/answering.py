@@ -65,6 +65,7 @@ class GenerationResult:
 
 type GenerationOutputFailure = Literal[
     "envelope",
+    "incomplete_stream",
     "truncated",
     "finish_rejected",
     "tool_call",
