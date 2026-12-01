@@ -75,11 +75,14 @@ async def require_owner(connection: AsyncConnection, authorization: str | None) 
 
 
 async def require_owned_conversation(
-    connection: AsyncConnection, owner_id: UUID, conversation_id: UUID
+    connection: AsyncConnection, owner_id: UUID, conversation_id: UUID, *, for_update: bool = False
 ) -> None:
     owned = await connection.scalar(
-        text("""SELECT conversation_id FROM chat.conversations
-             WHERE owner_id=:owner AND conversation_id=:conversation FOR KEY SHARE"""),
+        text(
+            """SELECT conversation_id FROM chat.conversations
+             WHERE owner_id=:owner AND conversation_id=:conversation"""
+            + (" FOR UPDATE" if for_update else " FOR KEY SHARE")
+        ),
         {"owner": owner_id, "conversation": conversation_id},
     )
     if owned is None:
