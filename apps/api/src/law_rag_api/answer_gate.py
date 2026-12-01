@@ -397,6 +397,13 @@ def decide_answer(
                         if name in {"purpose", "region", "stage", "event_date"}
                     ),
                 )[:3]
+            elif re.search(r"어떤\s*땅|놀리(?:는|고\s*있는)\s*땅|빈\s*땅", conditions.query):
+                land_field: ClarificationField = "land"
+                fields = (
+                    land_field,
+                    *(name for name in fields if name == "region"),
+                    *(name for name in fields if name not in {"land", "region"}),
+                )[:3]
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,

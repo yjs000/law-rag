@@ -812,3 +812,38 @@ def test_clarification_does_not_invent_a_previous_notice_or_contact(context):
     assert result.answer.status == "needs_clarification"
     assert len(result.answer.questions) == 1
     assert "소유" in result.answer.questions[0]
+
+
+@pytest.mark.parametrize(
+    "query", ["시골에 놀리는 땅이 있는데 어떤 땅이면 태양광이 되나요?", "빈 땅에 태양광 하려면요?"]
+)
+def test_land_suitability_clarification_starts_with_actual_land_use_and_selected_region(
+    context, query
+):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_form", "ownership", "region"],
+        )
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=query
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.answer.questions[0].startswith("땅을 현재 어떻게 이용")
+    assert "시·군·구" in result.answer.questions[1]
+    assert len(result.answer.questions) == 3
+
+
+def test_land_priority_does_not_change_explicit_garden_self_consumption_question(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["installation_form", "capacity"])
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at),
+        query="마당에 태양광 몇 장 놓고 집에서 쓰려고 합니다.",
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert "지지·고정" in result.answer.questions[0]
+    assert len(result.answer.questions) == 2
