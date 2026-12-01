@@ -316,7 +316,7 @@ def test_disabled_mode_and_custom_provider_cannot_activate_generation():
 @pytest.mark.parametrize(
     "value",
     [
-        draft(status="needs_clarification", claims=[], questions=["설치 목적이 무엇인가요?"]),
+        draft(status="needs_clarification", claims=[], questions=["purpose"]),
         draft(status="insufficient_evidence", claims=[], reason="not_found"),
         draft(status="out_of_scope", claims=[], explanation="태양광 법률 질문을 입력해 주세요."),
     ],

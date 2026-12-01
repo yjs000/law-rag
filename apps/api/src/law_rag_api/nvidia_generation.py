@@ -69,6 +69,11 @@ reported_current 확인이나 인용 일치를 개인 사안의 법률 적용 �
 인용으로 뒷받침할 수 없는 결론·수치·단위·허가 면제·보조금 보장은 만들지 않는다.
 사실이 더 필요하면 needs_clarification과 questions, 자료가 부족하면 insufficient_evidence와 reason,
 태양광 법률 범위를 벗어나면 out_of_scope와 explanation을 사용한다.
+questions에는 필요한 미확인 사실의 종류를 스키마의 열거값으로 최대 3개만 선택한다.
+사용자가 question 본문이나 구조화 필드에서 이미 밝힌 사실을 다시 묻지 않는다.
+설치 장소·자가소비·판매 등 명시된 내용을 다른 목적으로 바꾸지 않는다.
+법적 판단을 사용자에게 요구하지 않는다.
+질문 문장·법률 전제·조례 조회나 외부 작업 약속은 작성하지 않는다. 질문 문구는 코드가 만든다.
 answered에는 claims만, needs_clarification에는 questions만, insufficient_evidence에는 reason만,
 out_of_scope에는 explanation만 채운다. 나머지 배열은 [], 나머지 nullable 필드는 null이다.
 생각 과정·중간 추론을 쓰지 말고 지정한 JSON 스키마만 출력한다.

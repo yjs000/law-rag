@@ -43,13 +43,14 @@ def test_insufficient_and_conflicting_evidence_are_distinct_nonanswers(context, 
 
 def test_missing_facts_remain_questions_instead_of_assumed_values(context):
     generated = AnswerDraft.model_validate(
-        draft(
-            status="needs_clarification", claims=[], questions=["설치 목적과 용량을 알려 주세요."]
-        )
+        draft(status="needs_clarification", claims=[], questions=["purpose", "capacity"])
     )
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
     assert result.answer.status == "needs_clarification"
-    assert result.answer.questions == generated.questions
+    assert result.answer.questions == (
+        "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
+        "생각 중이거나 설치한 설비의 용량은 어느 정도인가요? 모르면 모른다고 알려 주세요.",
+    )
     assert not hasattr(result.answer, "claims")
 
 
@@ -60,6 +61,65 @@ def test_out_of_scope_does_not_publish_model_generated_legal_explanation(context
     result = decide(context, generated=generated, checked=CitationCheck(code="valid"))
     assert result.answer.status == "out_of_scope"
     assert "반드시 면제" not in result.answer.explanation
+
+
+def test_confirmed_structured_facts_are_not_asked_again(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["purpose", "region", "capacity"])
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context,
+        generated=generated,
+        conditions=replace(selected, purpose="self_consumption", region="서울시"),
+    )
+    assert result.answer.status == "needs_clarification"
+    assert result.answer.questions == (
+        "생각 중이거나 설치한 설비의 용량은 어느 정도인가요? 모르면 모른다고 알려 주세요.",
+    )
+
+
+def test_only_already_known_facts_cannot_make_an_empty_or_replaced_question(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["purpose"])
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context, generated=generated, conditions=replace(selected, purpose="self_consumption")
+    )
+    assert result.code == "unsupported_claim" and result.answer is None
+
+
+@pytest.mark.parametrize(
+    "questions",
+    [
+        ["조례를 확인해 허가가 면제되는지 판단해 드리겠습니다."],
+        ["purpose", "purpose"],
+        ["purpose", "region", "capacity", "stage"],
+    ],
+)
+def test_clarification_draft_cannot_carry_legal_premises_duplicates_or_too_many_facts(questions):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        AnswerDraft.model_validate(
+            draft(status="needs_clarification", claims=[], questions=questions)
+        )
+
+
+def test_reference_date_is_not_treated_as_a_confirmed_event_date(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["event_date"])
+    )
+    selected = plan_search(context[0], now=context[1].items[0].source_checked_at)
+    result = decide(
+        context, generated=generated, conditions=replace(selected, date_basis="explicit_as_of")
+    )
+    assert result.answer.status == "needs_clarification"
+    result = decide(
+        context, generated=generated, conditions=replace(selected, date_basis="event_date")
+    )
+    assert result.code == "unsupported_claim" and result.answer is None
 
 
 @pytest.mark.parametrize("query", ["서울시 태양광 조례 내용", "태양광 손해배상 대법원 판례"])

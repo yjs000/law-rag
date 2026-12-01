@@ -7,13 +7,27 @@ from pydantic import Field, model_validator
 
 from .contracts import Answer, Claim, Contract, Text
 
+type ClarificationField = Literal[
+    "purpose",
+    "region",
+    "capacity",
+    "installation_site",
+    "ownership",
+    "stage",
+    "event_date",
+    "land",
+    "notice",
+    "contract",
+    "change",
+]
+
 
 class AnswerDraft(Contract):
     """Generated content is unverified until citation and answer gates accept it."""
 
     status: Literal["answered", "needs_clarification", "insufficient_evidence", "out_of_scope"]
     claims: tuple[Claim, ...] = Field(max_length=30, repr=False)
-    questions: tuple[Text, ...] = Field(max_length=5, repr=False)
+    questions: tuple[ClarificationField, ...] = Field(max_length=3, repr=False)
     reason: Literal["not_found", "conflicting_sources", "unsupported_date"] | None
     explanation: Text | None = Field(repr=False)
 
@@ -24,6 +38,7 @@ class AnswerDraft(Contract):
             or (self.status == "needs_clarification") != bool(self.questions)
             or (self.status == "insufficient_evidence") != (self.reason is not None)
             or (self.status == "out_of_scope") != (self.explanation is not None)
+            or len(set(self.questions)) != len(self.questions)
         ):
             raise ValueError("draft fields must match its status")
         return self

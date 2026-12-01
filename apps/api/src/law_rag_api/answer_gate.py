@@ -13,7 +13,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from .answering import AnswerDraft, GraphError, ValidationDecision
+from .answering import AnswerDraft, ClarificationField, GraphError, ValidationDecision
 from .contracts import Answered, InsufficientEvidence, NeedsClarification, OutOfScope
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .search_policy import SOLAR_SOURCE_IDS, SearchConditions
@@ -23,6 +23,20 @@ if TYPE_CHECKING:
     from .evidence_pack import EvidencePack, PackedEvidence
 
 _UNSUPPORTED_MATERIAL = re.compile(r"조례|자치법규|판례|대법원")
+
+_FACT_QUESTIONS: dict[ClarificationField, str] = {
+    "purpose": "만든 전기는 주로 직접 쓰실 건가요, 판매하실 건가요?",
+    "region": "설치 장소가 있는 시·군·구는 어디인가요?",
+    "capacity": "생각 중이거나 설치한 설비의 용량은 어느 정도인가요? 모르면 모른다고 알려 주세요.",
+    "installation_site": "지붕·마당·그 밖의 땅 중 어디에 설치하려고 하시나요?",
+    "ownership": "설치 장소는 본인 소유인가요? 다른 사람 소유라면 사용 동의를 받으셨나요?",
+    "stage": "설치·계약·허가·공사 중 어디까지 진행하셨나요?",
+    "event_date": "설치·허가·행위가 있었던 때는 언제인가요? 정확히 모르면 그 점도 알려 주세요.",
+    "land": "땅을 현재 어떻게 이용하고 있나요? 농지·임야인지 아시면 함께 알려 주세요.",
+    "notice": "연락한 곳은 어디이며, 어떤 점검과 비용을 안내받으셨나요?",
+    "contract": "설치나 전력 거래 때 작성한 계약이 있나요? 있다면 어떤 계약인지 알려 주세요.",
+    "change": "어떤 규정이나 안내가 바뀌었다고 들으셨나요?",
+}
 
 
 _QUANTITY = re.compile(
@@ -121,13 +135,27 @@ def decide_answer(
         if _UNSUPPORTED_MATERIAL.search(conditions.query):
             return _out_of_scope(request_id, conditions)
         if draft.status == "needs_clarification":
+            questions = tuple(
+                _FACT_QUESTIONS[name]
+                for name in draft.questions
+                if not (
+                    name == "purpose"
+                    and conditions.purpose is not None
+                    or name == "region"
+                    and conditions.region is not None
+                    or name == "event_date"
+                    and conditions.date_basis == "event_date"
+                )
+            )
+            if not questions:
+                return ValidationDecision(code="unsupported_claim", answer=None)
             return ValidationDecision(
                 code="accepted",
                 answer=NeedsClarification(
                     request_id=request_id,
                     as_of=conditions.as_of,
                     status="needs_clarification",
-                    questions=draft.questions,
+                    questions=questions,
                 ),
             )
         if draft.status == "insufficient_evidence":
