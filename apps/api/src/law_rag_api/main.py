@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from .anonymous_ownership import ownership_router
+from .conversation_routes import conversation_router
 from .database import check_database
 from .errors import install_error_handlers
 from .question_routes import question_router
@@ -54,6 +55,7 @@ def create_app(
         return ReadinessResponse(status="unavailable", database="unavailable")
 
     application.include_router(ownership_router(config))
+    application.include_router(conversation_router(config))
     application.include_router(question_router(config))
     return application
 

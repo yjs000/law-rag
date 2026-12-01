@@ -2288,3 +2288,35 @@ flowchart TD
 ```
 
 근거: [anonymous_ownership.py](apps/api/src/law_rag_api/anonymous_ownership.py), [main.py](apps/api/src/law_rag_api/main.py), [request_lifetime.py](apps/api/src/law_rag_api/request_lifetime.py), [실제 DB/API 검사](apps/api/tests/test_anonymous_ownership.py). 소유권 잠금은 명시적 폐기와 저장의 경합을 직렬화하며 HTTP 종료 전에 트랜잭션을 닫는다. 후속 실행·재개는 모델 호출 동안 이 잠금을 유지하지 않고 저장 전에 다시 검사해야 한다. 폐기는 현재 chat 기록만 정리하며 후속 사실/checkpoint는 이 소유권 삭제 경계에 연결한다. 법률 근거·기존 질문 API의 권한·AI 활성화 정책은 변경하지 않는다.
+
+## Project 2 — 소유자별 대화 조회 (RAG-110)
+
+대화 생성·목록·상세는 모두 익명 bearer 검증을 거친다. 이 경로는 저장된 원문과 실행 상태만 반환하며 새 법률 답변·모델 호출·대화 요약을 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    Create["POST /conversations / 1KiB·빈 JSON·허용 Origin"] --> Auth["Bearer → digest → 소유자 FOR KEY SHARE / 없으면401"]
+    List["GET /conversations / limit1~50·cursor최대512자"] --> Cursor["Base64 JSON·종류·시각·UUID·정수 계약 검사 / 잘못되면422"]
+    Detail["GET /conversations/UUID / limit1~50"] --> Cursor
+    Cursor --> Auth
+    Auth -->|생성| Insert["같은 소유자의 대화 INSERT / commit 후201"]
+    Auth -->|목록| OwnerCursor["커서 owner와 요청 owner 일치 / 불일치422"]
+    OwnerCursor --> Keyset["소유자 WHERE 강제 / 생성 시각·UUID 내림차순 / limit+1"]
+    Keyset --> Page["최대limit개·다음 cursor 또는 null / 빈 목록200"]
+    Auth -->|상세| Owned["owner·conversation 동시 검사 / 타 소유자·미존재 동일404"]
+    Owned --> Position["메시지 커서의 owner·conversation·순번 검사 / 불일치422"]
+    Position --> Watermark["첫 페이지에서 최대 메시지 순번 고정 / 이후 추가는 새 조회에서만 포함"]
+    Watermark --> Messages["대화 WHERE·ordinal 범위 / 순서대로limit+1 / 같은 입력의 실행 상태 LEFT JOIN"]
+    Messages --> Stored["원문 payload·시각·실행ID/상태 / 다음 cursor 또는 null"]
+    Insert --> End["DB 트랜잭션·engine 정리 / no-store"]
+    Page --> End
+    Stored --> End
+    Auth -->|DB 실패| Fail["고정503 / 원문·자격정보 미노출 / 기존 기록 유지"]
+    Fail --> End
+    Create -->|연결 종료| Cancel["RequestLifetime 취소·await 정리"]
+    Detail -->|연결 종료| Cancel
+    List -->|연결 종료| Cancel
+    Cancel --> End
+```
+
+근거: [conversation_routes.py](apps/api/src/law_rag_api/conversation_routes.py), [페이지 안정성·소유권·원문 검사](apps/api/tests/test_conversation_routes.py). 커서는 조회 위치이며 접근 권한이 아니다. 다른 소유자의 커서로 WHERE 조건을 바꾸지 못한다. 원문 메시지 순번은 SSE 이벤트 순번과 별개다. 질문 실행 기록 연결·멱등성·화면 연결은 RAG-111·112·113에서 구현한다.
