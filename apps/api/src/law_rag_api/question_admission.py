@@ -17,6 +17,7 @@ from .database import create_async_database_engine, schema_is_missing
 MAX_CONCURRENT_QUESTIONS = 2
 QUESTION_START_INTERVAL_SECONDS = 3
 LEASE_SECONDS = 150
+CLEANUP_SECONDS = 10
 
 
 class QuestionAdmissionError(Exception):
@@ -120,6 +121,28 @@ async def question_slot(
         async with asyncio.timeout(125):
             yield
     finally:
-        if acquired:
-            await release_question(engine, request_id)
-        await engine.dispose()
+
+        async def cleanup() -> None:
+            try:
+                async with asyncio.timeout(CLEANUP_SECONDS):
+                    try:
+                        if acquired:
+                            await release_question(engine, request_id)
+                    finally:
+                        await engine.dispose()
+            except TimeoutError:
+                # A failed cleanup retains the bounded lease for expiry recovery.
+                pass
+
+        # The client can close immediately after the terminal event, or cancel
+        # again during DB cleanup. Finish the bounded cleanup before propagating it.
+        task = asyncio.create_task(cleanup())
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        task.result()
+        if cancelled:
+            raise asyncio.CancelledError

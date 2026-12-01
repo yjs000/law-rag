@@ -226,3 +226,79 @@ def test_reduced_provider_rpm_also_reduces_question_start_frequency(admission_ur
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("repeat_cancel", [False, True])
+def test_cancellation_during_release_finishes_cleanup_before_returning(
+    admission_url, monkeypatch, repeat_cancel
+):
+    async def scenario():
+        engine = create_async_database_engine(admission_url)
+        entered, finish = asyncio.Event(), asyncio.Event()
+        disposed = []
+        original_dispose = engine.dispose
+
+        async def delayed_release(value, request_id):
+            entered.set()
+            await finish.wait()
+            await release_question(value, request_id)
+
+        async def dispose(value):
+            assert value is engine
+            await original_dispose()
+            disposed.append(True)
+
+        monkeypatch.setattr(
+            "law_rag_api.question_admission.create_async_database_engine", lambda _: engine
+        )
+        monkeypatch.setattr("law_rag_api.question_admission.release_question", delayed_release)
+        monkeypatch.setattr(type(engine), "dispose", dispose)
+
+        async def work():
+            async with question_slot(admission_url, uuid4()):
+                pass  # A terminal response may already have reached the consumer.
+
+        task = asyncio.create_task(work())
+        await entered.wait()
+        task.cancel()
+        if repeat_cancel:
+            await asyncio.sleep(0)
+            task.cancel()
+        finish.set()
+        result = await asyncio.gather(task, return_exceptions=True)
+        assert isinstance(result[0], asyncio.CancelledError)
+        async with engine.connect() as connection:
+            count = await connection.scalar(text("SELECT count(*) FROM retrieval.question_leases"))
+        await original_dispose()
+        assert count == 0
+        assert disposed == [True]
+
+    asyncio.run(scenario())
+
+
+def test_unavailable_cleanup_is_bounded_and_retains_expiring_lease(admission_url, monkeypatch):
+    async def scenario():
+        engine = create_async_database_engine(admission_url)
+
+        async def unavailable(*_):
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr("law_rag_api.question_admission.CLEANUP_SECONDS", 0.01)
+        monkeypatch.setattr("law_rag_api.question_admission.release_question", unavailable)
+
+        async def work():
+            async with question_slot(admission_url, uuid4()):
+                pass
+
+        await asyncio.wait_for(work(), timeout=1)
+        async with engine.connect() as connection:
+            remaining = await connection.scalar(
+                text(
+                    "SELECT extract(epoch FROM expires_at-clock_timestamp()) "
+                    "FROM retrieval.question_leases"
+                )
+            )
+        assert 0 < remaining <= 150
+        await engine.dispose()
+
+    asyncio.run(scenario())
