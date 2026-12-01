@@ -1,9 +1,9 @@
 # Architecture V2 — law-rag-web
 
 현재 코드의 구조와 실행 로직을 설명하는 정본이다. 구조·로직을 변경할 때 관련 그림과 근거 파일을 같은 변경에서 갱신한다.
-확인일: 2026-12-01 KST. 코드 기준: 현재 작업 트리. 최근 확인한 READY Production 커밋: API `bce1a8c`, 웹 `2535f57`. 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
+확인일: 2026-12-02 KST. 코드 기준: 현재 작업 트리. 최근 확인한 READY Production 커밋: API `bce1a8c`, 웹 `2535f57`. 이후 변경의 실제 배포는 Vercel 무료 배포 한도로 대기한다.
 
-실선은 구현된 연결이다. 미구현 기능은 마지막 절에 별도로 기록한다.
+실선은 구현된 연결이다. 미구현 기능은 7절에 별도로 기록하고, Project 2의 신규 구현은 뒤쪽 관련 절에 구분한다.
 비밀값·접속 비밀번호·개인 사건자료는 이 문서에 기록하지 않는다.
 
 ## 1. 실행 구조와 책임
@@ -62,7 +62,7 @@ flowchart LR
 | DB 검사         | PostgreSQL URL 처리·TLS·읽기 전용 SELECT·정리       | [database.py](apps/api/src/law_rag_api/database.py)                                                                                 |
 
 브라우저는 DB에 직접 접속하지 않는다. Supabase 공개 설정은 형식만 검증하며 Supabase SDK 호출은 없다.
-질문·출처 엔드포인트는 구현했다. 웹의 질문·SSE 진행·취소·최종 결과 표시는 연결했다. 인증·지속 대화 기억은 없다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
+질문·출처 엔드포인트는 구현했다. 웹의 질문·SSE 진행·취소·최종 결과 표시는 연결했다. 로그인과 질문 흐름의 지속 대화 연결은 없다. 익명 소유권·대화 조회·기억 계약은 뒤 Project 2 절에 구분한다. 서버의 질문 빈도·동시 실행·본문 제한은 구현했다. `/ready` 성공은 DB 접속 확인이며 코퍼스·AI 답변 준비 완료를 뜻하지 않는다.
 
 ## 2. 설정 로드와 초기화
 
@@ -2229,7 +2229,7 @@ flowchart TD
 - 고정 평가셋의 검색/인용/의미적 품질 기준선. 평가 기준은 [Linear 정본](https://linear.app/zigu2357/document/89cd6e310926)과 [quality-policy.json](apps/api/evaluation/quality-policy.json)에 정의했고, 실행기와 오프라인 집계·검토 연결/비교는 구현했고, 전체 기준선·실제 의미 검토·수용은 아직 완료하지 않았다. 보관 원문 인용·공개 정책·LangGraph·실행 경계·검색/생성 조립·질문/출처 최종 HTTP는 구현했다.
 - 오류·한도·복구 안내와 모바일/접근성 최종 점검. 인용 선택의 실제 원문·버전 확인 패널은 연결했다. 질문·실제 SSE 진행/취소·최종 답변·원문 보존·중복 방지·요청별 결과 격리는 연결했다. 단일 질문의 실제 브라우저→로컬 API→로컬 PostgreSQL/NVIDIA→답변 표시도 확인했다.
 - 검색·공통 근거 묶음과 질문 API 연결. 근거 묶음 변환 자체는 구현했다. 원문 수집·정규화·청크·pgvector·NVIDIA 임베딩·수동 인덱싱·원자적 검색 전환·기준일 검색은 구현했다. 저장 전 실패 상태의 영속 실행 이력·자동 수집/인덱싱 스케줄러는 없다.
-- 질문 입력·대화 기록·맥락 기억·인터넷 도구·사람 확인·영속 중단과 재개.
+- 대화 기록의 질문 실행 연결·맥락 선택·인터넷 도구·사람 확인·영속 중단과 재개. 익명 소유권·대화 조회·기억 계약 및 평가 입력은 뒤 Project 2 절에 구현했다.
 - 계정의 잔여 무료 크레딧·reset 시각 자동 조회는 없다. NVIDIA_RPM 설정·고정 오류/재시도 계약·공유 cooldown은 구현했고 자동 모델/유료 fallback은 없다.
 
 이 기능들을 구현하면 해당 코드의 정상·실패·경계 경로를 본문의 그림과 근거 표에 추가하고 이 목록에서 구현 상태를 갱신한다.
@@ -2255,4 +2255,144 @@ flowchart TD
     Migration --> Down["명시적 downgrade / chat만 제거 / 법률 정본·다른 schema 유지"]
 ```
 
-근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·API 소유권 검증(RAG-108·110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
+근거: [0011_conversation_records.py](apps/api/migrations/versions/0011_conversation_records.py), [실제 PostgreSQL 무결성·삭제·downgrade 검사](apps/api/tests/test_conversation_schema.py). 자격정보 발급·소유권 검증은 아래 RAG-108에 구현했다. 대화 API(RAG-110), 사실(RAG-115·116), checkpoint(RAG-144·145)는 후속 구현이다. 테이블 소유자인 서버 역할의 접근은 후속 API가 소유자 조건으로 제한한다. RLS만으로 애플리케이션 사용자 구분이 구현됐다고 주장하지 않는다. 대기 중 HTTP·DB 자원을 유지하는 구조나 외부 서비스를 추가하지 않았다.
+
+
+## Project 2 — 무만료 익명 자격정보 경계 (RAG-108)
+
+발급·조회·폐기 API는 기존 대화 UUID와 별개인 bearer로 소유권을 확인한다. 토큰 원문은 발급 응답에만 반환하며 서버에는 SHA-256 digest만 저장한다. 로그인·다른 기기 이전·분실 복구·시간 기반 만료는 없다. 브라우저 저장소 연결과 대화 CRUD는 후속 RAG-110·113에서 구현한다.
+
+```mermaid
+flowchart TD
+    HTTP["1KiB 제한 / POST anonymous-owners 또는 current/discard"] --> Origin["명시 WEB_ORIGIN·JSON 검사 / 누락·null·미허용 Origin 거부"]
+    Origin --> Issue{"발급 / 폐기"}
+    Issue -->|발급| New["기존 Authorization 헤더 있으면409 / 32바이트 무작위 토큰 생성"]
+    New --> Insert["DB에는 SHA-256 digest만 INSERT / 응답 전 commit"]
+    Insert --> Credential["201 토큰 단1회 JSON / no-store / 쿠키 없음"]
+    Issue -->|폐기| Digest["Bearer 형식 검사 / digest 계산 / 형식 오류401"]
+    Digest --> Delete["같은 digest 소유자 DELETE / FK cascade / 한 트랜잭션"]
+    Delete --> Success["commit 후204 / 이미 폐기된 digest의 재시도도204"]
+    Get["GET anonymous-owners/current / Cookie 권한 없음"] --> Header["누락·잘못된 Bearer401 / DB 연결 전 검사"]
+    Header --> Owner["digest로 owner 조회·FOR KEY SHARE / 없으면401"]
+    Owner --> Info["owner UUID만 반환 / 자격정보 미반환"]
+    Owner --> Scoped["require_owned_conversation / 동일 owner·conversation FK 확인 / 타 소유자와 미존재 모두404"]
+    Insert -->|DB 실패| Fail["rollback / 고정503 / 원문·자격정보·DB 오류 미노출"]
+    Delete -->|DB 실패| Fail
+    Owner -->|DB 실패| Fail
+    HTTP --> Lifetime["RequestLifetime / 연결 종료 시 취소·await 정리"]
+    Lifetime --> Cleanup["DB context 종료·engine dispose / 대기 트랜잭션 없음"]
+    Credential --> Cleanup
+    Success --> Cleanup
+    Info --> Cleanup
+    Fail --> Cleanup
+    CORS["CORS / 명시 origin·Authorization·Content-Type 허용 / allow_credentials=False"] --> HTTP
+```
+
+근거: [anonymous_ownership.py](apps/api/src/law_rag_api/anonymous_ownership.py), [main.py](apps/api/src/law_rag_api/main.py), [request_lifetime.py](apps/api/src/law_rag_api/request_lifetime.py), [실제 DB/API 검사](apps/api/tests/test_anonymous_ownership.py). 소유권 잠금은 명시적 폐기와 저장의 경합을 직렬화하며 HTTP 종료 전에 트랜잭션을 닫는다. 후속 실행·재개는 모델 호출 동안 이 잠금을 유지하지 않고 저장 전에 다시 검사해야 한다. 폐기는 현재 chat 기록만 정리하며 후속 사실/checkpoint는 이 소유권 삭제 경계에 연결한다. 법률 근거·기존 질문 API의 권한·AI 활성화 정책은 변경하지 않는다.
+
+## Project 2 — 소유자별 대화 조회 (RAG-110)
+
+대화 생성·목록·상세는 모두 익명 bearer 검증을 거친다. 이 경로는 저장된 원문과 실행 상태만 반환하며 새 법률 답변·모델 호출·대화 요약을 실행하지 않는다.
+
+```mermaid
+flowchart TD
+    Create["POST /conversations / 1KiB·빈 JSON·허용 Origin"] --> Auth["Bearer → digest → 소유자 FOR KEY SHARE / 없으면401"]
+    List["GET /conversations / limit1~50·cursor최대512자"] --> Cursor["Base64 JSON·종류·시각·UUID·정수 계약 검사 / 잘못되면422"]
+    Detail["GET /conversations/UUID / limit1~50"] --> Cursor
+    Cursor --> Auth
+    Auth -->|생성| Insert["같은 소유자의 대화 INSERT / commit 후201"]
+    Auth -->|목록| OwnerCursor["커서 owner·실재 앵커 시각/UUID 검사 / 불일치422"]
+    OwnerCursor --> Keyset["소유자 WHERE 강제 / 생성 시각·UUID 내림차순 / limit+1"]
+    Keyset --> Page["최대limit개·다음 cursor 또는 null / 빈 목록200"]
+    Auth -->|상세| Owned["owner·conversation 동시 검사 / 타 소유자·미존재 동일404"]
+    Owned --> Position["메시지 커서 owner·conversation·bigint 범위·실재 순번 검사 / 불일치422"]
+    Position --> Watermark["첫 페이지에서 최대 메시지 순번 고정 / 이후 추가는 새 조회에서만 포함"]
+    Watermark --> Messages["대화 WHERE·ordinal 범위 / 순서대로limit+1 / 같은 입력의 실행 상태 LEFT JOIN"]
+    Messages --> Stored["원문 payload·시각·실행ID/상태 / 다음 cursor 또는 null"]
+    Insert --> End["DB 트랜잭션·engine 정리 / no-store"]
+    Page --> End
+    Stored --> End
+    Auth -->|DB 실패| Fail["고정503 / 원문·자격정보 미노출 / 기존 기록 유지"]
+    Fail --> End
+    Create -->|연결 종료| Cancel["RequestLifetime 취소·await 정리"]
+    Detail -->|연결 종료| Cancel
+    List -->|연결 종료| Cancel
+    Cancel --> End
+```
+
+근거: [conversation_routes.py](apps/api/src/law_rag_api/conversation_routes.py), [페이지 안정성·소유권·원문 검사](apps/api/tests/test_conversation_routes.py). 커서는 조회 위치이며 접근 권한이 아니다. 다른 소유자의 커서로 WHERE 조건을 바꾸지 못한다. 원문 메시지 순번은 SSE 이벤트 순번과 별개다. 질문 실행 기록 연결·멱등성·화면 연결은 RAG-111·112·113에서 구현한다.
+
+
+## Project 2 — 기억의 원문·확인·버전 계약 (RAG-115)
+
+원문은 변경할 수 없는 `chat.messages`가 소유한다. `OriginalRecord`와 `MemorySource`가 같은 대화의 원문 JSON 경로·역할·문자 위치·정확한 인용을 추적한다. 기억은 법률 근거 타입이 아니며 확인된 사용자 사실도 법률 정본·기준일·인용 검증을 대신하지 않는다.
+
+```mermaid
+flowchart TD
+    Original["messages / 원래 user 또는 assistant 발언 / UPDATE 금지"] --> Source["MemorySource / message ID·role·JSON 경로1~8·원문 문자 위치·quote 최대2000자"]
+    Source --> Typed["MemoryVersion / 대화·fact_key·값·kind·상태·버전·정정 전 버전"]
+    Typed --> Python["Pydantic / 길이·역할·확인 증거·연속 버전 검사 / verify_original 원문 역추적"]
+    Python --> DB["0012 chat.memory_versions / 명시적 migration / 비공개·RLS"]
+    DB --> Provenance["DB trigger / 원문 JSON 문자열·경로·부분문자열 직접 대조 / 같은 대화·역할 FK"]
+    Provenance --> State{"기억 상태"}
+    State -->|unconfirmed_information| User["원문 user / 미확인 / 자동 확정 금지"]
+    State -->|model_inference| Model["원문 assistant / 미확인 / 추론 출처 유지"]
+    State -->|confirmed 또는 retracted| Proof["같은 대화 user 확인 메시지 FK 필수 / assistant로 확인 불가"]
+    Proof --> History["정정은 새 버전 INSERT / 직전 버전 FK / 같은 version 충돌로 중복 삽입 차단"]
+    History --> Guard["fact_key 변경·확인 후 미확인 역행·폐기 후 부활·이전 확인 재사용 거부"]
+    Guard --> Immutable["기존 버전 UPDATE 거부 / 원문과 과거 값 보존"]
+    DB -->|잘못된 근거·전이·버전| Reject["트랜잭션 실패 / 기존 자료 유지"]
+    DB -->|소유자 명시적 폐기| Cascade["대화·원문과 함께 기억 이력 FK cascade / 자동 만료 없음"]
+```
+
+근거: [memory_contracts.py](apps/api/src/law_rag_api/memory_contracts.py), [0012_memory_versions.py](apps/api/migrations/versions/0012_memory_versions.py), [타입·실제 DB 검사](apps/api/tests/test_memory_contracts.py). 이 계약은 원문과 모델 추론을 사용자 확인으로 자동 바꾸지 않는다. 실제 확인/정정 요청은 RAG-116의 소유권·기대 버전 검사 및 새 사용자 확인 메시지 저장 경계에 연결한다. 현재 질문에 필요한 기억 선택은 RAG-117·121에서 구현한다.
+
+## Project 2 — 고정 다중 턴 평가 입력 (RAG-120)
+
+6개 시나리오·37턴을 S05→S02, B05→B02 순서로 준비했다. 생략 질문·정정·주제 변경·추론 경계·불확실한 날짜·긴 대화를 다룬다. 매 턴의 실제 사용자 확인과 확인 사실/출처 턴, 미입력 null, 선택 문맥, 기대 추가 질문, 금지 행동을 분리한다.
+
+```mermaid
+flowchart LR
+    File["evaluation/multiturn.json / 최대256KB"] --> Load["load_multiturn / 고정 타입·원본 우선순위·G01~G06 검사"]
+    Load --> Replay["턴별 명시적 user_confirmation 재생 / 사실·출처 턴 일치 검사"]
+    Replay --> Context["선택 문맥은 현재 확인 사실의 부분집합 / 정정 전 값·추정·미확인 값 금지"]
+    Context --> Draft["구조 통과 / semantic_acceptance=unreviewed 유지 / 모델 호출0회"]
+    Load -->|입력·크기·타입 실패| Fail["고정 오류 / 원문 미출력"]
+    Replay -->|확인/출처·G 누락| Fail
+    Context -->|과거 값·미확인 정보 혼입| Fail
+```
+
+근거: [multiturn.json](apps/api/evaluation/multiturn.json), [multiturn_evaluation.py](apps/api/src/law_rag_api/multiturn_evaluation.py), [변형 반례 검사](apps/api/tests/test_multiturn_evaluation.py). 법률 정답·의미 정확성 평가는 이 입력 검사에 포함하지 않는다. 실제 선택기·답변 연결·평가 실행은 RAG-121·123·124에서 구현하고 Project 1의 검토된 검색/내용 평가를 재사용한다.
+
+
+## Project 2 — 고정 SDK 도구 호출 호환성 검사 (RAG-132)
+
+운영 질문 경로와 분리된 내부 수동 CLI다. 도구 선택 결과는 합성 데이터로만 응답하며 실제 인터넷 조회나 법률 답변을 실행하지 않는다. 고정 모델·SDK의 비민감 실호출3회에서 직접 tool calling·한국어 인자·call ID/결과 대응·none을 검증했다. 법률/도구 실행 품질 수용은 별개다. 기존 답변 생성·모델·의존성·DB schema를 변경하지 않는다.
+
+```mermaid
+flowchart TD
+    Operator["python -m law_rag_api.nvidia_tool_probe --live"] --> Config["development·AI_MODE live·배포 환경 아님·고정 모델/URL·키·DB 설정 검사"]
+    Config -->|실패| Fixed["고정 오류 코드 / 원문·키·모델 응답 출력 없음"]
+    Config -->|성공| Engine["기존 ProviderBudget / 동일 DB·계정 슬롯 공유 / migration·setup 없음"]
+    Engine --> Gate["최대120초 전체 / 각 요청110초·SDK100초 / 모델 최대3회·각256토큰 / 재시도 없음"]
+    Gate --> Admit["호출 전 공유 예산 슬롯 확보 / 대기 전 DB 트랜잭션 종료"]
+    Admit -->|사용 불가·시간 초과| Fixed
+    Admit --> Bind["SDK1.5.0 bind_tools / 한국어 ProbeSearch schema·강제 선택 또는 none"]
+    Bind --> Request["저수준 async 요청 / invoke tracing·자동 fallback 없음"]
+    Request --> Validate["원시 model·단일 choice·finish·도구 이름·ID·strict 인자 검증 / SDK 매핑 대조"]
+    Validate -->|첫 요청| Result["ToolMessage의 동일 call ID / 실제 검색 없는 합성 결과"]
+    Result --> Gate
+    Validate -->|도구 결과 응답 후| None["별도 none 선택 검사"]
+    None --> Gate
+    Validate -->|총3회 통과| Receipt["고정 통과 항목·호출 수·실행 도구0개만 출력"]
+    Validate -->|잘못된 응답| Fixed
+    Request -->|429| Defer["기존 공유 cooldown에 Retry-After 반영 / 재시도 없음"]
+    Defer --> Fixed
+    Request -->|실패·시간 초과| Fixed
+    Gate -->|사용자 취소| Cancel["취소 전파 / 후속 요청 없음"]
+    Receipt --> Cleanup["매 요청 SDK last_inputs/response 제거 / SDK 세션·DB engine 정리"]
+    Fixed --> Cleanup
+    Cancel --> Cleanup
+```
+
+근거: [nvidia_tool_probe.py](apps/api/src/law_rag_api/nvidia_tool_probe.py), [합성 검사](apps/api/tests/test_nvidia_tool_probe.py), [공유 예산](apps/api/src/law_rag_api/provider_budget.py). 검증 CLI는 법률 의미 정확성이나 실제 도구 실행 품질의 수용 검사를 대신하지 않는다. 원격 제공자의 연산 취소·과금 중단은 보장하지 않는다.

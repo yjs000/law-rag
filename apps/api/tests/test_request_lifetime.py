@@ -8,7 +8,14 @@ from law_rag_api.request_lifetime import RequestLifetime
 
 
 @pytest.mark.parametrize(
-    "path,spec", [("/questions", "2.4"), ("/questions/stream", "2.3"), ("/sources/e:test", "2.4")]
+    "path,spec",
+    [
+        ("/questions", "2.4"),
+        ("/questions/stream", "2.3"),
+        ("/sources/e:test", "2.4"),
+        ("/anonymous-owners", "2.4"),
+        ("/conversations/x", "2.4"),
+    ],
 )
 def test_disconnect_cancels_and_awaits_owned_work_without_writing_after_close(path, spec):
     closed, started = [], asyncio.Event()
