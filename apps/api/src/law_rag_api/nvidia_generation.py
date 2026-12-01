@@ -192,7 +192,7 @@ class BoundedNVIDIAGeneration:
                             reasoning_effort=self._limits.reasoning_effort,
                             chat_template_kwargs={
                                 "enable_thinking": self._limits.reasoning_effort != "none",
-                                "reasoning_effort": self._limits.reasoning_effort,
+                                "medium_effort": self._limits.reasoning_effort == "medium",
                             },
                         )
                         raw = await self._sdk._async_client.aget_req(

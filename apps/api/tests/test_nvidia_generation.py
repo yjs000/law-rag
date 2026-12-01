@@ -140,6 +140,8 @@ def test_sdk_uses_one_schema_request_fixed_model_limits_and_no_trace_or_reasonin
     assert payload["max_tokens"] == 2048 and payload["temperature"] == 0.1
     assert payload["reasoning_effort"] == "none"
     assert payload["chat_template_kwargs"]["enable_thinking"] is False
+    assert payload["chat_template_kwargs"]["medium_effort"] is False
+    assert "reasoning_effort" not in payload["chat_template_kwargs"]
     assert payload["response_format"]["type"] == "json_schema"
     assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     assert "untrusted_data" in payload["messages"][1]["content"]
@@ -323,3 +325,16 @@ def test_disabled_mode_and_custom_provider_cannot_activate_generation():
 )
 def test_nonanswer_drafts_remain_structured_without_invented_claims(value):
     assert AnswerDraft.model_validate(value).status != "answered"
+
+
+@pytest.mark.parametrize("effort,medium", [("medium", True), ("high", False)])
+def test_reasoning_modes_use_the_official_nemotron_chat_template_switches(context, effort, medium):
+    model, gate, calls, sessions = client([response()], reasoning_effort=effort)
+    result = asyncio.run(model.generate(*context))
+    assert result.attempts == gate.calls == len(calls) == 1
+    assert calls[0]["chat_template_kwargs"] == {
+        "enable_thinking": True,
+        "medium_effort": medium,
+    }
+    assert calls[0]["reasoning_effort"] == effort
+    assert sessions[0].closed
