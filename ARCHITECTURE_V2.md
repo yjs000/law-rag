@@ -2102,6 +2102,52 @@ flowchart TD
 - [test_request_lifetime.py](apps/api/tests/test_request_lifetime.py)는 본문 분할/긴 한글/공백 보존·disconnect·정상 EOF 뒤 정리·caller 취소·write 실패를 검사한다. [test_http_cleanup.py](apps/api/tests/test_http_cleanup.py)는 실제 TLS PostgreSQL과 고정 NVIDIA SDK(가짜 네트워크 세션)로 JSON/SSE ASGI2.3/2.4 종료 시 HTTP 세션 close·추가 생성 없음·모델 대기 중 DB 연결0·timeout 단일 실패·취소한 pg_sleep이 서버에 남지 않음·최종 연결0을 검증한다.
 - DB 취소 계약: [Psycopg async interruption](https://www.psycopg.org/psycopg3/docs/advanced/async.html#interrupting-async-operations). 모델은 기존 [NVIDIA Ultra API](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b/apireference)와 설치된 async SDK의 세션 정리 경계를 확인했다.
 
+### 저장소 밖의 고정 평가 실행과 비공개 영수증
+
+[evaluate.py](apps/api/src/law_rag_api/evaluate.py)는 수동 운영 명령이며 시작·배포·HTTP에서 실행되지 않는다.
+[evaluation_inputs.py](apps/api/src/law_rag_api/evaluation_inputs.py)는 질문22개·rubric·정책의 ID/우선순위/필수 G와 hash를 검사한다.
+[evaluation_runner.py](apps/api/src/law_rag_api/evaluation_runner.py)는 기존 검색 또는 질문 실행을 재사용하고,
+[evaluation_records.py](apps/api/src/law_rag_api/evaluation_records.py)는 비밀값 없는 실행 식별과 제한된 응답 영수증을 저장한다.
+
+```mermaid
+flowchart TD
+    CLI["evaluate CLI / retrieval 또는 answer / 선택 case·기준 clock·output"] --> Inputs["고정22건·rubric·정책 ID·hash·S=G 우선순위 검사 / 원래 요청 보존"]
+    Inputs -->|잘못된 입력·중복/미등록 case·naive clock| Reject["고정 오류 / 모델·DB 호출 없음"]
+    Inputs --> Dry{"dry-run인가"}
+    Dry -->|아니요| Guard["Production·Preview 금지 / live·키·DB·선정 provider 규격 / 원격 개발 DB 명시 허용"]
+    Guard -->|거부| Reject
+    Dry -->|예| Private
+    Guard --> Private["저장소 밖 새 폴더0700 / 기존 폴더·repo 내부 거부 / 파일0600·tmp+원자적 replace"]
+    Private --> Identity["질문·근거·정책 hash / Git·의존성·모델/프롬프트·k·clock·상한·RPM / raw·키·DB URL 제외"]
+    Identity --> Plan{"dry-run인가"}
+    Plan -->|예| Planned["run.json / 계획·선택 ID만 / 모델0·DB0 / quality unreviewed"]
+    Plan -->|아니요| Corpus["짧은 DB 읽기 / 공개 source 버전·snapshot·manifest·규격·분할 설정 / 날짜 승인과 구분 / 연결 반환"]
+    Corpus -->|공유 DB 접근 실패| Failed["실행 실패·미시도 ID 보존 / 인증/키 오류 반복하지 않음"]
+    Corpus --> Case["정해진 순서 / 답변 사례 사이 질문 간격 대기 / DB 연결 없음"]
+    Case --> Mode{"실행 모드 / 사례60초 상한"}
+    Mode -->|retrieval| Date["기존 plan_search / 날짜 추가 확인·미지원이면 모델0"]
+    Date -->|검색 가능| Search["기존40RPM·query 임베딩1회 / 고정9종 선택·종류별 필터·통합 top6"]
+    Search --> Raw["evidence_from_hit / 실제 순위 보존 / 정본 인용 구조 검사 / 생성 모델 없음"]
+    Date -->|검색 안 함| Receipt
+    Raw --> Receipt
+    Mode -->|answer| Question["기존 run_question·LangGraph·인용/공개 gate / query1+생성1 / 기존 종료·자원 정리"]
+    Question --> Metadata["선택적 metadata observer / 토큰·생성 시간·인용/답변 검증 코드만 / 초안·추론 없음"]
+    Metadata --> Receipt["사례 JSON / 실제·예약 호출·단계 시간·실패·계획 결과 / 허용된 최종 응답 또는 검색 인용 / 의미 unreviewed"]
+    Receipt --> Update["사례 파일·run.json 원자적 갱신 / 전체 계획·선택·실제 기록 ID 구분"]
+    Update -->|다음 사례| Case
+    Update -->|접근 거부·공유 한도 실패| Stop["남은 사례 재시도 없음 / 미시도는 성공으로 세지 않음"]
+    Update -->|전체 종료| Final["실행 completed 또는 failed / 의미 수용은 unreviewed / 실제 측정과 의미 검토 구분"]
+    Case -. caller 취소·timeout .-> Cancel["기존 SDK/DB finally 정리·취소 전파 / 부분 영수증·모르는 호출 수 null"]
+    Cancel --> Partial["finally run.json cancelled/failed / 기존 완성 파일 보존 / 자동 재실행 없음"]
+    Stop --> Final
+    Failed --> Final
+```
+
+- LangSmith tracing을 명시적으로 끄며 외부 평가 업로드·새 서비스·유료 도구를 추가하지 않는다. `run_question`의 선택적 관측 callback은 사용량과 검증 코드만 전달한다. 기존 HTTP는 callback을 전달하지 않으며 공개 응답·검증 정책을 바꾸지 않는다.
+- 검색 모드는 생성/의미 평가와 구분한다. 날짜 추가 확인 계획을 실제 생성 답변으로 바꾸지 않으며 원래 질문·미입력 사실을 보존한다. 답변 모드는 기존 실행·질문 시작 간격·제공자 제한을 사용하고 실패를 다른 사례로 숨겨 재호출하지 않는다.
+- 비공개 산출물에는 필요한 제한된 인용/최종 답변만 있고 raw 전체·비밀값·개인정보·중간 추론을 남기지 않는다. 출력에는 고정 ID·상태·오류·건수·시간과 운영자용 산출물 위치만 나온다. 실패·취소에는 부분 기록과 아직 실행하지 않은 사례를 보존한다. `quality_acceptance=unreviewed`이며 완료 상태·정상 프로세스 종료만으로 품질을 승인하지 않는다.
+- [test_evaluation_runner.py](apps/api/tests/test_evaluation_runner.py)는 원래 요청 보존·입력/우선순위 변조 거부·네트워크 없는 dry-run·폴더/파일 권한·실제 DB와 기존 그래프·사용량·오류 비식별화·공유 접근 실패 중단·취소 기록을 검사한다. 집계/의미 검토/비교는 후속 평가 단위다.
+
 ## 7. 검증 근거와 현재 미구현 영역
 
 | 검증                                                    | 근거                                                                                   |

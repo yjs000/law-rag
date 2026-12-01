@@ -1,7 +1,7 @@
 # law-rag-web
 
-일반 사용자를 위한 태양광 법률정보 웹. 현재는 프로젝트 실행 기반과 서버 연결 확인만 구현했다.
-법률 질의응답·AI 호출·Supabase 클라이언트는 아직 구현하지 않았다.
+일반 사용자를 위한 태양광 법률정보 웹. 공식 자료 검색·인용 검증을 거친 단일 질문/SSE 답변과 원문 조회를 구현했다.
+현재는 NVIDIA를 사용하는 내부 개발·평가 단계이며 Production AI는 비활성 상태다. 대화 기억·인터넷 도구·사람 확인 뒤 재개는 후속 범위다.
 DB는 `/ready`에서 TLS 연결 후 읽기 전용 `SELECT 1`로 연결 상태만 확인한다.
 
 ## 구조
@@ -17,7 +17,7 @@ reference/                   설계 참고 자료
 delete/                      사용자가 보관한 이전 자료; 수정·복원하지 않음
 ```
 
-현재 사용하지 않는 domain·repository·agent 계층은 만들지 않았다. 기능을 구현할 때 책임에 맞춰 추가한다.
+현재 실행 흐름과 미구현 범위는 루트 [ARCHITECTURE_V2.md](ARCHITECTURE_V2.md)에 기록한다.
 각 앱은 별도 Vercel 프로젝트이며 웹 출력은 `apps/web/dist`다.
 API의 로컬 실행 모듈은 `law_rag_api.main:app`, Vercel 파일 탐색용 진입점은 `src.law_rag_api.main:app`이다.
 
@@ -52,14 +52,14 @@ DB 검사에는 연결 제한 시간을 적용하며 테이블 생성·변경·�
 
 ## 환경변수
 
-| 위치 | 설정                                                 | 규칙                                                                                            |
-| ---- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 웹   | `VITE_API_BASE_URL`                                  | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드                              |
-| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용                                 |
-| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`           | 기본값 development·disabled·redacted. 수동 임베딩에는 live 모드 필요                            |
-| API  | `WEB_ORIGIN`                                         | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지                          |
-| API  | `DATABASE_URL`, `NVIDIA_API_KEY`, `LAW_API_OC`       | 서버 전용. 수집에는 법령 인증값, 임베딩에는 NVIDIA 키 사용. 웹의 `VITE_*`로 복사 금지           |
-| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`  | Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 임베딩은 선택 모델·4096차원 고정, 생성은 후속 작업 |
+| 위치 | 설정                                                 | 규칙                                                                                                      |
+| ---- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 웹   | `VITE_API_BASE_URL`                                  | 브라우저에 포함되는 API 주소. 빌드 시 확정되므로 변경 후 다시 빌드                                        |
+| 웹   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | 선택 설정. 함께 지정하며 publishable 또는 legacy anon 키만 허용                                           |
+| API  | `ENVIRONMENT`, `AI_MODE`, `ERROR_LOG_MODE`           | 기본값 development·disabled·redacted. 수동 임베딩에는 live 모드 필요                                      |
+| API  | `WEB_ORIGIN`                                         | 허용할 웹 origin. 여러 개는 쉼표로 구분. 와일드카드·경로·인증정보 금지                                    |
+| API  | `DATABASE_URL`, `NVIDIA_API_KEY`, `LAW_API_OC`       | 서버 전용. 수집에는 법령 인증값, 임베딩에는 NVIDIA 키 사용. 웹의 `VITE_*`로 복사 금지                     |
+| API  | `NVIDIA_EMBEDDING_MODEL`, `NVIDIA_GENERATION_MODEL`  | Nemotron 3.5 Embed 8B·Nemotron 3 Ultra 550B. 임베딩4096차원 고정·생성1회 상한, 같은 제공자 호출 제한 공유 |
 
 `.env.local`과 `.vercel/`은 Git에서 제외한다. API는 앱 경로의 `.env.local`을 읽고 프로세스 환경변수가 우선한다.
 Preview는 `VERCEL_ENV=preview`일 때 실모델 모드와 DB·모델·법령 인증값을 거부한다. Supabase 공개 설정만 있어도 DB에 접근하지 않는다.
@@ -90,6 +90,36 @@ npm run format:check
 API 응답 예시는 테스트에만 사용한다. 같은 프로젝트의 개발 서버가 실행 중이면 먼저 종료한다.
 화면 검사에서 trace·스크린샷·영상은 기본 저장하지 않는다.
 `package-lock.json`과 `apps/api/uv.lock`으로 설치 버전을 고정한다. 생성물·키는 커밋하지 않는다.
+
+## 고정 평가 실행
+
+평가 기준은 [Linear 문서](https://linear.app/zigu2357/document/89cd6e310926), 실행 설정은
+[quality-policy.json](apps/api/evaluation/quality-policy.json)이다. 질문·rubric·정책을 읽고 ID·hash·우선순위를 확인한다.
+먼저 DB·모델 호출 없는 계획 검사를 실행할 수 있다.
+
+```bash
+uv run --directory apps/api python -m law_rag_api.evaluate --dry-run
+```
+
+실행에는 격리된 개발 `DATABASE_URL`, `AI_MODE=live`, 기존 NVIDIA 키가 필요하다.
+운영/Preview는 거부하며 원격 개발 DB는 `--allow-remote`를 명시해야 한다. 평가가 수집·인덱싱·migration을 대신하지 않는다.
+
+```bash
+uv run --directory apps/api python -m law_rag_api.evaluate --mode retrieval --case S01
+uv run --directory apps/api python -m law_rag_api.evaluate --mode answer --case S01
+```
+
+`--case`를 생략하면 고정22건 전체를 대상으로 한다. 부분 실행의 나머지 사례는 성공으로 집계하지 않는다.
+`--now`는 timezone이 있는 재실행 기준 시각이며 원래 요청의 날짜·용도·지역을 채우지 않는다.
+검색 모드는 query 임베딩1회, 답변 모드는 기존 질문 실행의 최대2회와40RPM/시간/취소 경계를 재사용한다.
+답변 사례 사이에는 질문 시작 제한에 맞춰 대기하며 제공자 접근/공유 한도 실패를 다른 사례로 재시도하지 않는다.
+
+결과는 기본적으로 저장소 밖의 새 임시 폴더(0700), 개별 JSON 파일(0600)에만 기록한다.
+`--output`도 저장소 밖의 새 폴더여야 하며 기존 자료를 덮지 않는다. `run.json`은 입력/코드/모델/프롬프트/코퍼스
+식별자와 계획·선택·기록된 사례를 담고, 사례 파일은 최종 결과 또는 검색 근거와 실패/단계/사용량을 담는다.
+키·DB URL·원문 전문·중간 추론은 기록하지 않는다. 로컬 응답·인용 파일을 Git/Linear에 그대로 올리지 않는다.
+실행 완료/종료코드0은 의미 정확성 통과가 아니며 `quality_acceptance`는 `unreviewed`로 남는다.
+집계·의미 검토·이전 결과 비교는 후속 평가 작업에서 수행한다.
 
 ## 공식 참고
 
