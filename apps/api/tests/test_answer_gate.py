@@ -480,6 +480,16 @@ def test_solar_exception_check_requires_an_explicit_normative_source_exception(c
         ),
         (
             "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "자가소비용·지붕형 태양광은 이격거리 적용 예외를 인정받을 수 있습니다.",
+            "source_scope_mismatch",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
+            "제2항에 따른 이격거리 적용 예외를 인정받을 수 있습니다.",
+            "accepted",
+        ),
+        (
+            "합성: 제2항에 따른 이격거리가 적용되지 아니한다.",
             "제2항에 따른 이격거리 적용 예외가 인정됩니다.",
             "accepted",
         ),
