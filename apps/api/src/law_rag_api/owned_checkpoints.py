@@ -113,6 +113,7 @@ class OwnedCheckpointSaver(BasePostgresSaver):
             raise ValueError("checkpoint_scope_mismatch")
 
     def _state(self, value: object) -> None:
+        self._json(value)
         state = AgentCheckpointState.model_validate(value)
         if state.conversation_id != self._conversation or state.execution_id != self._execution:
             raise ValueError("checkpoint_state_scope")

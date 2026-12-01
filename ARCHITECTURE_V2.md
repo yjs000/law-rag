@@ -2786,7 +2786,7 @@ flowchart TD
     Drop["소유자의 명시적 discard"] --> Cascade["chat 원문·run → thread → checkpoint/blob/write 삭제 / 기존 saver도 다음 접근 404"]
 ```
 
-`AgentCheckpointState`는 `agent-checkpoint-v1`, execution/conversation UUID, 양의 strict state version, 제한된 상태 enum과 JSON data만 받는다. SDK/Pydantic 객체·잘못된 상태·다른 대화 식별자·과도한 JSON은 저장/복원 경계에서 거부한다. 새 상태 계약은 수용/확인 내용을 자동 승인하지 않으며, 사용자 결정의 계약·기대 버전·내용 hash 검증과 원자적 실행권은 각각 후속146·148에 남아 있다. 공개 질문 API나 사람 확인 루프는 아직 이 저장 경계에 자동 연결하지 않았으며 후속140/147이 실제 흐름을 연결한다.
+`AgentCheckpointState`는 `agent-checkpoint-v1`, execution/conversation UUID, 양의 strict state version, 제한된 상태 enum과 JSON data만 받는다. 상태 계약 검증 전에 plain JSON을 확인하여 이미 생성된 Pydantic 인스턴스의 재검증 생략도 허용하지 않는다. SDK/Pydantic 객체·잘못된 상태·다른 대화 식별자·과도한 JSON은 저장/복원 경계에서 거부한다. 새 상태 계약은 수용/확인 내용을 자동 승인하지 않으며, 사용자 결정의 계약·기대 버전·내용 hash 검증과 원자적 실행권은 각각 후속146·148에 남아 있다. 공개 질문 API나 사람 확인 루프는 아직 이 저장 경계에 자동 연결하지 않았으며 후속140/147이 실제 흐름을 연결한다.
 
 저장 facade는 매 `aget_tuple`/`aput`/`aput_writes`/bounded `alist`마다 connection을 열고 닫는다. 소유권 조회와 해당 saver I/O는 같은 transaction에서 실행해 폐기와의 경합을 제한한다. DB URL은 기존 TLS 강제 정규화를 재사용하고 비밀값을 config·checkpoint·로그에 넣지 않는다. 역사 조회 소비자나 모델을 기다리며 DB cursor를 yield하지 않는다. 실제 그래프 통합은 `durability="sync"`로 앞선 저장이 끝난 뒤 노드에 진입하도록 한다. 검사에서 노드 진입·interrupt 반환 때 열린 owned connection 0개, 이미 사용한 connection 모두 closed임을 대조한다.
 

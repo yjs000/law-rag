@@ -266,3 +266,14 @@ def test_explicit_discard_cascades_all_private_state_and_existing_saver_loses_ac
                 )
         with pytest.raises(PublicHTTPError):
             asyncio.run(saver.aget_tuple(saver.config))
+
+
+def test_only_plain_json_state_is_accepted_before_opening_a_connection():
+    conversation, execution = uuid4(), uuid4()
+    settings = Settings(
+        _env_file=None, database_url="postgresql://unused@127.0.0.1/law_rag_test?sslmode=require"
+    )
+    saver = OwnedCheckpointSaver(settings, SecretStr("Bearer " + "A" * 43), conversation, execution)
+    model = AgentCheckpointState.model_validate(state(conversation, execution))
+    with pytest.raises(ValueError, match="invalid_checkpoint_json"):
+        saver._state(model)
