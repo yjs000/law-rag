@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .contracts import calendar_date
+from .contracts import SourceKind, calendar_date
 from .database import create_async_database_engine, schema_is_missing
 from .embedding_jobs import BatchEmbedder
 from .law_chunks import CHUNK_SCHEMA
@@ -48,13 +48,16 @@ class RetrievedSource:
     version_key: str
     title: str
     source_url: str = field(repr=False)
-    effective_from: date
+    effective_from: date | None
     effective_until: date | None
     source_checked_at: datetime
     verified_current_on: date | None
     raw_sha256: str
     source_format: str
     manifest_sha256: str
+    source_kind: SourceKind = "national_law"
+    published_on: date | None = None
+    observed_state: Literal["closed", "open", "unknown"] | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,10 @@ class PublishedSource:
     def identity(self) -> tuple[object, ...]:
         source = self.source
         return (
+            source.source_kind,
+            source.published_on,
+            source.observed_state,
+            source.verified_current_on,
             source.source_id,
             source.version_id,
             source.snapshot_id,
@@ -200,7 +207,7 @@ async def _read_state(
     return rows, observed
 
 
-async def resolve_published_sources(
+async def _resolve_law_sources(
     engine: AsyncEngine, conditions: SearchConditions
 ) -> SourceSelection:
     """Shared manifest/date boundary for retrieval and raw-source citation checks."""
@@ -211,7 +218,7 @@ async def resolve_published_sources(
     if status is not None:
         return SourceSelection(status, reason, ())
     proofs = {(row.version_id, row.snapshot_id): row.checked_at for row in observed}
-    sources = []
+    sources: list[PublishedSource] = []
     for row in chosen:
         proof = proofs.get((row.version_id, row.snapshot_id))
         source = RetrievedSource(
@@ -235,6 +242,33 @@ async def resolve_published_sources(
     return SourceSelection("ready", None, tuple(sources))
 
 
+async def resolve_published_sources(
+    engine: AsyncEngine, conditions: SearchConditions
+) -> SourceSelection:
+    from .reference_retrieval import REFERENCE_SOURCE_KEYS, resolve_reference_sources
+
+    if (
+        not conditions.source_ids
+        and not conditions.reference_source_keys
+        or not set(conditions.source_ids) <= set(SOLAR_SOURCE_IDS)
+        or not set(conditions.reference_source_keys) <= set(REFERENCE_SOURCE_KEYS)
+        or len(set(conditions.reference_source_keys)) != len(conditions.reference_source_keys)
+    ):
+        raise RetrievalError("invalid_retrieval_conditions")
+    sources: list[PublishedSource] = []
+    if conditions.source_ids:
+        law = await _resolve_law_sources(engine, conditions)
+        if law.status != "ready":
+            return law
+        sources.extend(law.sources)
+    if conditions.reference_source_keys:
+        references = await resolve_reference_sources(engine, conditions)
+        if references.status != "ready":
+            return references
+        sources.extend(references.sources)
+    return SourceSelection("ready", None, tuple(sources))
+
+
 async def retrieve_published(
     conditions: SearchConditions,
     *,
@@ -249,7 +283,7 @@ async def retrieve_published(
         or type(timeout_seconds) not in {int, float}
         or not math.isfinite(timeout_seconds)
         or not 0 < timeout_seconds <= 120
-        or not conditions.source_ids
+        or not (conditions.source_ids or conditions.reference_source_keys)
         or not set(conditions.source_ids) <= set(SOLAR_SOURCE_IDS)
         or not conditions.query.strip()
         or len(conditions.query) > 4000
@@ -280,7 +314,9 @@ async def retrieve_published(
                 return result(selection.status, selection.reason)
             # Exact source lookup may read an already published citation on its own.
             # A search over a requested corpus must not silently search only a subset.
-            if {item.source.source_id for item in candidates} != set(conditions.source_ids):
+            if {item.source.source_id for item in candidates} != set(
+                conditions.source_ids + conditions.reference_source_keys
+            ):
                 return result("not_ready", "source_scope_incomplete")
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:
@@ -314,35 +350,63 @@ async def retrieve_published(
                 validate_vector(batch.vectors[0])
             except VectorStoreError:
                 raise RetrievalError("invalid_query_embedding", model_calls=calls) from None
-            store = await PGVectorStore.create(
-                engine=pg_engine,
-                embedding_service=PrecomputedEmbeddingsOnly(),
-                table_name="published_chunks",
-                schema_name="retrieval",
-                metadata_columns=["embedding_spec", "version_id", "snapshot_id"],
-            )
-            pairs = [
-                {
-                    "$and": [
-                        {"version_id": {"$eq": str(row.source.version_id)}},
-                        {"snapshot_id": {"$eq": str(row.source.snapshot_id)}},
-                    ]
-                }
-                for row in candidates
-            ]
-            documents = await store.asimilarity_search_with_score_by_vector(
-                batch.vectors[0],
-                k=k,
-                filter={
-                    "$and": [
-                        {"$or": pairs},
-                        {"embedding_spec": {"$eq": EMBEDDING_SPEC}},
-                        {"chunk_schema": {"$eq": CHUNK_SCHEMA}},
-                        {"unit_kind": {"$eq": "main"}},
-                        {"unit_effective_from": {"$lte": conditions.as_of.isoformat()}},
-                    ]
-                },
-            )
+            from .reference_chunks import REFERENCE_CHUNK_SCHEMA
+            from .reference_retrieval import reference_date_filter
+
+            documents = []
+            for kind in ("law", "reference"):
+                group = [
+                    r
+                    for r in candidates
+                    if (r.source.source_kind == "national_law") == (kind == "law")
+                ]
+                if not group:
+                    continue
+                store = await PGVectorStore.create(
+                    engine=pg_engine,
+                    embedding_service=PrecomputedEmbeddingsOnly(),
+                    table_name="published_chunks"
+                    if kind == "law"
+                    else "published_reference_chunks",
+                    schema_name="retrieval",
+                    metadata_columns=["embedding_spec", "version_id", "snapshot_id"],
+                )
+                pairs = [
+                    {
+                        "$and": [
+                            {"version_id": {"$eq": str(r.source.version_id)}},
+                            {"snapshot_id": {"$eq": str(r.source.snapshot_id)}},
+                        ]
+                    }
+                    for r in group
+                ]
+                filters = [{"$or": pairs}, {"embedding_spec": {"$eq": EMBEDDING_SPEC}}]
+                if kind == "law":
+                    filters.extend(
+                        [
+                            {"chunk_schema": {"$eq": CHUNK_SCHEMA}},
+                            {"unit_kind": {"$eq": "main"}},
+                            {"unit_effective_from": {"$lte": conditions.as_of.isoformat()}},
+                        ]
+                    )
+                else:
+                    filters.extend(
+                        [
+                            {"chunk_schema": {"$eq": REFERENCE_CHUNK_SCHEMA}},
+                            reference_date_filter(conditions.as_of),
+                        ]
+                    )
+                documents.extend(
+                    await store.asimilarity_search_with_score_by_vector(
+                        batch.vectors[0],
+                        k=k,
+                        filter={"$and": filters},
+                    )
+                )
+            # Each corpus uses the same embedding model and cosine metric. Its
+            # own top-k is sufficient to compute the exact combined top-k.
+            documents.sort(key=lambda pair: (pair[1], pair[0].id or ""))
+            documents = documents[:k]
             fresh = await resolve_published_sources(engine, conditions)
             if fresh.status != "ready" or {row.identity for row in fresh.sources} != {
                 row.identity for row in candidates
@@ -362,14 +426,31 @@ async def retrieve_published(
                     or not math.isfinite(distance)
                     or selected is None
                     or doc.id not in selected.chunk_ids
-                    or metadata.get("source_id") != row.source_id
-                    or metadata.get("source_version") != row.version_key
-                    or metadata.get("source_sha256") != row.raw_sha256
-                    or metadata.get("source_format") != row.source_format
-                    or metadata.get("embedding_spec") != EMBEDDING_SPEC
-                    or metadata.get("chunk_schema") != CHUNK_SCHEMA
-                    or metadata.get("unit_kind") != "main"
-                    or calendar_date(metadata.get("unit_effective_from")) > conditions.as_of
+                    or (
+                        row.source_kind == "national_law"
+                        and (
+                            metadata.get("source_id") != row.source_id
+                            or metadata.get("source_version") != row.version_key
+                            or metadata.get("source_sha256") != row.raw_sha256
+                            or metadata.get("source_format") != row.source_format
+                            or metadata.get("embedding_spec") != EMBEDDING_SPEC
+                            or metadata.get("chunk_schema") != CHUNK_SCHEMA
+                            or metadata.get("unit_kind") != "main"
+                            or calendar_date(metadata.get("unit_effective_from")) > conditions.as_of
+                        )
+                    )
+                    or (
+                        row.source_kind != "national_law"
+                        and (
+                            metadata.get("source_key") != row.source_id
+                            or metadata.get("version_key") != row.version_key
+                            or metadata.get("raw_sha256") != row.raw_sha256
+                            or metadata.get("source_kind") != row.source_kind
+                            or metadata.get("source_format") != row.source_format
+                            or metadata.get("chunk_schema") != REFERENCE_CHUNK_SCHEMA
+                            or metadata.get("embedding_spec") != EMBEDDING_SPEC
+                        )
+                    )
                 ):
                     raise RetrievalError("invalid_retrieval_result", model_calls=calls)
                 hits.append(SearchHit(doc, row, rank, float(distance)))

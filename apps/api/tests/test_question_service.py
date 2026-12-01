@@ -58,7 +58,7 @@ def settings():
 def test_real_db_search_graph_citation_gate_and_final_event_are_assembled(
     corpus, collect, monkeypatch
 ):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     calls = install_models(monkeypatch)
     events = []
     result = asyncio.run(
@@ -83,7 +83,7 @@ def test_real_db_search_graph_citation_gate_and_final_event_are_assembled(
 
 
 def test_unknown_model_citation_never_emits_answer_body(corpus, collect, monkeypatch):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     calls = install_models(monkeypatch, bad_id=True)
     events = []
     result = asyncio.run(
@@ -103,7 +103,7 @@ def test_unknown_model_citation_never_emits_answer_body(corpus, collect, monkeyp
 def test_unprepared_corpus_stops_before_models_and_remains_system_failure(
     corpus, collect, monkeypatch
 ):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     with corpus.begin() as connection:
         connection.execute(text("UPDATE legal.law_versions SET search_state='not_indexed'"))
     calls = install_models(monkeypatch)
@@ -140,7 +140,7 @@ def test_disabled_preview_or_production_never_opens_provider_or_db(monkeypatch):
 def test_repeated_service_request_is_rejected_before_more_models(corpus, collect, monkeypatch):
     from law_rag_api.question_admission import QuestionAdmissionError
 
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     calls = install_models(monkeypatch)
 
     async def scenario():

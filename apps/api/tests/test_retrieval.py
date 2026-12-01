@@ -316,7 +316,7 @@ def test_old_schema_is_not_searched_before_new_manifest_is_published(corpus, col
     assert retained == len(old.documents)
 
 
-def prepare_scope(engine, collect):
+def prepare_scope(engine, collect, *, include_references=False):
     from law_rag_api.search_policy import SOLAR_SOURCE_IDS
 
     for identifier in SOLAR_SOURCE_IDS:
@@ -326,6 +326,32 @@ def prepare_scope(engine, collect):
             payload["법령"]["법령키"] = identifier + "-structural-fixture"
 
         prepare(engine, collect(transform=identity))
+
+    if include_references:
+        prepare_references(engine, NOW)
+
+
+def prepare_references(engine, now):
+    from test_reference_storage import agency, rule
+
+    from law_rag_api.reference_publication import (
+        publish_reference_snapshot,
+        reference_snapshot_documents,
+    )
+    from law_rag_api.reference_storage import store_reference_document
+
+    for original in (rule(), agency(), agency("notice")):
+        stored = store_reference_document(engine, replace(original, collected_at=now))
+        snapshot = reference_snapshot_documents(engine, stored.snapshot_id)
+
+        async def stage_reference(snapshot=snapshot):
+            async with open_vector_store(
+                SecretStr(os.environ["TEST_DATABASE_URL"]), corpus="reference"
+            ) as writer:
+                await writer.put(snapshot.documents, [vector() for _ in snapshot.documents])
+
+        asyncio.run(stage_reference())
+        publish_reference_snapshot(engine, stored.snapshot_id)
 
 
 def test_default_six_source_search_rejects_partial_corpus_before_model_call(corpus, collect):

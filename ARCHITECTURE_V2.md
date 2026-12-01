@@ -520,7 +520,7 @@ flowchart TD
 
 ### 출처 유형별 좌표와 저장 원문 역검증
 
-[reference_evidence.py](apps/api/src/law_rag_api/reference_evidence.py)는 선택된 참조 청크의 계약 변환과 저장 raw 재파싱을 담당하는 순수 함수다. 이 단계에서는 질문 검색·생성·Source GET에 참조 자료를 연결하지 않는다. 기존 국가 법령의 실행 경로는 유지한다.
+[reference_evidence.py](apps/api/src/law_rag_api/reference_evidence.py)는 선택된 참조 청크의 계약 변환과 저장 raw 재파싱을 담당하는 순수 함수다. 이 순수 계약은 아래 통합 검색·생성·Source GET에서 재사용한다. 기존 국가 법령의 실행 경로는 유지한다.
 
 ```mermaid
 flowchart TD
@@ -628,7 +628,7 @@ flowchart TD
 
 ### 행정규칙 고정 버전 읽기와 원문 위치 보존
 
-[administrative_rules.py](apps/api/src/law_rag_api/administrative_rules.py)는 주입된 LawAPI로 버전 하나를 읽고 변경 불가 AdministrativeRule을 반환한다. 함수 자체는 DB·임베딩을 실행하지 않으며 수동 store_reference와 index_reference가 저장·색인에 연결한다. 질문 HTTP에는 아직 연결하지 않았다.
+[administrative_rules.py](apps/api/src/law_rag_api/administrative_rules.py)는 주입된 LawAPI로 버전 하나를 읽고 변경 불가 AdministrativeRule을 반환한다. 함수 자체는 DB·임베딩을 실행하지 않으며 수동 store_reference와 index_reference가 저장·색인에 연결한다. 질문 HTTP는 저장·색인을 마친 자료를 아래 통합 검색 경계에서 읽는다.
 
 ```mermaid
 flowchart TD
@@ -663,7 +663,7 @@ flowchart TD
 
 ### 주택지원 FAQ·공고 단건 읽기 계약
 
-[agency_documents.py](apps/api/src/law_rag_api/agency_documents.py)는 Python 표준 HTMLParser와 기존 리다이렉트 차단·Retry-After 파서를 재사용한다. 단건 읽기 함수는 DB·임베딩을 실행하지 않으며 수동 저장·색인 명령이 이를 연결한다. 질문 HTTP에는 아직 연결하지 않았다.
+[agency_documents.py](apps/api/src/law_rag_api/agency_documents.py)는 Python 표준 HTMLParser와 기존 리다이렉트 차단·Retry-After 파서를 재사용한다. 단건 읽기 함수는 DB·임베딩을 실행하지 않으며 수동 저장·색인 명령이 이를 연결한다. 질문 HTTP는 저장·색인을 마친 자료를 아래 통합 검색 경계에서 읽는다.
 
 ```mermaid
 flowchart TD
@@ -769,7 +769,7 @@ flowchart TD
 
 ### 이종 정본 수동 색인과 원자적 공개 목록
 
-[reference_publication.py](apps/api/src/law_rag_api/reference_publication.py), [index_reference.py](apps/api/src/law_rag_api/index_reference.py), [migration0010](apps/api/migrations/versions/0010_reference_index.py)가 저장된 이종 정본을 별도 벡터·manifest에 연결한다. 국가 법령의 manifest 계산·원문 메타데이터 대조, 기존 모델/배치/RPM·벡터 어댑터를 재사용한다. 질문 검색·인용 HTTP는 아직 국가 법령만 사용한다.
+[reference_publication.py](apps/api/src/law_rag_api/reference_publication.py), [index_reference.py](apps/api/src/law_rag_api/index_reference.py), [migration0010](apps/api/migrations/versions/0010_reference_index.py)가 저장된 이종 정본을 별도 벡터·manifest에 연결한다. 국가 법령의 manifest 계산·원문 메타데이터 대조, 기존 모델/배치/RPM·벡터 어댑터를 재사용한다. 질문 검색·인용 HTTP는 아래 출처별 선택 경계에서 국가 법령과 참조 자료를 함께 사용한다.
 
 ```mermaid
 flowchart TD
@@ -1563,8 +1563,9 @@ flowchart TD
     Release --> Embed["질문만 query 임베딩 / 공유 NVIDIA_RPM 기본40 게이트 / 1회 상한·남은 시간"]
     Embed -->|429·거부·실패·형식 오류| ModelError["RetrievalError / 고정 코드·호출 수·재시도 시각 / 검색 빈 결과로 바꾸지 않음"]
     Embed --> Vector["4096차원·유한·0이 아닌 vector 검증"]
-    Vector --> Search["PGVectorStore / published_chunks만 / 확정 version·snapshot 쌍과 spec·schema / main·조문 시행일 ≤ 기준일 필터 후 top-k"]
-    Search --> Refresh["manifest·당일 확인 이력 다시 읽기 / 선택 source 서명 비교"]
+    Vector --> Search["PGVectorStore / published_chunks·published_reference_chunks / 같은 query vector로 각각 top-k / 고정 version·snapshot·spec·schema / 종류별 날짜·종료 필터"]
+    Search --> Merge["두 자료군의 cosine distance·ID로 정렬 / 통합 top-k / 임베딩 추가 호출 없음"]
+    Merge --> Refresh["manifest·당일 확인 이력 다시 읽기 / 선택 source 서명 비교"]
     Refresh -->|선택 상태 변경| Changed["not_ready / publication_changed / 부분 결과·자동 추가 호출 없음"]
     Refresh -->|동일| Check["각 ID의 manifest membership / source·version·raw hash·형식·날짜·유한 거리 재검사"]
     Check -->|불일치| Invalid["invalid_retrieval_result"]
@@ -1594,6 +1595,43 @@ flowchart TD
 - 기본 검색 범위는 신재생에너지 관련3종(`000299`, `003325`, `009474`)과 전기사업법·시행령·시행규칙(`001854`, `004692`, `008038`) 총6종이다. 검색은 요청한 집합 전체가 날짜·발행 조건을 충족해야 임베딩을 호출한다. 개별 출처 조회·인용 재검증의 `resolve_published_sources`는 이미 발행된 해당 인용을 읽는 경계이며 전체 질의의 준비 판정과 구분한다.
 - RAG-77은 로컬 개발 DB에서 추가3종의 공식 버전·원문을 수집하고 v3 청크530개를 발행했다(JSON2종·시행령 XML1종, 표제 등 미처리35구간 보존). 임베딩68회·검색 검증2회이며 새 프로세스 인덱싱 재실행은0회였다. 현재6종·781개 v3 청크가 준비됐고 v1 244행·v2 251행을 보존했다. 실제 검색의 출처 ID와 기준일 선택을 확인했으며 법률 의미 정확도를 평가한 결과는 아니다.
 - [test_retrieval.py](apps/api/tests/test_retrieval.py)는 실제 TLS PostgreSQL·pgvector에서 미준비·미공개·다른 source 제외·필터 후 top-k·날짜 경계·빈 결과·429·시간 초과·취소·모델 중 DB 비점유·검색 도중 snapshot 교체·동일 원문 날짜 재확인을 검사한다. 로컬 공식 자료 3개 snapshot의 실제 NVIDIA query 임베딩 검색도 별도 확인했다. 운영 DB 마이그레이션·AI 호출 활성화는 하지 않았다.
+
+### 규범·기관 안내의 통합 질의 경계
+
+[reference_retrieval.py](apps/api/src/law_rag_api/reference_retrieval.py)는 행정규칙33702·KNREC 주택지원 FAQ1쪽·공고6323의 완성된 publication을 선택한다. [question_service.py](apps/api/src/law_rag_api/question_service.py)는 검색·인용 검증에 같은 고정 참조 목록을 추가한다. `plan_search`는 사용자 날짜·사실을 그대로 보존하며 참조 목록의 자유 입력은 받지 않는다. 기존 국가 법령6종의 단독 검색/평가 조건도 명시적으로 유지할 수 있다.
+
+```mermaid
+flowchart TD
+    Service["run_question / 기존 날짜 정책·실행 그래프"] --> Scope["검색과 검증에 같은 고정 참조3종 추가 / 국가 법령6종 유지"]
+    Scope --> Select["resolve_published_sources / 국가 법령·참조 선택 결과 합치기"]
+    Select --> Reference["참조 manifest 규격·실제 공개 행 수 / 보관 raw 메타데이터 / 최신 observation"]
+    Reference --> Ambiguous{"최신 관측 동률·미공개 snapshot·일부 미준비인가"}
+    Ambiguous -->|예| Unready["not_ready / 모델0 / 이전 자료로 대체 없음"]
+    Ambiguous -->|아니요| Day["관측 KST 날짜가 요청일과 일치 / 행정규칙 reported_current·시행일 / 공고 게시일 확인"]
+    Day -->|현재 자료 날짜 미확인| Unready
+    Day -->|과거 미확인·시행/게시일 미래| Unsupported["empty unsupported_date / 현행으로 대체 없음"]
+    Day --> Complete["요청한 법령·참조 집합 전체 준비 확인 / DB 연결 반환"]
+    Complete --> One["query 임베딩1회 / 기존40RPM·전체 시간·취소 경계"]
+    One --> Searches["기존 두 PGVectorStore view 각각 검색 / FAQ 항목 기준일·게시일 ≤ 요청일 / closed 제외 후 top-k"]
+    Searches --> Combined["같은 모델·cosine metric / 거리·ID 정렬 후 통합 top-k / publication 재확인"]
+    Combined --> Pack["국가 법령 evidence_from_hit / 참조 reference_evidence_from_chunk / HTML 문단 좌표를 구분해 중복 제거"]
+    Pack --> Generate["기존 생성1회 / 공개 근거만 / legal와 날짜를 명시한 guidance 분리 / 첨부·현재 자격 미확인 안내"]
+    Generate --> Raw["인용한 snapshot만 읽기 / 정본 재파싱·정확한 청크·manifest hash·kind·quote·좌표 / 재확인"]
+    Raw --> Gate["기존 답변 gate / 출처 권한·날짜·종료 공고 거부 / 제한된 수치·안내 문구 검사"]
+    Gate --> Result["검증한 최종 Answer 또는 고정 실패 / 재생성·자동 fallback 없음"]
+    Source["Source GET / UUID·기준일"] --> Lookup["국가 법령 또는 참조 종류별 한 출처 publication 선택 / 다른 참조의 준비를 요구하지 않음"]
+    Lookup --> Read["고정 공개 view에서 해당 ID 읽기 / 모델0 / private raw 전체 미반환"]
+    Read --> Raw
+    Raw --> Detail["동일 버전·quote·실제 좌표의 SourceDetail / rank·distance 제외 / closed는 종료 정보로만 조회"]
+    Scope -. timeout·disconnect·caller 취소 .-> Cancel["기존 timeout·CancelledError 경계 / HTTP 세션·DB·PGEngine 정리 / 추가 호출 없음"]
+```
+
+- 참조 관측은 원문을 그날 확인했다는 뜻이며 기관 안내의 시행 기간·현재 자격을 증명하지 않는다. FAQ의 항목 날짜와 공고 게시일·종료 상태를 보존한다. 미확보 첨부·미지원 표/미디어를 읽은 근거로 바꾸지 않는다. 미확인 과거는 보수적으로 유보한다.
+- `legal`은 국가 법령·행정규칙만, `guidance`는 기관 자료만 연결한다. 안내 주장에는 실제 항목 기준일 또는 게시일의 ISO 날짜를 반드시 쓴다. 인용에 없는 수치/단위와 일부 명시적인 현재 지원 자격 단정 문구는 `unsupported_claim`으로 차단한다. 이 어휘 검사는 함의·조건·부정·개인 적용을 모두 판정하는 의미 검사기가 아니며 RAG-59 평가를 대신하지 않는다.
+- 원문 조회는 모델을 호출하지 않는다. 인용과 같은 manifest·분할 설정에서 실제 청크를 재생성하고 ID·hash·내용·좌표를 대조한다. 종료 공고는 출처 정보로 조회할 수 있지만 `Answered`의 현재 근거로 승인하지 않는다. HTML 전체의 숨은 필드·비밀값은 공개하지 않는다.
+- 새 서비스·migration·의존성·임베딩 호출·자동 수집을 추가하지 않았다. 운영 DB migration·Production AI 활성화는 이 변경에 포함하지 않는다. 웹의 새 유형 표시·수용은 후속 RAG-80에서 처리한다.
+- 실제 NVIDIA query 임베딩1회로 국가 법령·행정규칙·FAQ의 혼합12개 근거를 약1.4초에 검색하고 정본 인용 검증을 통과했다(의미 평가는 아님). 실제 로컬 HTTP→NVIDIA→공식 개발 DB→법률 답변은 모델2회·약7.1초로 통과했고 세 참조 종류의 Source GET도200·정확한 인용 구간을 확인했다. 포괄적 설치 질문의502와 추가 진단의504 timeout은 성공으로 집계하지 않는다. 생성 시간 초과는2회 호출 뒤 자동 재생성 없이 종료됐다. 이 사례의 답변 품질·지연은 후속 의미/성능 평가 대상이다.
+- [test_reference_retrieval.py](apps/api/tests/test_reference_retrieval.py)는 실제 DB에서 혼합 순위·단일 query 임베딩·기준일 필터 전 top-k·종료 자료 제외·현재성/미준비/동률·조회 중 publication 교체·정본 변조·같은 Source GET·기관 안내 역할과 제한된 수치/단정 차단을 검사한다. 기존 HTTP 질문/취소 검사도 실제 참조 publication을 함께 준비해 검사한다.
 
 ### 라이브러리와 독립된 근거 묶음
 
@@ -1751,7 +1789,7 @@ flowchart TD
 ### 보관 원문에 대한 인용 구조 검증
 
 [citations.py](apps/api/src/law_rag_api/citations.py)의 `verify_citations`는 인용한 청크를
-보관 JSON/XML에서 재생성해 대조한다. 법률 주장의 타당성·원문이 실제 주장을 함의하는지까지
+보관 JSON/XML/HTML에서 재생성해 대조한다. 법률 주장의 타당성·원문이 실제 주장을 함의하는지까지
 자동 승인하지 않으며 `CitationCheck.kind=structural`로 구분한다.
 
 ```mermaid
@@ -1764,7 +1802,7 @@ flowchart TD
     Select -->|인용 snapshot 교체| Changed["source_changed / 인용 공개 거부"]
     Select --> Read["해당 snapshot raw·형식·최초 수집 시각 / MST·공포일 / 짧은 DB 읽기"]
     Read --> Release["DB 연결 반환 후 / raw SHA256·version·형식·법령 메타데이터 검사"]
-    Release --> Rebuild["기존 JSON/XML parser + chunk_law / manifest의 max_chars·overlap / ID 집합·정렬 ID hash 일치"]
+    Release --> Rebuild["국가 법령 parser+chunk_law 또는 참조 parser+chunk_reference / HTML 재투영·원문 좌표 확인 / manifest 분할 설정·ID 집합·정렬 ID hash 일치"]
     Rebuild --> Canonical["evidence_from_hit / 보관 원문의 quote·조항·정규화/필드 위치·canonical URL·source facts 재생성"]
     Canonical --> Compare{"모든 근거 필드 일치 / 미래 확인 시각 아님 / 인용 ID가 manifest 구성원"}
     Compare -->|아니요| Reject
@@ -1804,7 +1842,7 @@ flowchart TD
     Draft -->|과거인데 current_date 선택| Date["NeedsClarification / 사건 날짜 확인"]
     Draft --> Cite{"인용 구조 결과 valid"}
     Cite -->|아니요| Reject["ValidationDecision invalid_citation / Answer 없음"]
-    Cite -->|예| Scope{"초기 미수집 자료 유형 명시 / 조례·자치법규·판례·대법원·행정규칙"}
+    Cite -->|예| Scope{"미수집 자료 유형 명시 / 조례·자치법규·판례·대법원"}
     Scope -->|예| Out["고정 OutOfScope 안내 / 모델의 자유형 법률 결론을 설명으로 공개하지 않음"]
     Scope -->|아니요| Status{"초안 상태"}
     Status -->|추가 사실| Ask["NeedsClarification / 필요한 질문 / 사실 추정 없음"]
@@ -1813,7 +1851,9 @@ flowchart TD
     Status -->|answered| IDs["실제 인용 canonical 근거만 / ID 집합 완전 일치·중복 없음·지원 source / 같은 source 다른 버전 검사"]
     IDs -->|불일치| Reject
     IDs -->|동일 source 버전 충돌| Conflict["InsufficientEvidence conflicting_sources"]
-    IDs -->|통과| Answer["Answered / 주장·canonical 근거 / UUID·기준일 고정 / 기존 날짜·인용 계약 재검사"]
+    IDs -->|통과| Lexical["인용에 없는 숫자·단위 거부 / 기관 안내는 실제 항목·게시 날짜 명시 / 제한된 현재 자격 단정 문구 거부"]
+    Lexical -->|실패| UnsupportedClaim["unsupported_claim / Answer 없음 / 의미 평가 통과로 간주하지 않음"]
+    Lexical -->|통과| Answer["Answered / 주장·canonical 근거 / UUID·기준일 고정 / 기존 날짜·인용 계약 재검사"]
     Answer -->|계약 실패| Reject
     Empty --> Accept["accepted ValidationDecision / 비답변 결과도 명시적 Answer"]
     Future --> Accept

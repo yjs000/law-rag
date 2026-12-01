@@ -24,7 +24,7 @@ def settings():
 def test_http_question_and_source_share_persisted_snapshot_and_exact_quote(
     corpus, collect, monkeypatch
 ):
-    prepare_scope(corpus, collect)
+    prepare_scope(corpus, collect, include_references=True)
     calls = install_models(monkeypatch)
     with TestClient(create_app(settings())) as api:
         response = api.post(

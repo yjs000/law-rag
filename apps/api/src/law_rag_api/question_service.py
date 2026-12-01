@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from .nvidia_embeddings import BoundedNVIDIAEmbeddings
 from .nvidia_generation import BoundedNVIDIAGeneration
 from .provider_budget import open_provider_budget
 from .question_admission import question_slot
+from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .retrieval import retrieve_published
 from .search_policy import SearchConditions
 from .settings import Settings
@@ -48,6 +50,7 @@ async def run_question(
         generator = BoundedNVIDIAGeneration(settings, admission)
 
         async def search(conditions: SearchConditions, seconds: float) -> EvidencePack:
+            conditions = replace(conditions, reference_source_keys=REFERENCE_SOURCE_KEYS)
             result = await retrieve_published(
                 conditions,
                 database_url=database_url,
@@ -64,6 +67,7 @@ async def run_question(
         async def validate(
             request: UUID, conditions: SearchConditions, pack: EvidencePack, draft: AnswerDraft
         ) -> ValidationDecision:
+            conditions = replace(conditions, reference_source_keys=REFERENCE_SOURCE_KEYS)
             citations = await verify_citations(conditions, pack, draft, database_url=database_url)
             return decide_answer(request, conditions, pack, draft, citations)
 

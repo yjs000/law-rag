@@ -1,6 +1,7 @@
 """Read-only source excerpts, tied to published IDs and persisted raw provenance."""
 
 import asyncio
+from dataclasses import replace
 from datetime import date, datetime
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from .citations import verify_evidence
 from .contracts import CalendarDate, Contract, QuestionRequest
 from .database import create_async_database_engine, schema_is_missing
 from .evidence_pack import SourceEvidence, pack_evidence
+from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .retrieval import RetrievalResult, SearchHit, resolve_published_sources
 from .search_policy import SearchConditions, plan_search
 
@@ -48,20 +50,37 @@ async def lookup_source(
         raise SourceLookupError("source_store_unavailable") from None
     try:
         async with asyncio.timeout(15):
-            selection = await resolve_published_sources(engine, conditions)
-            if selection.status != "ready":
-                raise SourceLookupError("source_not_ready")
-            selected = next(
-                (item for item in selection.sources if str(identifier) in item.chunk_ids), None
-            )
+            selected = None
+            any_ready = False
+            table = "published_chunks"
+            for scope, candidate_table in (
+                (conditions, "published_chunks"),
+                *(
+                    (
+                        replace(conditions, source_ids=(), reference_source_keys=(key,)),
+                        "published_reference_chunks",
+                    )
+                    for key in REFERENCE_SOURCE_KEYS
+                ),
+            ):
+                selection = await resolve_published_sources(engine, scope)
+                if selection.status != "ready":
+                    continue
+                any_ready = True
+                selected = next(
+                    (item for item in selection.sources if str(identifier) in item.chunk_ids), None
+                )
+                if selected is not None:
+                    conditions, table = scope, candidate_table
+                    break
             if selected is None:
-                raise SourceLookupError("source_not_found")
+                raise SourceLookupError("source_not_found" if any_ready else "source_not_ready")
             async with engine.connect() as connection:
                 row = (
                     await connection.execute(
-                        text("""
+                        text(f"""
                     SELECT content,langchain_metadata,embedding_spec,version_id,snapshot_id
-                    FROM retrieval.published_chunks WHERE langchain_id=:id
+                    FROM retrieval.{table} WHERE langchain_id=:id
                 """),
                         {"id": identifier},
                     )
