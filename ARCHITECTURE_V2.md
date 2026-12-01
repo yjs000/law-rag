@@ -377,8 +377,8 @@ flowchart TD
     Original --> Kind{"자료 종류"}
     Kind -->|법령·행정규칙| Rule["실제 자료 시행일·적용 종료일 / 미확인 종료일은 미확인 표시"]
     Kind -->|공식 안내·사업 공고| Agency["게시일·항목 기준일·모집 상태 / 실제 값만 표시 / 법령 시행일·조문 만들지 않음"]
-    Agency --> Limits["해당 날짜 당시의 안내 / 현재 신청 자격·접수 별도 확인 / 공고 첨부 내용 미확인 명시"]
-    Rule --> Official["종류에 맞는 공식 원문 링크 / 버전·자료 식별자는 더보기"]
+    Agency --> Limits["해당 날짜 당시의 안내 / 현재 신청 자격·접수 별도 확인 / 첨부 미확인 / 내부 namespace·raw hash 미표시"]
+    Rule --> Official["종류에 맞는 공식 원문 링크 / 법령·행정규칙만 공식 버전·번호 더보기"]
     Limits --> Official
     Mount --> HasURL{"API 주소 있음"}
     HasURL -->|아니요| NoAPI["연결 준비 상태 / 추가 HTTP 없음 / 인용은 유지"]

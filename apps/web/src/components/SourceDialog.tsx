@@ -230,15 +230,21 @@ export function SourceDialog({
           원문 정보 다시 확인
         </button>
       ) : null}
-      <details>
-        <summary>자료 정보 더보기</summary>
-        <dl className="source-info">
-          <dt>자료 버전 번호</dt>
-          <dd>{evidence.version}</dd>
-          <dt>{normative ? '공식 자료 번호' : '자료 식별 번호'}</dt>
-          <dd>{evidence.source_id}</dd>
-        </dl>
-      </details>
+      {normative ? (
+        <details>
+          <summary>자료 정보 더보기</summary>
+          <dl className="source-info">
+            <dt>자료 버전 번호</dt>
+            <dd>{evidence.version}</dd>
+            <dt>공식 자료 번호</dt>
+            <dd>
+              {kind === 'administrative_rule'
+                ? evidence.source_id.split(':')[1]
+                : evidence.source_id}
+            </dd>
+          </dl>
+        </details>
+      ) : null}
     </dialog>
   )
 }
