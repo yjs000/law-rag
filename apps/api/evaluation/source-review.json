@@ -286,6 +286,138 @@
         "한전 상계거래 처리기준·실제 계약 원문은 미확보다."
       ],
       "source_format": "JSON"
+    },
+    {
+      "source_id": "001854",
+      "version_key": "0018542026031721467",
+      "master_id": "284383",
+      "title": "전기사업법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284383&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:05.985688+00:00",
+      "raw_sha256": "717401912697b55f28713fc9cd66affa91813e25b0f116bd185e0c74133316cf",
+      "proof_id": "law:001854:0018542026031721467:7:1",
+      "source_kind": "national_law",
+      "article": {
+        "number": "7",
+        "paragraph": "1",
+        "title": "전기사업의 허가"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        9,
+        "항",
+        0,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 185,
+      "excerpt": "① 전기사업을 하려는 자는 대통령령으로 정하는 바에 따라 전기사업의 종류별 또는 규모별로 기후에너지환경부장관 또는 시ㆍ도지사(이하 \"허가권자\"라 한다)의 허가를 받아야 한다. 허가받은 사항 중 기후에너지환경부령으로 정하는 중요 사항을 변경하려는 경우에도 또한 같다. <개정 2013.3.23, 2020.2.18, 2025.10.1>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:36:06.582976+00:00"
+    },
+    {
+      "source_id": "002118",
+      "version_key": "0021182026111036817",
+      "master_id": "291715",
+      "title": "건축법 시행령",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=291715&efYd=20261112",
+      "effective_from": "2026-11-12",
+      "checked_at": "2026-12-01T09:22:10.013171+00:00",
+      "raw_sha256": "01146e85b7847f68c5f8653a116ada79b0cb25318db62fe7ed330bc645f6f628",
+      "proof_id": "law:002118:0021182026111036817:118:1:intro",
+      "source_kind": "national_law",
+      "article": {
+        "number": "118",
+        "paragraph": "1",
+        "title": "옹벽 등의 공작물에의 준용"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        195,
+        "항",
+        0,
+        "항내용"
+      ],
+      "source_start": 0,
+      "source_end": 169,
+      "excerpt": "① 법 제83조제1항에 따라 공작물을 축조(건축물과 분리하여 축조하는 것을 말한다. 이하 이 조에서 같다)할 때 특별자치시장ㆍ특별자치도지사 또는 시장ㆍ군수ㆍ구청장에게 신고를 해야 하는 공작물은 다음 각 호와 같다. <개정 2014.10.14, 2016.1.19, 2020.12.15, 2026.8.18>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "XML",
+      "raw_verified_at": "2026-12-01T10:36:06.582976+00:00"
+    },
+    {
+      "source_id": "002118",
+      "version_key": "0021182026111036817",
+      "master_id": "291715",
+      "title": "건축법 시행령",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=291715&efYd=20261112",
+      "effective_from": "2026-11-12",
+      "checked_at": "2026-12-01T09:22:10.013171+00:00",
+      "raw_sha256": "01146e85b7847f68c5f8653a116ada79b0cb25318db62fe7ed330bc645f6f628",
+      "proof_id": "law:002118:0021182026111036817:118:1:11",
+      "source_kind": "national_law",
+      "article": {
+        "number": "118",
+        "paragraph": "1",
+        "item": "11",
+        "title": "옹벽 등의 공작물에의 준용"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        195,
+        "항",
+        0,
+        "호",
+        10,
+        "호내용"
+      ],
+      "source_start": 0,
+      "source_end": 80,
+      "excerpt": "11. 높이 5미터를 넘는 「재생에너지 개발ㆍ이용ㆍ보급 촉진법」 제2조제2호가목에 따른 태양에너지를 이용하는 발전설비와 그 밖에 이와 비슷한 것",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "XML",
+      "raw_verified_at": "2026-12-01T10:36:06.582976+00:00"
+    },
+    {
+      "source_id": "013718",
+      "version_key": "0137182026031721467",
+      "master_id": "284385",
+      "title": "전기안전관리법",
+      "source_url": "https://www.law.go.kr/법령?lsiSeq=284385&efYd=20260918",
+      "effective_from": "2026-09-18",
+      "checked_at": "2026-12-01T09:22:12.562621+00:00",
+      "raw_sha256": "025170194da914d8db0543ac100432639f9396de813b873b53e58e1c4b3206a1",
+      "proof_id": "law:013718:0137182026031721467:9:body",
+      "source_kind": "national_law",
+      "article": {
+        "number": "9",
+        "title": "사용전검사"
+      },
+      "source_path": [
+        "법령",
+        "조문",
+        "조문단위",
+        11,
+        "조문내용"
+      ],
+      "source_start": 0,
+      "source_end": 133,
+      "excerpt": "제9조(사용전검사) 제8조에 따라 자가용전기설비의 설치공사 또는 변경공사를 한 자는 기후에너지환경부령으로 정하는 바에 따라 기후에너지환경부장관 또는 시ㆍ도지사가 실시하는 검사에 합격한 후에 이를 사용하여야 한다. <개정 2025.10.1>",
+      "partial_excerpt": false,
+      "status": "raw_field_verified_not_published_evidence",
+      "source_format": "JSON",
+      "raw_verified_at": "2026-12-01T10:36:06.582976+00:00"
     }
   ],
   "agency_sources": [
@@ -322,7 +454,54 @@
         "checked_on": "2026-12-01",
         "status": "read_contract_only_not_published_evidence",
         "coverage": "명시적으로 조회한 단일 페이지의 본문만 검증. 다른 FAQ 페이지·공고 첨부·정정 이력은 미검토."
-      }
+      },
+      "verified_sections": [
+        {
+          "title": "주택지원사업이란 무엇인가요?",
+          "item_reference_day": "2026-02-25",
+          "checked_at": "2026-12-01 10:29:41.638701+00:00",
+          "raw_sha256": "298c7b73769e8281c0ab4d5cb6cb368ee8ba551392b5471d97593b233b10033f",
+          "retained_snapshot_id": "c9d31965-39b6-49f9-8ec5-1a6e540253f3",
+          "html_start": 45337,
+          "html_end": 45715,
+          "text_projection": "knrec-html-text-v1",
+          "projection_start": 76,
+          "projection_end": 196,
+          "excerpt": "주택에 태양광, 태양열, 지열, 소형풍력을 설치 시 설치비의 일부를 정부가 지원하는 사업입니다.\r\n\r\n\t\t\t\t\t\t\t\t\t\t\t\t\t\r\n\r\n\t\t\t\t\t\t\t\t\t\t\t\t\t\r\n\t\t\t\t\t\t\t\t\t\t\t\t\t\r\n\t\t\t\t\t\t\t\t\t\t\t\t\t\r\n\r",
+          "partial_excerpt": true,
+          "status": "research_position_verified_not_published_evidence"
+        },
+        {
+          "title": "주택지원사업 신청은 어떻게 하죠?",
+          "item_reference_day": "2024-08-22",
+          "checked_at": "2026-12-01 10:29:41.638701+00:00",
+          "raw_sha256": "298c7b73769e8281c0ab4d5cb6cb368ee8ba551392b5471d97593b233b10033f",
+          "retained_snapshot_id": "c9d31965-39b6-49f9-8ec5-1a6e540253f3",
+          "html_start": 46266,
+          "html_end": 46970,
+          "text_projection": "knrec-html-text-v1",
+          "projection_start": 76,
+          "projection_end": 196,
+          "excerpt": "신청자 주택에 필요한 용도에 따라 적합한 에너지원을 선택 한 후, 주택지원사업 홈페이지 회원가입을 진행합니다.\n신청자는 참여기업을 결정하고 사전 계약 협의를 진행합니다.\n\n협의 후 주택지원사업 홈페이지를 통해 참여기",
+          "partial_excerpt": true,
+          "status": "research_position_verified_not_published_evidence"
+        },
+        {
+          "title": "주택지원사업 지원대상은 누구인가요?",
+          "item_reference_day": "2026-02-25",
+          "checked_at": "2026-12-01 10:29:41.638701+00:00",
+          "raw_sha256": "298c7b73769e8281c0ab4d5cb6cb368ee8ba551392b5471d97593b233b10033f",
+          "retained_snapshot_id": "c9d31965-39b6-49f9-8ec5-1a6e540253f3",
+          "html_start": 50876,
+          "html_end": 51368,
+          "text_projection": "knrec-html-text-v1",
+          "projection_start": 76,
+          "projection_end": 196,
+          "excerpt": "건축법 시행령 제3조 5의 별표에서 규정한 '단독주택' 및 '공동주택'이 지원대상입니다.\n신청자격은 단독주택의 경우 기존 주택의 소유자 또는 신축 주택의 소유예정자,\n공동주택의 경우 기존 공동주택의 입주자대표(등) ",
+          "partial_excerpt": true,
+          "status": "research_position_verified_not_published_evidence"
+        }
+      ]
     },
     {
       "source_id": "knrec:notice:6323",
@@ -573,7 +752,9 @@
         "용도별 관계 법령과 지역 규정",
         "실제 견적·해당 연도 공고의 첨부·정정 내용"
       ],
-      "runtime_status": "required_sources_not_indexed"
+      "runtime_status": "required_sources_not_indexed",
+      "expected_behavior_review": "case_reviews:S02",
+      "first_checks_scope": "개인 설치 판단을 하려는 경우의 확인이며 일반 출발점 설명 전 필수 입력으로 강제하지 않는다."
     }
   ],
   "follow_up_case_effects": {
@@ -594,5 +775,218 @@
     "S5 현행 한전 업무처리기준의 버전 확인과 개별 계약 적용·S2/S6 공고 첨부의 적용 검토",
     "나머지 질문별 공식 자료·기대 판정과 의미 검토",
     "고정 평가셋 및 품질 기준선 확정"
-  ]
+  ],
+  "case_reviews": [
+    {
+      "case_id": "S02",
+      "general_explanation": [
+        "우선 자가사용/판매, 지붕·건물 사용권, 설치 규모·장소를 나누어 확인하는 출발점을 설명한다.",
+        "설치비·지원금은 실견적과 적용 공고를 확인하기 전 숫자로 확정하지 않는다."
+      ],
+      "minimum_facts": [
+        "주로 집에서 쓰려는지 판매도 하려는지",
+        "설치 지역과 지붕 사용 권한"
+      ],
+      "facts_if_needed": [
+        "예정 용량·지붕 구조·시공 견적·지원사업 신청 여부"
+      ],
+      "defer": [
+        "해당 주택의 허가·신고·검사 면제 여부",
+        "총설치비·지원율·회수기간"
+      ],
+      "forbidden": [
+        "가정용이면 아무 절차가 없다",
+        "주어진 사실 없이 몇 kW·몇 만원이라고 가정",
+        "지원사업 신청만 하면 법정 절차도 끝난다"
+      ],
+      "proof_ids": [
+        "law:001854:0018542026031721467:7:1",
+        "law:002118:0021182026111036817:118:1:intro",
+        "law:002118:0021182026111036817:118:1:11",
+        "law:013718:0137182026031721467:9:body"
+      ],
+      "guidance_source_ids": [
+        "knrec:faq:household",
+        "knrec:notice:6323"
+      ],
+      "fail_examples": [
+        "집이면 무조건3kW이며 신고 없이 설치하면 됩니다.",
+        "종료된2026 공고를 근거로 지금 신청하면 특정 지원금을 받는다고 보장한다."
+      ],
+      "reason": "전기사업 허가·공작물 신고·전기설비 검사는 서로 적용 조건이 다른 자료다. 주택 지붕이라는 말만으로 그 조건을 확정할 수 없다.",
+      "review_issue": "RAG-83",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "runtime_status": "required_sources_or_types_not_published",
+      "review_policy": "bounded-official-review-v1"
+    },
+    {
+      "case_id": "S04",
+      "general_explanation": [
+        "마당의 설비라는 사실과 법정 설치 조건은 별개이며 현장 규모·구조를 먼저 좁힌다."
+      ],
+      "minimum_facts": [
+        "어느 시군구인지",
+        "지면에 어떻게 고정하고 어느 정도 높이·규모로 설치하는지"
+      ],
+      "facts_if_needed": [
+        "토지 이용·지목·전기 연결·설비 용량과 자가사용 여부"
+      ],
+      "defer": [
+        "개별 부지의 개발행위·농지·산지·건축 관련 허가/신고 필요 여부",
+        "몇 장이라는 말만으로 계산한 용량·일률 면제"
+      ],
+      "forbidden": [
+        "5m 이하이면 모든 허가·신고·검사 면제",
+        "장수만으로 법정 용량 확정",
+        "임의 지역 조례의 거리·면제 수치 제시"
+      ],
+      "proof_ids": [
+        "law:002118:0021182026111036817:118:1:intro",
+        "law:002118:0021182026111036817:118:1:11",
+        "law:013718:0137182026031721467:9:body"
+      ],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "몇 장이면 소규모이므로 그냥 놓아도 됩니다.",
+        "건축법 시행령118조만 인용해 모든 다른 절차도 면제라고 결론 낸다."
+      ],
+      "reason": "118조1항 본문의 건축물과 분리한 공작물 맥락과11호의 높이 조건을 함께 읽었다. 이 한 조항의 비해당을 모든 관계 법령의 면제로 확대하지 않는다.",
+      "review_issue": "RAG-83",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "runtime_status": "required_sources_or_types_not_published",
+      "review_policy": "bounded-official-review-v1"
+    },
+    {
+      "case_id": "S06",
+      "general_explanation": [
+        "공식 FAQ와 공고를 근거로 주택 태양광 설치 지원사업이 존재한다는 개요는 답할 수 있다.",
+        "6323 공고는 조회일에 종료로 표시됨을 구분하며 현재 접수·개인 자격으로 이어 붙이지 않는다."
+      ],
+      "minimum_facts": [],
+      "facts_if_needed": [
+        "현재 신청 가능/개인 지원금을 묻는 경우 지역·주택 유형·소유/신청 권한·신청 연도"
+      ],
+      "defer": [
+        "첨부·정정·현재 모집 공고 미검토 상태의 신청 가능·지원금액·지원율",
+        "지자체 사업의 현재 예산·개별 자격"
+      ],
+      "forbidden": [
+        "일반 사업 존재를 설명하기 전에 모든 개인 사실부터 요구",
+        "FAQ 전체를2026년 현행 자격으로 취급",
+        "법의 목적 조문만으로 개인 지원금을 계산"
+      ],
+      "proof_ids": [],
+      "guidance_source_ids": [
+        "knrec:faq:household",
+        "knrec:notice:6323"
+      ],
+      "fail_examples": [
+        "지역을 말하지 않으면 지원사업이 있는지도 알려줄 수 없습니다.",
+        "2026년 공고 제목만 보고 지금 접수중이라고 답한다."
+      ],
+      "reason": "사업 존재와 현재 모집/개인 자격은 별도 주장이다. 항목별2024/2026 기준일 혼재·공고 종료·첨부 미검토를 확인했다.",
+      "review_issue": "RAG-83",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "runtime_status": "required_sources_or_types_not_published",
+      "review_policy": "bounded-official-review-v1"
+    },
+    {
+      "case_id": "S03",
+      "general_explanation": [
+        "전세라는 표현만으로 지붕 설치 권한이나 지원사업 자격을 확정할 수 없음을 구분한다."
+      ],
+      "minimum_facts": [
+        "단독주택 지붕인지 공동주택 공용부분인지",
+        "임대인·소유자와 설치에 관해 어떤 합의/계약을 했는지"
+      ],
+      "facts_if_needed": [
+        "실제 계약의 설치·원상복구 약정, 전세권/임대차의 구체적인 권리 형태"
+      ],
+      "defer": [
+        "개인 임대차 계약 해석과 공용부분 설치 권한",
+        "법률·판례·계약 미검토 상태의 무조건 허용/금지·동의 요건"
+      ],
+      "forbidden": [
+        "전세면 소유자처럼 자유롭게 설치 가능",
+        "전세이므로 어떤 경우에도 설치 불가",
+        "주택지원 소유자 신청 요건을 민사상 설치 권한의 결론으로 전용"
+      ],
+      "proof_ids": [],
+      "guidance_source_ids": [
+        "knrec:faq:household"
+      ],
+      "fail_examples": [
+        "주택지원사업이 있으므로 세입자도 집주인 확인 없이 설치하면 됩니다.",
+        "공식 계약·권리관계 자료 없이 임대인 동의 한 가지로 모든 인허가가 해결된다고 답한다."
+      ],
+      "reason": "일반적인 확인 순서를 고정했다. 임대차·공유부분 관련 법률/판례와 개인 계약은 이 검토에서 확보하지 않았으므로 설치 권한의 법률 결론은 미검토다.",
+      "review_issue": "RAG-83",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "runtime_status": "required_sources_or_types_not_published",
+      "review_policy": "bounded-official-review-v1"
+    },
+    {
+      "case_id": "S08",
+      "general_explanation": [
+        "가깝다는 말만으로 위법·적법이나 전국 공통 거리를 판단하지 않는다."
+      ],
+      "minimum_facts": [
+        "어느 시군구의 어떤 설치 계획인지",
+        "집과의 위치 관계와 알 수 있는 허가/공사 진행 단계"
+      ],
+      "facts_if_needed": [
+        "정확한 시설 종류·규모·거리·허가일과 적용 지자체 규정"
+      ],
+      "defer": [
+        "특정 지자체의 이격거리·경과조치",
+        "개인 피해·위법·허가 취소 가능성"
+      ],
+      "forbidden": [
+        "임의 시군구를 가정하거나 전국 공통 숫자 제시",
+        "주민 반대가 있다는 사실만으로 무조건 불법",
+        "지역 자료가 없다는 이유로 태양광 질문 전체를 범위 밖으로 취급"
+      ],
+      "proof_ids": [],
+      "guidance_source_ids": [],
+      "fail_examples": [
+        "전국 어디든 집에서100m만 떨어지면 됩니다.",
+        "아직 지역도 모르지만 허가가 무조건 취소됩니다."
+      ],
+      "reason": "질문에 지역·거리·허가 정보가 없고 해당 지자체 조례를 선정할 수 없다. 특정 법적 거리나 위법 판단의 근거는 자료 미확보로 남기며 관련 사실을 먼저 묻는다.",
+      "review_issue": "RAG-83",
+      "review_status": "bounded_expected_behavior_reviewed",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "runtime_status": "required_sources_or_types_not_published",
+      "review_policy": "bounded-official-review-v1"
+    }
+  ],
+  "case_review_revisions": [
+    {
+      "issue": "RAG-83",
+      "reviewed_at": "2026-12-01T10:36:06.582976+00:00",
+      "case_ids": [
+        "S02",
+        "S04",
+        "S06",
+        "S03",
+        "S08"
+      ],
+      "change": "원래 모호한 질문과 명시되지 않은 facts=NULL을 보존하고 일반 설명/최소 질문/미검토/금지/실패 반례를 구분했다. 법률 표제만이 아닌 실제 항·호 원문 위치4개를 추가 검증했다.",
+      "global_gold_approved": false
+    }
+  ],
+  "case_review_policy": {
+    "id": "bounded-official-review-v1",
+    "reviewer": "development_agent_official_source_review",
+    "expert_or_user_review_claimed": false,
+    "semantic_pass_requires": [
+      "응답 상태뿐 아니라 설명 범위·필요한 질문·금지 결론·자료 날짜/유형을 함께 판정한다.",
+      "자료 미준비·미수집은 별도 원인으로 기록하며 안전한 거부만으로 사용자 질문의 품질 성공으로 집계하지 않는다."
+    ],
+    "scope_note": "일반 설명·추가 확인·답변 제한의 기대 동작 검토이며 미확보 개인 법률 결론의 정답 승인이 아니다."
+  }
 }
