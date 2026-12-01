@@ -68,7 +68,7 @@ _FACT_QUESTIONS: dict[ClarificationField, str] = {
     "distance": "집에서 얼마나 떨어진 곳에 설치되는지, 설치 위치와 규모를 아시는 만큼 알려 주세요.",
     "reported_rule": "어떤 허가나 신고가 면제된다는 말을 들으셨나요? "
     "알고 계신 용량이나 안내 출처도 알려 주세요.",
-    "installation_form": "설비의 대략적인 높이와 땅에 고정하는 방식은 어떻게 생각하고 계신가요? "
+    "installation_form": "설비의 대략적인 높이와 지지·고정 방식은 어떻게 되나요? "
     "모르면 아시는 만큼만 알려 주세요.",
 }
 
@@ -399,6 +399,23 @@ def decide_answer(
             elif re.search(r"(?:전세|월세).{0,12}(?:사는|살고|사는데)|세입자", conditions.query):
                 ownership_field: ClarificationField = "ownership"
                 fields = (ownership_field, *(name for name in fields if name != "ownership"))[:3]
+            elif (
+                re.search(r"들었|들어봤|들은|들어본|하더라|한다고\s*해", conditions.query)
+                and re.search(
+                    r"면제|허가|신고|기준|몇\s*킬로|그냥\s*(?:해도|설치)", conditions.query
+                )
+                and not re.search(r"안\s*들|못\s*들|들은.{0,8}없|들어본.{0,8}없", conditions.query)
+            ):
+                # Clarify the reported rule, without assuming an installation plan or unit.
+                reported_field: ClarificationField = "reported_rule"
+                fields = (
+                    reported_field,
+                    *(
+                        name
+                        for name in fields
+                        if name in {"purpose", "region", "stage", "event_date"}
+                    ),
+                )[:3]
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,

@@ -711,7 +711,7 @@ def test_exact_quantity_spellings_preserve_value_dimension_and_sign(
         (
             "installation_form",
             "마당에 태양광 몇 장 놓고 집에서 쓰려고 하는데 그냥 설치해도 되나요?",
-            "설비의 대략적인 높이와 땅에 고정하는 방식",
+            "설비의 대략적인 높이와 지지·고정 방식",
         ),
         (
             "stage",
@@ -752,3 +752,43 @@ def test_explicit_solar_exception_is_preserved_in_korean_unit_spelling(context):
     )
     assert _solar_exception_mismatch("태양광 발전설비는 10kW 이하입니다.", [source])
     assert not _solar_exception_mismatch("태양광 발전설비는 1000킬로와트 이하입니다.", [source])
+
+
+@pytest.mark.parametrize(
+    ("query", "reported_first"),
+    [
+        ("태양광 몇 킬로까지는 그냥 해도 된다고 들었는데 맞나요?", True),
+        ("태양광 허가가 면제된다고 들었는데 무슨 말인가요?", True),
+        ("마당에 태양광을 설치하고 싶은데 어떻게 시작하나요?", False),
+        ("태양광 허가가 면제된다는 말은 들어본 적 없어요. 설치하려면요?", False),
+    ],
+)
+def test_heard_threshold_clarifies_the_reported_rule_without_assuming_a_project(
+    context, query, reported_first
+):
+    generated = AnswerDraft.model_validate(
+        draft(
+            status="needs_clarification",
+            claims=[],
+            questions=["installation_form", "ownership", "purpose"],
+        )
+    )
+    conditions = replace(
+        plan_search(context[0], now=context[1].items[0].source_checked_at), query=query
+    )
+    result = decide(context, generated=generated, conditions=conditions)
+    assert result.code == "accepted"
+    assert result.answer.questions[0].startswith("어떤 허가나 신고") == reported_first
+    if reported_first:
+        assert len(result.answer.questions) == 2
+        assert "직접 쓰실" in result.answer.questions[1]
+
+
+def test_installation_form_question_does_not_assume_ground_or_the_users_plan(context):
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["installation_form"])
+    )
+    result = decide(context, generated=generated)
+    assert "지지·고정 방식" in result.answer.questions[0]
+    assert "땅에" not in result.answer.questions[0]
+    assert "생각하고" not in result.answer.questions[0]
