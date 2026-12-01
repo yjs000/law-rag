@@ -373,13 +373,19 @@ flowchart TD
 ```mermaid
 flowchart TD
     Click["인용 버튼 / 원래 trigger 요소 저장 / Evidence·as_of를 React selected에 보관"] --> Mount["SourceDialog mount / Query key source·API URL·evidence_id·as_of / native showModal"]
-    Mount --> Original["선택한 답변의 quote·법령·조문·기준일·시행일·공식 링크를 즉시 표시 / model 주장과 구분"]
+    Mount --> Original["선택한 quote·자료 종류·실제 제목·조문 또는 문단 label·기준일·공식 링크를 즉시 표시 / 모델 주장과 구분"]
+    Original --> Kind{"자료 종류"}
+    Kind -->|법령·행정규칙| Rule["실제 자료 시행일·적용 종료일 / 미확인 종료일은 미확인 표시"]
+    Kind -->|공식 안내·사업 공고| Agency["게시일·항목 기준일·모집 상태 / 실제 값만 표시 / 법령 시행일·조문 만들지 않음"]
+    Agency --> Limits["해당 날짜 당시의 안내 / 현재 신청 자격·접수 별도 확인 / 공고 첨부 내용 미확인 명시"]
+    Rule --> Official["종류에 맞는 공식 원문 링크 / 버전·자료 식별자는 더보기"]
+    Limits --> Official
     Mount --> HasURL{"API 주소 있음"}
     HasURL -->|아니요| NoAPI["연결 준비 상태 / 추가 HTTP 없음 / 인용은 유지"]
     HasURL -->|예| Query["TanStack Query / signal 소비 / 자동 retry·focus/reconnect refetch 없음 / 공개 법률 자료만 cache"]
     Query --> Get["lookupSource / encode ID·as_of / GET sources / HTTP20초·no-store·취소 / 모델0회"]
-    Get --> Parse["sourceDetailSchema strict / 날짜·UUID·hash 형식·JSON/XML / 위치 단조·원문 길이·unit path prefix·article hierarchy"]
-    Parse --> Match{"답변과 동일 as_of / 근거ID·source·버전·제목·URL·시행기간·quote·조문/span"}
+    Get --> Parse["sourceDetailSchema strict / 날짜·UUID·hash·JSON/XML/HTML / 필드 또는 HTML 투영 좌표 / 기관 자료의 가짜 조문·시행일·현행 확인 거부"]
+    Parse --> Match{"선택과 동일 as_of / ID·종류·버전·제목·URL·시행기간·게시/항목 날짜·상태·quote·조문/문단/span"}
     Match -->|아니요| Invalid["고정 invalid_response / 받은 다른 quote 비공개 / 선택 인용 유지"]
     Match -->|예| Success["검증된 SourceDetail / 인용·버전 재확인 상태 / 한국 시간 자료 확인일"]
     Get -->|404·준비 안 됨·연결·시간 초과| Failure["고정 실패 이유 / 기존 인용·공식 링크 보존 / retryable만 수동 다시 확인"]
@@ -411,6 +417,9 @@ flowchart TD
 - [네이티브 dialog](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog)와 기존 [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation)를 재사용한다. 추가 대화상자 라이브러리는 없다. Native modal의 배경 inert에 더해 실제 Chromium 검사에서 발견한 Tab 이탈을 국소 keyboard 처리로 막는다.
 - [출처 계약 검사](apps/web/tests/sources.test.ts)와 [화면 검사](apps/web/tests/screen/sources.spec.ts)는 근거·버전·구간·원문·날짜·위치·추가 순위 거부, 실패 시 원문 유지/수동 복구, 닫기/늦은 응답, Tab/Escape/초점 복귀와280×320 긴 원문 스크롤을 확인한다.
 - 실제 공식 개발 코퍼스의 인용213 code points로 브라우저→실제 GET `/sources`→로컬 PostgreSQL/보관 원문 재검증→패널을 확인했다. 선행 답변만 명시적 합성 검사 예시로 준비했고 실제 법률 답변 생성으로 보고하지 않는다. 원문200·동일 quote/버전/링크·Escape 초점 복귀·page error0, AI disabled 및 NVIDIA 예산 무변경(추가 모델0회)을 확인했다. 임시 서버는 종료했다.
+
+- 출처 종류의 문구·실제 위치 선택은 [sourceLabels.ts](apps/web/src/components/sourceLabels.ts)를 AnswerView/SourceDialog에서 재사용한다. 기관 자료에 조문·시행일을 만들지 않으며 게시일·항목 기준일과 조회 확인일을 구분한다. 종료 공고는 종료·첨부 내용 미확인으로 표시하며 현재 답변 근거의 승인은 API/답변 계약에서 거부한다.
+- 새 종류의 계약 검사는 [reference-sources.test.ts](apps/web/tests/reference-sources.test.ts), 실제 Chromium 표시는 [reference-sources.spec.ts](apps/web/tests/screen/reference-sources.spec.ts)가 담당한다. 합성 자료로 종류별 날짜·공식 링크·종료 공고·일치하지 않는 응답 거부·인용 보존과 수동 복구·280×320 긴 한글/원문·터치·Tab/Escape·초점 복귀를 검사했다. 기존 화면을 재사용하며 새 상태 관리·라이브러리·스타일 체계를 추가하지 않았다.
 
 ## 4. FastAPI 경계와 DB 검사
 
@@ -546,7 +555,7 @@ flowchart TD
     Date --> Limit["구조·원문 일치는 의미·개인 자격 검증을 대신하지 않음"]
 ```
 
-- 웹 [answers.ts](apps/web/src/api/answers.ts)·[sources.ts](apps/web/src/api/sources.ts)는 기존 국가 법령 응답에 명시적으로 추가되는 기본 필드를 수용한다. 새 참조 자료 종류의 표시·수용은 실제 질의 연결과 별도의 후속 화면 작업이다.
+- 웹 [answers.ts](apps/web/src/api/answers.ts)·[sources.ts](apps/web/src/api/sources.ts)는 기존 국가 법령 응답에 명시적으로 추가되는 기본 필드를 수용한다. 법령·행정규칙·공식 안내·사업 공고의 날짜와 위치 계약도 검증하며 위 원문 패널에서 종류에 맞게 표시한다.
 - `CitationLocation`은 실제 `article` 또는 `label` 하나만 가진다. HTML source span은 투영된 문단의 Unicode CP 좌표이고, `SourceLocation.html_start/end`는 저장 raw HTML의 별도 CP 좌표다. JSON path·조문을 HTML 자료에 만들어 넣지 않는다.
 - 시행일은 규범 자료에만 적용하며 기관 게시일·항목 기준일을 시행일로 바꾸지 않는다. `source_checked_at`은 timezone 필수이며 현행 확인일은 그 KST 날짜보다 미래일 수 없다. `observed_state=closed` 공고는 원문 정보로 표현할 수 있지만 현재 답변 근거로 승인하지 않는다.
 - 원문 역검증 함수는 snapshot ID·manifest 소속·최신 관측 선택·검색 범위·법률 의미를 승인하지 않는다. 실제 인용 연결은 선택한 publication 및 정본 청크와 함께 후속 검색/출처 게이트에서 검사해야 한다. 자동 재시도·IO·보존 상태·모델 호출을 추가하지 않았다.
@@ -1629,7 +1638,7 @@ flowchart TD
 - 참조 관측은 원문을 그날 확인했다는 뜻이며 기관 안내의 시행 기간·현재 자격을 증명하지 않는다. FAQ의 항목 날짜와 공고 게시일·종료 상태를 보존한다. 미확보 첨부·미지원 표/미디어를 읽은 근거로 바꾸지 않는다. 미확인 과거는 보수적으로 유보한다.
 - `legal`은 국가 법령·행정규칙만, `guidance`는 기관 자료만 연결한다. 안내 주장에는 실제 항목 기준일 또는 게시일의 ISO 날짜를 반드시 쓴다. 인용에 없는 수치/단위와 일부 명시적인 현재 지원 자격 단정 문구는 `unsupported_claim`으로 차단한다. 이 어휘 검사는 함의·조건·부정·개인 적용을 모두 판정하는 의미 검사기가 아니며 RAG-59 평가를 대신하지 않는다.
 - 원문 조회는 모델을 호출하지 않는다. 인용과 같은 manifest·분할 설정에서 실제 청크를 재생성하고 ID·hash·내용·좌표를 대조한다. 종료 공고는 출처 정보로 조회할 수 있지만 `Answered`의 현재 근거로 승인하지 않는다. HTML 전체의 숨은 필드·비밀값은 공개하지 않는다.
-- 새 서비스·migration·의존성·임베딩 호출·자동 수집을 추가하지 않았다. 운영 DB migration·Production AI 활성화는 이 변경에 포함하지 않는다. 웹의 새 유형 표시·수용은 후속 RAG-80에서 처리한다.
+- 새 서비스·migration·의존성·임베딩 호출·자동 수집을 추가하지 않았다. 운영 DB migration·Production AI 활성화는 이 변경에 포함하지 않는다. 웹의 새 유형 표시·수용은 위 출처 대화상자와 엄격한 클라이언트 계약에 연결했다.
 - 실제 NVIDIA query 임베딩1회로 국가 법령·행정규칙·FAQ의 혼합12개 근거를 약1.4초에 검색하고 정본 인용 검증을 통과했다(의미 평가는 아님). 실제 로컬 HTTP→NVIDIA→공식 개발 DB→법률 답변은 모델2회·약7.1초로 통과했고 세 참조 종류의 Source GET도200·정확한 인용 구간을 확인했다. 포괄적 설치 질문의502와 추가 진단의504 timeout은 성공으로 집계하지 않는다. 생성 시간 초과는2회 호출 뒤 자동 재생성 없이 종료됐다. 이 사례의 답변 품질·지연은 후속 의미/성능 평가 대상이다.
 - [test_reference_retrieval.py](apps/api/tests/test_reference_retrieval.py)는 실제 DB에서 혼합 순위·단일 query 임베딩·기준일 필터 전 top-k·종료 자료 제외·현재성/미준비/동률·조회 중 publication 교체·정본 변조·같은 Source GET·기관 안내 역할과 제한된 수치/단정 차단을 검사한다. 기존 HTTP 질문/취소 검사도 실제 참조 publication을 함께 준비해 검사한다.
 

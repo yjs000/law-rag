@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { SourceDialog } from './SourceDialog.tsx'
+import { sourceType, sourceTypeLabels, sourceLocation } from './sourceLabels.ts'
 import type { SourceSelection } from '../api/sources.ts'
 import type { Answer } from '../api/answers.ts'
 
@@ -77,8 +78,9 @@ export function AnswerView({
                                 setSelected({ evidence, asOf: answer.as_of })
                               }}
                             >
-                              출처 {number + 1}: {evidence.title} ·{' '}
-                              {evidence.location.article}
+                              출처 {number + 1}:{' '}
+                              {sourceTypeLabels[sourceType(evidence)]} ·{' '}
+                              {evidence.title} · {sourceLocation(evidence)}
                             </button>
                           </li>
                         )

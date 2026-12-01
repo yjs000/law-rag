@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useRetryDelay } from '../hooks/useRetryDelay.ts'
 import { FailureNotice } from './FailureNotice.tsx'
+import { sourceType, sourceTypeLabels, sourceLocation } from './sourceLabels.ts'
 import { ApiError } from '../api/http.ts'
 import { lookupSource } from '../api/sources.ts'
 import type { SourceSelection } from '../api/sources.ts'
@@ -66,6 +67,8 @@ export function SourceDialog({
     }
   }
   const evidence = selection.evidence
+  const kind = sourceType(evidence)
+  const normative = kind === 'national_law' || kind === 'administrative_rule'
   const checked = query.data?.item.source_checked_at
   const error = query.error instanceof ApiError ? query.error : null
   const waitSeconds = useRetryDelay(error)
@@ -94,39 +97,93 @@ export function SourceDialog({
         </button>
       </div>
       <h3>
-        {evidence.title} · {evidence.location.article}
+        {evidence.title} · {sourceLocation(evidence)}
       </h3>
       <p className="muted">
-        답변에 인용한 부분입니다. 전체 조문은 공식 원문에서 확인할 수 있습니다.
+        인용한 부분입니다. 전체 내용은 공식 원문에서 확인할 수 있습니다.
       </p>
       <blockquote className="source-quote preserve-lines">
         {evidence.quote}
       </blockquote>
       <dl className="source-info">
+        <dt>자료 종류</dt>
+        <dd>{sourceTypeLabels[kind]}</dd>
         <dt>답변 기준일</dt>
         <dd>
           <time dateTime={selection.asOf}>{selection.asOf}</time>
         </dd>
-        <dt>자료 시행일</dt>
-        <dd>
-          <time dateTime={evidence.effective_from}>
-            {evidence.effective_from}
-          </time>
-        </dd>
-        {evidence.effective_until ? (
+        {normative ? (
           <>
+            <dt>자료 시행일</dt>
+            <dd>
+              {evidence.effective_from ? (
+                <time dateTime={evidence.effective_from}>
+                  {evidence.effective_from}
+                </time>
+              ) : (
+                '확인되지 않음'
+              )}
+            </dd>
             <dt>자료 적용 종료일</dt>
-            <dd>{evidence.effective_until}</dd>
+            <dd>{evidence.effective_until ?? '확인되지 않음'}</dd>
           </>
-        ) : null}
+        ) : (
+          <>
+            <dt>게시일</dt>
+            <dd>
+              {evidence.published_on ? (
+                <time dateTime={evidence.published_on}>
+                  {evidence.published_on}
+                </time>
+              ) : (
+                '확인되지 않음'
+              )}
+            </dd>
+            {kind === 'agency_guidance' ? (
+              <>
+                <dt>항목 기준일</dt>
+                <dd>
+                  {evidence.item_reference_day ? (
+                    <time dateTime={evidence.item_reference_day}>
+                      {evidence.item_reference_day}
+                    </time>
+                  ) : (
+                    '확인되지 않음'
+                  )}
+                </dd>
+              </>
+            ) : null}
+            <dt>모집 상태</dt>
+            <dd>
+              {evidence.observed_state === 'closed'
+                ? '접수 종료'
+                : evidence.observed_state === 'open'
+                  ? '자료에 접수 중으로 표시됨'
+                  : '확인되지 않음'}
+            </dd>
+          </>
+        )}
       </dl>
+      {!normative ? (
+        <p className="muted">
+          자료에 표시된 날짜 당시의 안내입니다. 현재 신청 자격·접수 가능 여부는
+          별도 확인이 필요합니다.
+          {kind === 'agency_notice' ? ' 첨부 내용은 확인하지 않았습니다.' : ''}
+        </p>
+      ) : null}
       <a
         className="source-official-link"
         href={evidence.source_url}
         target="_blank"
         rel="noopener noreferrer"
       >
-        공식 법령 원문 보기 (새 탭)
+        공식{' '}
+        {kind === 'national_law'
+          ? '법령'
+          : kind === 'administrative_rule'
+            ? '행정규칙'
+            : '자료'}{' '}
+        원문 보기 (새 탭)
       </a>
       {!baseUrl ? (
         <p role="status">원문 정보 연결을 준비하고 있습니다.</p>
@@ -156,6 +213,11 @@ export function SourceDialog({
           </time>
         </p>
       ) : null}
+      {checked && !normative ? (
+        <p className="muted">
+          확인일은 자료를 조회한 날짜이며 적용일이 아닙니다.
+        </p>
+      ) : null}
       {query.isError && error?.retryable ? (
         <button
           type="button"
@@ -173,7 +235,7 @@ export function SourceDialog({
         <dl className="source-info">
           <dt>자료 버전 번호</dt>
           <dd>{evidence.version}</dd>
-          <dt>공식 법령 번호</dt>
+          <dt>{normative ? '공식 자료 번호' : '자료 식별 번호'}</dt>
           <dd>{evidence.source_id}</dd>
         </dl>
       </details>

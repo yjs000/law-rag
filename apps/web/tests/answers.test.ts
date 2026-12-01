@@ -91,7 +91,7 @@ test('distinguishes clarification, abstention and out-of-scope from answered', (
 })
 
 // The Python contract now emits explicit defaults for existing national citations.
-test('accepts explicit national defaults while rejecting other unconnected source kinds', () => {
+test('accepts explicit national defaults while rejecting mismatched source metadata', () => {
   const value = answer()
   const input = {
     ...value,
