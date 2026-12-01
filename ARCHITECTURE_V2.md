@@ -2719,7 +2719,8 @@ flowchart TD
     Text --> View["클라이언트 ID·버전·source·Unicode span 검증 / 원문 heading 초점 / 닫기 원버튼 초점"]
     Card --> Submit["동일 행 mutation pending 중 중복 방지 / expected_version + confirm/correct/retract"]
     Submit --> Tx["기존 API conversation FOR UPDATE / 버전 대조 / 증명 메시지와 새 버전 원자적 저장"]
-    Tx -->|성공| Refresh["조건·대화 기록 GET invalidate / 제외된 행 제거 시 목록 heading 초점"]
+    Tx -->|성공| Known["서버가 확인한 최신 값·확인/제외 상태 즉시 반영 / 후속 목록 GET 실패에도 유지"]
+    Known --> Refresh["조건·대화 기록 GET invalidate / 제외된 행 제거 시 목록 heading 초점"]
     Tx -->|409 또는 실패| Keep["정정 입력 보존 / 자동 재저장 없음 / 조건 GET 새로 확인"]
     Keep -->|최신 버전 변경| Review["저장 비활성 / 최신 내용 명시적 검토 / 입력은 그대로"]
     Review --> Submit

@@ -265,3 +265,35 @@ test('purpose editing uses the existing generation business contract', async ({
     panel.getByText('전기 판매 사업', { exact: true }).first(),
   ).toBeVisible()
 })
+
+test('acknowledged changes remain authoritative when the following list refresh fails', async ({
+  page,
+}) => {
+  const { data, panel } = await setup(page)
+  data.failList = true
+  await panel.getByRole('textbox', { name: '정정할 내용' }).fill('부산')
+  await panel.getByRole('button', { name: '정정 내용 확인·저장' }).click()
+  await expect(
+    panel.getByText(
+      '이전에 불러온 조건입니다. 최신 상태를 확인하지 못했습니다.',
+    ),
+  ).toBeVisible()
+  await expect(
+    panel.getByRole('paragraph').filter({ hasText: /^부산$/ }),
+  ).toBeVisible()
+  await expect(
+    panel.getByText('내가 확인한 사실', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    panel.getByRole('button', { name: '이 내용이 맞아요' }),
+  ).toHaveCount(0)
+  page.once('dialog', (dialog) => dialog.accept())
+  await panel.getByRole('button', { name: '이 조건 제외' }).click()
+  await expect(
+    panel.getByText('이 조건을 확인 사실에서 제외했습니다.'),
+  ).toBeVisible()
+  await expect(panel.getByRole('textbox', { name: '정정할 내용' })).toHaveCount(
+    0,
+  )
+  expect(data.changes).toHaveLength(2)
+})

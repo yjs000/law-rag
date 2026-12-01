@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
 function MemoryItem({
   baseUrl,
   access,
-  memory,
+  memory: listed,
   refresh,
   removed,
 }: {
@@ -37,8 +37,10 @@ function MemoryItem({
   refresh: () => void
   removed: () => void
 }) {
-  const [reviewed, setReviewed] = useState(memory)
-  const [draft, setDraft] = useState(memory.value)
+  const [reviewed, setReviewed] = useState(listed)
+  const [draft, setDraft] = useState(listed.value)
+  // A successful write is authoritative even if its follow-up GET fails or arrives late.
+  const memory = reviewed.version > listed.version ? reviewed : listed
   const [open, setOpen] = useState(false)
   const inputId = useId()
   const originalHeading = useRef<HTMLHeadingElement>(null)
@@ -53,7 +55,7 @@ function MemoryItem({
       memory.version,
     ],
     queryFn: ({ signal }) => readMemorySource(baseUrl, access, memory, signal),
-    enabled: open,
+    enabled: open && memory.status !== 'retracted',
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -76,6 +78,12 @@ function MemoryItem({
   const valid =
     draft.trim().length > 0 && Array.from(draft.trim()).length <= 2000
   const pending = change.isPending
+  if (memory.status === 'retracted')
+    return (
+      <article className="memory-item">
+        <p role="status">이 조건을 확인 사실에서 제외했습니다.</p>
+      </article>
+    )
   return (
     <article className="memory-item">
       <h4>{labels[memory.fact_key] ?? '추가 조건'}</h4>
