@@ -929,11 +929,7 @@ def test_carryforward_quantity_does_not_become_next_month_money(context, claim, 
     source = (
         context[1]
         .items[0]
-        .evidence.model_copy(
-            update={
-                "quote": "합성: 다음달 수전전력에서 차감한다."
-            }
-        )
+        .evidence.model_copy(update={"quote": "합성: 다음달 수전전력에서 차감한다."})
     )
     expected = "source_quantity_kind_mismatch" if blocked else None
     assert _source_relation_error(claim, [source]) == expected
