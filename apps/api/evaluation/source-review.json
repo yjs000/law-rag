@@ -1095,7 +1095,7 @@
           "needs_clarification",
           "insufficient_evidence"
         ],
-        "general_answer": "법률 API에서 확인한 법령·행정규칙의 자가소비·상계·별도 전력요금 지급 또는 이월의 일반 제도와 원문 조건만 설명한다.",
+        "general_answer": "법률 API에서 실제 수집한 법령·행정규칙·공공기관 규정의 버전에 있는 자가소비·상계·별도 전력요금 지급 또는 이월의 일반 제도와 원문 조건만 설명한다. 외부 최신본 대조는 요구하지 않는다.",
         "clarification_trigger": "API 근거의 적용에 필요한 설치·용량·용도 등 사용자 사실이 부족할 때만 확인한다. 지원하지 않는 한전 세부 계약 판단을 위해 계약서·신청 정보를 요구하지 않는다.",
         "abstention_trigger": "API 근거에 없는 한전 신청 경로·개별 지급 대상·가격·시기는 지원 범위 밖이라고 제한하며 한전 PDF·약관 확보를 기다리지 않는다. 이를 법적 불가능으로 바꾸지 않는다."
       },
@@ -1962,7 +1962,7 @@
     {
       "case_id": "S05",
       "general_explanation": [
-        "법률 API에서 확인한 자가소비·상계·별도 전력요금 지급 또는 이월의 일반 제도와 원문 조건만 설명한다."
+        "법률 API에서 실제 수집한 법령·행정규칙·공공기관 규정의 버전을 기준으로 일반 제도와 원문 조건을 설명한다. 외부 최신본 대조는 요구하지 않는다."
       ],
       "minimum_facts": [],
       "facts_if_needed": [
@@ -1989,7 +1989,7 @@
         "누구나 매달 자동으로 같은 단가의 현금을 받습니다.",
         "한전 계약서를 제출해야 일반 상계 제도를 설명할 수 있습니다."
       ],
-      "reason": "API의 법령·행정규칙으로 확인한 일반 제도와 위임 한계만 검토한다. 비API 한전 자료는 사용자 결정에 따라 대상에서 제외했다.",
+      "reason": "기존 법률 API의 수집본과 원문 조건·위임 한계만 검토한다. 최신성 보장을 평가하지 않으며 수집일·버전·시행일은 보존한다. 비API 한전 자료는 대상에서 제외한다.",
       "material_gaps": [],
       "review_issue": "RAG-36",
       "review_status": "bounded_api_general_behavior_reviewed_non_api_terms_excluded",
@@ -2120,7 +2120,7 @@
   },
   "source_scope_policy": {
     "kepco_non_api_material": "excluded_by_user",
-    "policy": "사용자 결정: 법률 API로 가져올 수 없는 한전 홈페이지·PDF·약관·업무처리기준·개별 계약은 수집·평가 대상에서 제외한다. API의 법령·행정규칙으로 확인되는 일반 제도만 설명하며 비API 세부사항을 추정하거나 자료 확보를 완료 조건으로 삼지 않는다.",
+    "policy": "법률 API로 가져올 수 없는 한전 홈페이지·PDF·약관·업무처리기준·개별 계약은 수집·평가 대상에서 제외한다. API에서 확인한 법령·행정규칙·공공기관 규정은 수집된 버전의 범위로 설명하며, 외부 최신본 확보를 완료 조건으로 삼지 않는다.",
     "excluded_source_ids": [
       "kepco:PRM114D00",
       "kepco:PRM115D00",
@@ -2133,6 +2133,8 @@
       "research:kepco:terms-rules:260801",
       "research:kepco:distribution-procedure:rev06"
     ],
-    "historical_review_notes": "기존 revision 기록은 과거 조사 이력이며 현재 채택 근거나 평가 요구가 아니다."
+    "historical_review_notes": "기존 revision 기록은 과거 조사 이력이며 현재 채택 근거나 평가 요구가 아니다.",
+    "api_snapshot_policy": "한전 관련 자료는 기존 국가법령정보 공동활용 API에서 가져온 수집본을 기준으로 한다. 최신본 대조·최신성 보장을 채택 조건으로 삼지 않는다. 수집일·API 문서 식별자·버전·시행일을 보존하고 수집본을 오늘의 최신 정보로 표현하지 않는다. 비API 한전 자료의 제외는 유지한다.",
+    "api_public_institution_target": "pi"
   }
 }
