@@ -909,3 +909,99 @@ def test_source_relations_are_preserved_with_subject_and_condition_between_predi
 
     source = context[1].items[0].evidence.model_copy(update={"quote": quote})
     assert _source_relation_error(text, [source]) == expected
+
+
+@pytest.mark.parametrize(
+    "claim,blocked",
+    [
+        ("남는 전력량은 다음 달 요금에서 차감할 수 있습니다.", True),
+        ("남는 전력은 다음 달 전기요금에서 차감됩니다.", True),
+        ("남은 전력량은 다음 달 수전전력에서 차감할 수 있습니다.", False),
+        ("수전전력은 한전에서 공급받는 전력이며 그 다음 달 수전전력에서 차감합니다.", False),
+        ("다음 달 요금에서 차감하는 것이 아닙니다.", False),
+        ("다음 달 요금에서 차감할 수 없다고 단정하지 않습니다.", False),
+        ("발전전력 요금채권과 수전전력 요금채권을 대등액으로 상계합니다.", False),
+    ],
+)
+def test_carryforward_quantity_does_not_become_next_month_money(context, claim, blocked):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(update={"quote": "합성: 다음달 수전전력에서 차감한다."})
+    )
+    expected = "source_quantity_kind_mismatch" if blocked else None
+    assert _source_relation_error(claim, [source]) == expected
+    other = source.model_copy(update={"quote": "합성: 다음달 전기요금에서 차감할 수 있다."})
+    assert _source_relation_error(claim, [other]) is None
+
+
+@pytest.mark.parametrize(
+    "claim,blocked",
+    [
+        ("지붕형 태양광은 이격거리 적용 예외 대상이 됩니다.", True),
+        ("자가소비용 설비는 개발행위허가 시 이격거리 적용 예외 대상이 됩니다.", True),
+        ("지붕형 태양광은 제2항의 이격거리 적용 예외 대상이 됩니다.", False),
+        ("이격거리 적용 예외 대상이 된다고 단정할 수 없습니다.", False),
+        ("이격거리 적용 여부와 다른 허가 조건은 구분해야 합니다.", False),
+    ],
+)
+def test_scope_qualifier_is_required_for_exemption_target_wording(context, claim, blocked):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={"quote": "합성: 지붕형 태양광에는 제2항에 따른 이격거리가 적용되지 아니한다."}
+        )
+    )
+    assert _source_relation_error(claim, [source]) == ("source_scope_mismatch" if blocked else None)
+    other = source.model_copy(update={"quote": "합성: 지붕형 발전설비에 관한 일반 정의이다."})
+    assert _source_relation_error(claim, [other]) is None
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        (
+            "집 지붕에 태양광 달아볼까 하는데 뭐부터 알아봐야 하나요?",
+            ("만든 전기", "시·군·구", "본인 소유"),
+        ),
+        ("집 지붕에 태양광을 이미 설치했는데 계약을 확인하고 싶어요.", ("계약", "용량")),
+        ("월세 사는 집 지붕에 태양광 달아볼까 해요.", ("임대인", "계약", "용량")),
+    ],
+)
+def test_initial_roof_questions_do_not_start_with_an_existing_contract(context, query, expected):
+    question, pack = context
+    selected = plan_search(
+        question.model_copy(update={"question": query}), now=pack.items[0].source_checked_at
+    )
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["contract", "capacity"])
+    )
+    result = decide(context, generated=generated, conditions=selected)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == len(expected)
+    assert all(word in text for word, text in zip(expected, result.answer.questions, strict=True))
+
+
+def test_initial_roof_keeps_confirmed_facts_and_uses_other_missing_fields(context):
+    question, pack = context
+    selected = plan_search(
+        question.model_copy(
+            update={
+                "question": "제가 소유한 집 지붕에 태양광 달아볼까 해요.",
+                "purpose": "self_consumption",
+                "region": "서울특별시",
+            }
+        ),
+        now=pack.items[0].source_checked_at,
+    )
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["contract", "capacity"])
+    )
+    result = decide(context, generated=generated, conditions=selected)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 1 and "용량" in result.answer.questions[0]
