@@ -935,3 +935,28 @@ def test_carryforward_quantity_does_not_become_next_month_money(context, claim, 
     assert _source_relation_error(claim, [source]) == expected
     other = source.model_copy(update={"quote": "합성: 다음달 전기요금에서 차감할 수 있다."})
     assert _source_relation_error(claim, [other]) is None
+
+
+@pytest.mark.parametrize(
+    "claim,blocked",
+    [
+        ("지붕형 태양광은 이격거리 적용 예외 대상이 됩니다.", True),
+        ("자가소비용 설비는 개발행위허가 시 이격거리 적용 예외 대상이 됩니다.", True),
+        ("지붕형 태양광은 제2항의 이격거리 적용 예외 대상이 됩니다.", False),
+        ("이격거리 적용 예외 대상이 된다고 단정할 수 없습니다.", False),
+        ("이격거리 적용 여부와 다른 허가 조건은 구분해야 합니다.", False),
+    ],
+)
+def test_scope_qualifier_is_required_for_exemption_target_wording(context, claim, blocked):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={"quote": "합성: 지붕형 태양광에는 제2항에 따른 이격거리가 적용되지 아니한다."}
+        )
+    )
+    assert _source_relation_error(claim, [source]) == ("source_scope_mismatch" if blocked else None)
+    other = source.model_copy(update={"quote": "합성: 지붕형 발전설비에 관한 일반 정의이다."})
+    assert _source_relation_error(claim, [other]) is None

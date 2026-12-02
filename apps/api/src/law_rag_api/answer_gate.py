@@ -180,7 +180,7 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
             for sentence in re.split(r"[。.!?]", text):
                 exemption = re.search(
                     r"이격거리[^。.!?]{0,100}?"
-                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외(?:가인정됩니다|를인정받을수있습니다))",
+                    r"(?:적용되지않|적용되지아니|면제됩니다|없습니다|적용예외(?:가인정됩니다|를인정받을수있습니다|대상이됩니다))",
                     sentence,
                 )
                 if (
