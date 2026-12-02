@@ -960,3 +960,48 @@ def test_scope_qualifier_is_required_for_exemption_target_wording(context, claim
     assert _source_relation_error(claim, [source]) == ("source_scope_mismatch" if blocked else None)
     other = source.model_copy(update={"quote": "합성: 지붕형 발전설비에 관한 일반 정의이다."})
     assert _source_relation_error(claim, [other]) is None
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        (
+            "집 지붕에 태양광 달아볼까 하는데 뭐부터 알아봐야 하나요?",
+            ("만든 전기", "시·군·구", "본인 소유"),
+        ),
+        ("집 지붕에 태양광을 이미 설치했는데 계약을 확인하고 싶어요.", ("계약", "용량")),
+        ("월세 사는 집 지붕에 태양광 달아볼까 해요.", ("임대인", "계약", "용량")),
+    ],
+)
+def test_initial_roof_questions_do_not_start_with_an_existing_contract(context, query, expected):
+    question, pack = context
+    selected = plan_search(
+        question.model_copy(update={"question": query}), now=pack.items[0].source_checked_at
+    )
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["contract", "capacity"])
+    )
+    result = decide(context, generated=generated, conditions=selected)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == len(expected)
+    assert all(word in text for word, text in zip(expected, result.answer.questions, strict=True))
+
+
+def test_initial_roof_keeps_confirmed_facts_and_uses_other_missing_fields(context):
+    question, pack = context
+    selected = plan_search(
+        question.model_copy(
+            update={
+                "question": "제가 소유한 집 지붕에 태양광 달아볼까 해요.",
+                "purpose": "self_consumption",
+                "region": "서울특별시",
+            }
+        ),
+        now=pack.items[0].source_checked_at,
+    )
+    generated = AnswerDraft.model_validate(
+        draft(status="needs_clarification", claims=[], questions=["contract", "capacity"])
+    )
+    result = decide(context, generated=generated, conditions=selected)
+    assert result.answer.status == "needs_clarification"
+    assert len(result.answer.questions) == 1 and "용량" in result.answer.questions[0]

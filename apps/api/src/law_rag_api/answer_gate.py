@@ -423,6 +423,23 @@ def decide_answer(
                     *(name for name in fields if name == "region"),
                     *(name for name in fields if name not in {"land", "region"}),
                 )[:3]
+            elif (
+                re.search(r"집.{0,12}지붕", conditions.query)
+                and re.search(
+                    r"달아볼까|설치하려|설치할까|설치하고\s*싶|달까|달면", conditions.query
+                )
+                and not re.search(r"설치했|설치된|계약|이미|기존", conditions.query)
+            ):
+                initial_fields: tuple[ClarificationField, ...] = ("purpose", "region", "ownership")
+                fields = (
+                    *initial_fields,
+                    *(name for name in fields if name not in {*initial_fields, "contract"}),
+                )
+                if re.search(
+                    r"(?:제가|내가|본인이)\s*소유한|(?:제|내|본인)\s*소유(?:의)?\s*집",
+                    conditions.query,
+                ):
+                    omitted.add("ownership")
             if re.search(
                 r"(?:집\s*(?:근처|옆|앞)|옆집).{0,24}태양광.{0,16}(?:들어온|들어선|생긴)",
                 conditions.query,
@@ -450,7 +467,7 @@ def decide_answer(
                     or name == "event_date"
                     and conditions.date_basis == "event_date"
                 )
-            )
+            )[:3]
             if not questions:
                 return ValidationDecision(code="unsupported_claim", answer=None)
             return ValidationDecision(
