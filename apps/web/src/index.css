@@ -260,3 +260,77 @@ summary {
   min-height: 44px;
   padding-block: var(--space-small);
 }
+
+.conversation-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-medium) 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.conversation-list a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-small);
+  border-bottom: 1px solid var(--color-border);
+}
+.conversation-list a[aria-current='page'] {
+  font-weight: 700;
+  background: #edf4ef;
+}
+.conversation-message {
+  padding: var(--space-medium) 0;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.conversation-message h3 {
+  font-size: 1rem;
+  margin: 0 0 var(--space-small);
+}
+.conversation-message section {
+  margin-top: var(--space-small);
+}
+.selected-conversation .question-form {
+  padding: 0;
+  border: 0;
+}
+.submission-recovery {
+  border-left: 3px solid var(--color-border);
+  padding: var(--space-medium);
+  margin-top: var(--space-medium);
+  overflow-wrap: anywhere;
+}
+.submission-recovery h3 {
+  margin: 0 0 var(--space-small);
+  font-size: 1rem;
+}
+
+.memory-panel {
+  margin-block: 1rem;
+}
+.memory-item,
+.memory-original {
+  margin-block: 1rem;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.memory-item form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.memory-item textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

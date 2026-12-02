@@ -73,7 +73,7 @@ test('a new answer cannot change the source being read and close returns to the 
   })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('첫 질문')
   await page.getByRole('button', { name: '질문 보내기' }).click()

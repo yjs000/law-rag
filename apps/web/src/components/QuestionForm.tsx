@@ -21,17 +21,27 @@ const empty: QuestionFields = {
 export function QuestionForm({
   onSubmit,
   cooldownSeconds = 0,
+  value,
+  onChange,
+  running = false,
+  unavailableNote,
 }: {
+  unavailableNote?: string
+  running?: boolean
   cooldownSeconds?: number
+  value?: QuestionFields
+  onChange?: (fields: QuestionFields) => void
   onSubmit?: (request: QuestionRequest) => Promise<void>
 }) {
   const id = useId()
-  const [fields, setFields] = useState<QuestionFields>(empty)
+  const [localFields, setFields] = useState<QuestionFields>(empty)
+  const fields = value ?? localFields
   const [attempted, setAttempted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [details, setDetails] = useState(false)
   const [failure, setFailure] = useState<ApiError | null>(null)
   const submitting = useRef(false)
+  const blocked = busy || running
   const localWait = useRetryDelay(failure)
   const waitSeconds = Math.max(localWait, cooldownSeconds)
   const checked: { errors: QuestionErrors } = attempted
@@ -39,7 +49,8 @@ export function QuestionForm({
     : { errors: {} }
 
   function change(field: keyof QuestionFields, value: string) {
-    setFields((previous) => ({ ...previous, [field]: value }))
+    if (onChange) onChange({ ...fields, [field]: value })
+    else setFields((previous) => ({ ...previous, [field]: value }))
     setFailure((previous) =>
       previous?.retryNotBeforeMs && previous.retryNotBeforeMs > Date.now()
         ? previous
@@ -49,7 +60,7 @@ export function QuestionForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current || !onSubmit || waitSeconds > 0) return
+    if (submitting.current || running || !onSubmit || waitSeconds > 0) return
     setAttempted(true)
     const result = validateQuestion(fields)
     if (!result.request) {
@@ -81,12 +92,12 @@ export function QuestionForm({
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`}>
+    <section className="question-form" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`}>태양광 법률 질문</h2>
       <form
         noValidate
         onSubmit={(event) => void submit(event)}
-        aria-busy={busy}
+        aria-busy={blocked}
       >
         <label htmlFor={`${id}-question`}>
           궁금한 점 <span className="muted">(필수)</span>
@@ -100,7 +111,7 @@ export function QuestionForm({
           name="question"
           rows={5}
           value={fields.question}
-          readOnly={busy}
+          readOnly={blocked}
           aria-required="true"
           aria-invalid={Boolean(checked.errors.question)}
           aria-describedby={`${id}-help ${id}-count${checked.errors.question ? ` ${id}-question-error` : ''}`}
@@ -132,7 +143,7 @@ export function QuestionForm({
                 id={`${id}-purpose`}
                 name="purpose"
                 value={fields.purpose}
-                disabled={busy}
+                disabled={blocked}
                 onChange={(event) => change('purpose', event.target.value)}
               >
                 <option value="">선택하지 않음</option>
@@ -146,7 +157,7 @@ export function QuestionForm({
                 id={`${id}-region`}
                 name="region"
                 value={fields.region}
-                readOnly={busy}
+                readOnly={blocked}
                 aria-invalid={Boolean(checked.errors.region)}
                 aria-describedby={
                   checked.errors.region ? `${id}-region-error` : undefined
@@ -176,7 +187,7 @@ export function QuestionForm({
                   type="text"
                   placeholder="YYYY-MM-DD"
                   value={fields[field]}
-                  readOnly={busy}
+                  readOnly={blocked}
                   aria-invalid={Boolean(checked.errors[field])}
                   aria-describedby={
                     checked.errors[field] ? `${id}-${field}-error` : undefined
@@ -198,7 +209,8 @@ export function QuestionForm({
         </details>
         {!onSubmit ? (
           <p className="muted">
-            답변 기능을 준비하고 있습니다. 입력한 내용은 유지됩니다.
+            {unavailableNote ??
+              '답변 기능을 준비하고 있습니다. 입력한 내용은 유지됩니다.'}
           </p>
         ) : null}
         {failure ? (
@@ -208,8 +220,11 @@ export function QuestionForm({
             note="입력한 내용은 그대로 남아 있습니다."
           />
         ) : null}
-        <button type="submit" disabled={busy || !onSubmit || waitSeconds > 0}>
-          {busy
+        <button
+          type="submit"
+          disabled={blocked || !onSubmit || waitSeconds > 0}
+        >
+          {blocked
             ? '확인 중…'
             : waitSeconds > 0
               ? '잠시 후 다시 시도'

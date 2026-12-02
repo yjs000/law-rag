@@ -47,7 +47,7 @@ test('rate wait permits edits, blocks submissions, and expiry never sends automa
       body: frame(value),
     })
   })
-  await page.goto('/')
+  await page.goto('/tests/screen/fixtures/question-page.html')
   const question = page.getByRole('textbox', { name: '궁금한 점' })
   await question.fill('처음 질문')
   await page.getByText('설치 정보·날짜 추가').click()

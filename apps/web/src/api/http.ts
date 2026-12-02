@@ -1,5 +1,6 @@
 /** Transport failures contain fixed public metadata, never upstream response bodies. */
 export type ApiErrorCode =
+  | 'browser_storage'
   | 'invalid_request'
   | 'not_found'
   | 'http_error'
@@ -16,6 +17,8 @@ export type ApiErrorCode =
   | 'provider_access_denied'
 
 const messages: Record<ApiErrorCode, string> = {
+  browser_storage:
+    '브라우저에 대화 정보를 저장하지 못했습니다. 입력은 그대로 남아 있습니다.',
   invalid_request: '입력 내용을 확인해 주세요.',
   not_found: '요청한 자료를 찾을 수 없습니다.',
   http_error: '요청을 처리할 수 없습니다.',
@@ -36,6 +39,7 @@ const messages: Record<ApiErrorCode, string> = {
 }
 
 export class ApiError extends Error {
+  readonly httpStatus: number | undefined
   readonly code: ApiErrorCode
   readonly retryable: boolean
   readonly requestId: string | undefined
@@ -46,6 +50,7 @@ export class ApiError extends Error {
   constructor(
     code: ApiErrorCode,
     options: {
+      httpStatus?: number
       retryable?: boolean
       requestId?: string
       retryAfterSeconds?: number
@@ -53,6 +58,7 @@ export class ApiError extends Error {
   ) {
     super(messages[code])
     this.name = 'ApiError'
+    this.httpStatus = options.httpStatus
     this.code = code
     this.retryable = options.retryable ?? false
     this.requestId = options.requestId
@@ -104,6 +110,7 @@ export function apiFailure(response: Response, data: unknown): ApiError {
         Number(data.sequence) > 0))
   ) {
     return new ApiError(data.code, {
+      httpStatus: response.status,
       retryable: data.retryable,
       requestId: requestId(data.request_id),
       retryAfterSeconds:
@@ -120,6 +127,7 @@ export function apiFailure(response: Response, data: unknown): ApiError {
         ? 'rate_limited'
         : 'invalid_response'
   return new ApiError(code, {
+    httpStatus: response.status,
     retryable: response.status !== 413,
     requestId: requestId(response.headers.get('X-Request-ID')),
     retryAfterSeconds: code === 'rate_limited' ? retryAfter : undefined,
@@ -132,6 +140,9 @@ export async function fetchApiJson(
     signal?: AbortSignal
     timeoutMs: number
     acceptedStatuses?: readonly number[]
+    method?: 'GET' | 'POST'
+    headers?: HeadersInit
+    body?: string
   },
 ): Promise<{ response: Response; data: unknown }> {
   const signal = AbortSignal.any([
@@ -141,6 +152,9 @@ export async function fetchApiJson(
   let response: Response
   try {
     response = await fetch(url, {
+      method: options.method,
+      headers: options.headers,
+      body: options.body,
       signal,
       credentials: 'omit',
       cache: 'no-store',

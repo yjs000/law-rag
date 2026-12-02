@@ -2,7 +2,7 @@
 
 import json
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -10,7 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .contracts import QuestionRequest
-from .execution import Terminal
+
+if TYPE_CHECKING:
+    from .execution import Terminal
 
 
 async def append_message(
@@ -66,7 +68,7 @@ async def begin_question_run(
 
 
 async def finish_question_run(
-    connection: AsyncConnection, conversation: UUID, request_id: UUID, terminal: Terminal
+    connection: AsyncConnection, conversation: UUID, request_id: UUID, terminal: "Terminal"
 ) -> None:
     if terminal.request_id != request_id:
         raise ValueError("stored_run_terminal_mismatch")

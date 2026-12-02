@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -19,12 +19,13 @@ from .anonymous_ownership import (
     require_owned_conversation,
     require_owner,
 )
-from .contracts import QuestionRequest
+from .contracts import NeedsClarification, QuestionRequest
 from .conversation_records import begin_question_run, finish_question_run
 from .errors import PublicHTTPError
 from .events import (
     PROGRESS_PHASE_ORDER,
     Cancelled,
+    Completed,
     Event,
     EventSequence,
     Failed,
@@ -32,9 +33,17 @@ from .events import (
     event_adapter,
 )
 from .execution import ExecutionLimits, ExecutionReport, Terminal
+from .question_context import ContextClarification, QuestionContext, reconfirm_changed_context
 from .question_failures import question_failure
 from .question_idempotency import existing_submission, question_fingerprint
+from .recorded_context import (
+    RecordedContext,
+    context_snapshot_current,
+    prepare_recorded_context,
+    recorded_context_current,
+)
 from .request_limits import EXECUTION_TIMEOUT_SECONDS, TRANSPORT_TIMEOUT_SECONDS
+from .search_policy import plan_search
 from .settings import Settings
 
 RECORD_SECONDS = 5
@@ -54,6 +63,8 @@ class QuestionRunner(Protocol):
         now: datetime | None = None,
         limits: ExecutionLimits | None = None,
         on_event: Callable[[Event], None] | None = None,
+        context: QuestionContext | None = None,
+        context_guard: Callable[[], Awaitable[bool]] | None = None,
     ) -> ExecutionReport: ...
 
 
@@ -66,6 +77,7 @@ class RecordedQuestion:
     authorization: SecretStr = field(repr=False)
     sequence: EventSequence = field(init=False, repr=False)
     terminal: Terminal | None = field(default=None, init=False, repr=False)
+    context: RecordedContext | None = field(default=None, init=False, repr=False)
     last_phase: int = field(default=-1, init=False)
     replayed: bool = field(default=False, init=False)
     running: bool = field(default=False, init=False)
@@ -129,9 +141,11 @@ class RecordedQuestion:
         except (ValidationError, ValueError, AttributeError):
             raise RecordProtocolError from None
 
-    async def complete(self, terminal: Terminal) -> None:
+    async def complete(self, terminal: Terminal) -> Terminal:
         if self.finished:
-            return
+            if self.terminal is None:
+                raise RecordProtocolError
+            return self.terminal
         if self.terminal is None:
             self.observe(terminal)
         elif self.terminal != terminal:
@@ -146,6 +160,13 @@ class RecordedQuestion:
             await require_owned_conversation(
                 connection, owner, self.conversation_id, for_update=True
             )
+            if (
+                isinstance(terminal, Completed)
+                and self.context is not None
+                and not await context_snapshot_current(connection, self.context)
+            ):
+                terminal = reconfirm_changed_context(terminal)
+                self.terminal = terminal
             try:
                 await finish_question_run(
                     connection, self.conversation_id, self.request_id, terminal
@@ -155,6 +176,7 @@ class RecordedQuestion:
                     raise PublicHTTPError(404, "not_found") from None
                 raise PublicHTTPError(409, "state_conflict") from None
         self.finished = True
+        return terminal
 
     async def cleanup(self, error: BaseException | None) -> None:
         if self.finished or not self.attempted or self.cleanup_attempted:
@@ -239,6 +261,22 @@ async def run_recorded_question(
             on_event(event)
 
     try:
+        prepared = None
+        if record.settings.ai_mode == "live":
+            prepared = await prepare_recorded_context(
+                record.settings,
+                record.authorization,
+                record.conversation_id,
+                record.request_id,
+                question,
+                now=record.reference_clock,
+            )
+            record.context = prepared
+
+        async def guard() -> bool:
+            assert prepared is not None
+            return await recorded_context_current(prepared, record.settings, record.authorization)
+
         seconds = min(
             EXECUTION_TIMEOUT_SECONDS,
             TRANSPORT_TIMEOUT_SECONDS - (time.monotonic() - record.entered) - RECORD_SECONDS,
@@ -253,10 +291,27 @@ async def run_recorded_question(
                 now=record.reference_clock,
                 limits=ExecutionLimits(total_seconds=seconds),
                 on_event=observe,
+                context=prepared.plan if prepared is not None else None,
+                context_guard=guard if prepared is not None else None,
             )
         if not isinstance(report, ExecutionReport):
             raise RecordProtocolError
         terminal = record.terminal or report.terminal
+    except ContextClarification as error:
+        observe(
+            Progress(request_id=record.request_id, sequence=1, event="progress", phase="accepted")
+        )
+        terminal = Completed(
+            request_id=record.request_id,
+            sequence=2,
+            event="completed",
+            answer=NeedsClarification(
+                request_id=record.request_id,
+                as_of=plan_search(question, now=record.reference_clock).as_of,
+                status="needs_clarification",
+                questions=(error.question,),
+            ),
+        )
     except asyncio.CancelledError:
         raise
     except TimeoutError as error:
@@ -278,7 +333,7 @@ async def run_recorded_question(
             if isinstance(error, RecordProtocolError)
             else question_failure(error, record.request_id, record.sequence.last_sequence + 1)
         )
-    await record.complete(terminal)
+    terminal = await record.complete(terminal)
     if on_event is not None:
         on_event(terminal)
     return terminal

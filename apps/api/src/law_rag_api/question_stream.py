@@ -84,8 +84,7 @@ async def stream_question_events(
             if record is not None:
                 candidate = record.terminal or failure
                 try:
-                    await record.complete(candidate)
-                    failure = candidate
+                    failure = await record.complete(candidate)
                 except (Exception, asyncio.CancelledError):
                     # Do not publish a completed answer whose storage could not be acknowledged.
                     failure = Failed(
