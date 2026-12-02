@@ -1894,10 +1894,19 @@ flowchart TD
     Facts --> Inspection{"점검·검사 연락 또는 통보가 명시됨"}
     Inspection -->|예| NoticeFields["notice 우선 / contract·stage·event_date·capacity 중 선택 / 최대3개"]
     Inspection -->|아니요| Tenant{"임차 거주가 명시됨"}
-    Tenant -->|예| OwnershipFields["ownership 우선 / 나머지 선택 최대3개"]
-    Tenant -->|아니요| Known
+    Tenant -->|예| OwnershipFields["임대인·소유자 설치 동의 우선 / 나머지 선택 최대3개"]
+    Tenant -->|아니요| Heard{"면제·허가 기준을 들은 명시 문구 / 부정 제외"}
+    Heard -->|예| ReportedFields["reported_rule 우선 / purpose·region·stage·event_date 중 선택"]
+    Heard -->|아니요| Land{"어떤 땅·빈 땅·놀리는 땅 문의"}
+    Land -->|예| LandFields["land·region 우선 / 남은 선택 사실"]
+    Land -->|아니요| Roof{"집 지붕 초기 설치 구상 / 기존 설치·계약 명시 없음"}
+    Roof -->|예| RoofFields["purpose·region·ownership 우선 / 미확인 다른 사실 / 초기 계약 질문 제외"]
+    Roof -->|아니요| Known
+    ReportedFields --> Known
+    LandFields --> Known
+    RoofFields --> Known
     NoticeFields --> Known
-    OwnershipFields --> Known["구조화된 확인 사실·명시적 목적·장소로 중복 제거 / 인근 설치 문의의 자기 목적·소유·계약 제거 / 기준일을 사건일로 바꾸지 않음"]
+    OwnershipFields --> Known["확인 사실·명시적 목적·장소·초기 지붕의 명시 소유 사실 제외 후 최대3개 / 인근 설치 문의의 자기 목적·소유·계약 제거 / 날짜 보존"]
     Known -->|남은 질문 없음| UnsupportedClaim
     Known -->|있음| Ask["NeedsClarification / 코드가 관리하는 쉬운 사실 질문 / 외부 조회·법률 결론 약속 없음"]
     Status -->|자료 부족| Insufficient["InsufficientEvidence / 모델은 not_found만 선택 / 충돌·미지원 시점 생성 금지"]
@@ -1910,8 +1919,10 @@ flowchart TD
     Bound --> Recheck["AnswerDraft 재검증 / 주장·문자 상한 유지 / 같은 검증 인용 ID만 사용"]
     Recheck -->|계약 실패| Reject
     Recheck --> Lexical["인용에 없는 숫자·단위 거부 / 기관 안내 날짜는 canonical 메타데이터로 보충 / 없는·상충 날짜·현재 자격 단정·정산 조건 생략 거부"]
-    Lexical -->|실패| UnsupportedClaim["unsupported_claim / Answer 없음 / 의미 평가 통과로 간주하지 않음"]
-    Lexical -->|통과| Answer["Answered / 주장·canonical 근거 / UUID·기준일 고정 / 기존 날짜·인용 계약 재검사"]
+    Lexical -->|실패| UnsupportedClaim["수치·단위·조건·원문관계별 고정 진단 / Answer 없음 / 의미 평가 통과 아님"]
+    Lexical -->|통과| Relations["규범의 전력량/금액·이월 차감 대상·이격거리 참조 항·중개/선택 참여를 알려진 표현과 대조"]
+    Relations -->|불일치| UnsupportedClaim
+    Relations -->|통과| Answer["Answered / 주장·canonical 근거 / UUID·기준일 고정 / 기존 날짜·인용 계약 재검사"]
     Answer -->|계약 실패| Reject
     Empty --> Accept["accepted ValidationDecision / 비답변 결과도 명시적 Answer"]
     Future --> Accept
