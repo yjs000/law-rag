@@ -155,6 +155,13 @@ def _source_relation_error(text: str, sources: list[Evidence]) -> ValidationCode
         if source.source_kind not in {"national_law", "administrative_rule"}:
             continue
         quote = _compact_text(source.quote)
+        if "다음달수전전력에서차감" in quote and re.search(
+            r"다음(?:달|월)(?:의)?(?:전기)?(?:요금|전기료|금액)"
+            r"(?:에서|을|은|이|으로)?[^。.!?]{0,20}?"
+            r"차감(?:할수있|합니다|됩니다|한다|하거나|받(?:습니다|을수있))",
+            text,
+        ):
+            return "source_quantity_kind_mismatch"
         if "발전전력이수전전력보다많은경우그차이에대하여" in quote:
             for sentence in re.split(r"[。.!?]", text):
                 difference = re.search(

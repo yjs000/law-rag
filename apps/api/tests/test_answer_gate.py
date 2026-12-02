@@ -909,3 +909,33 @@ def test_source_relations_are_preserved_with_subject_and_condition_between_predi
 
     source = context[1].items[0].evidence.model_copy(update={"quote": quote})
     assert _source_relation_error(text, [source]) == expected
+
+
+@pytest.mark.parametrize(
+    "claim,blocked",
+    [
+        ("남는 전력량은 다음 달 요금에서 차감할 수 있습니다.", True),
+        ("남는 전력은 다음 달 전기요금에서 차감됩니다.", True),
+        ("남은 전력량은 다음 달 수전전력에서 차감할 수 있습니다.", False),
+        ("수전전력은 한전에서 공급받는 전력이며 그 다음 달 수전전력에서 차감합니다.", False),
+        ("다음 달 요금에서 차감하는 것이 아닙니다.", False),
+        ("다음 달 요금에서 차감할 수 없다고 단정하지 않습니다.", False),
+        ("발전전력 요금채권과 수전전력 요금채권을 대등액으로 상계합니다.", False),
+    ],
+)
+def test_carryforward_quantity_does_not_become_next_month_money(context, claim, blocked):
+    from law_rag_api.answer_gate import _source_relation_error
+
+    source = (
+        context[1]
+        .items[0]
+        .evidence.model_copy(
+            update={
+                "quote": "합성: 다음달 수전전력에서 차감한다."
+            }
+        )
+    )
+    expected = "source_quantity_kind_mismatch" if blocked else None
+    assert _source_relation_error(claim, [source]) == expected
+    other = source.model_copy(update={"quote": "합성: 다음달 전기요금에서 차감할 수 있다."})
+    assert _source_relation_error(claim, [other]) is None
