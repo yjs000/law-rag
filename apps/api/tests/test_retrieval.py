@@ -408,3 +408,20 @@ def test_missing_installation_or_safety_law_blocks_search_before_model(corpus, c
     result = asyncio.run(query(conditions, model))
     assert result.status == "not_ready" and result.reason == "source_scope_incomplete"
     assert result.model_calls == 0 and not model.calls
+
+
+def test_collected_mode_uses_retained_publication_across_days_and_ignores_unpublished_update(
+    corpus, collect
+):
+    snapshot = prepare(corpus, collect())
+    collect(changed=True, clock=lambda: NOW + timedelta(days=1))
+    conditions = plan_search(
+        QuestionRequest(question="태양광 정의"),
+        now=NOW + timedelta(days=2),
+        collected_on=NOW.date() + timedelta(days=1),
+    )
+    assert isinstance(conditions, SearchConditions) and conditions.mode == "collected"
+    result = asyncio.run(query(replace(conditions, source_ids=("000299",)), Model()))
+    assert result.status == "ok" and result.hits[0].source.snapshot_id == snapshot.snapshot_id
+    assert result.hits[0].source.verified_current_on == NOW.date()
+    assert result.hits[0].source.verified_current_on != conditions.as_of

@@ -142,7 +142,8 @@
     "search_k",
     "reference_clock",
     "execution_limits",
-    "provider_rpm"
+    "provider_rpm",
+    "collected_reference_day"
   ],
   "recording": {
     "same_requests_as_dataset": true,
@@ -160,9 +161,7 @@
     "responses_or_review_excerpts": "local_private_artifact_only_no_full_source_no_credentials_no_personal_data",
     "monetary_cost_when_unpriced": null
   },
-  "open_source_gaps": [
-    "RAG-76"
-  ],
+  "open_source_gaps": [],
   "status": "criteria_defined_measurements_and_semantic_acceptance_pending",
   "documentation_url": "https://linear.app/zigu2357/document/89cd6e310926"
 }

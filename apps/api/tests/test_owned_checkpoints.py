@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import TypedDict
 from uuid import UUID, uuid4
 
@@ -162,7 +163,12 @@ asyncio.run(run())
             text=True,
             capture_output=True,
             timeout=15,
-            env=os.environ | {"PYTHONPATH": "apps/api/src:apps/api/tests"},
+            env=os.environ
+            | {
+                "PYTHONPATH": os.pathsep.join(
+                    str(path) for path in (Path(__file__).parents[1] / "src", Path(__file__).parent)
+                )
+            },
         )
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout) == {"status": "completed", "answer": "합성 사용자 확인"}

@@ -11,12 +11,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from langsmith import tracing_context
 from sqlalchemy.engine import make_url
 
 from .answering import GenerationOutputFailure
 from .citations import verify_evidence
+from .corpus_reference import collected_reference_day
 from .evaluation_inputs import EvaluationCase, EvaluationError, EvaluationInputs
 from .evaluation_records import (
     CaseRecord,
@@ -82,6 +84,20 @@ async def _retrieval_case(
     plan = replace(plan, reference_source_keys=REFERENCE_SOURCE_KEYS)
     if settings.database_url is None:
         raise EvaluationError("evaluation_database_required")
+    if plan.date_basis == "current_date":
+        day = await collected_reference_day(
+            settings.database_url, today=now.astimezone(ZoneInfo("Asia/Seoul")).date()
+        )
+        if day is None:
+            return {
+                "outcome": "not_ready",
+                "search_status": "not_ready",
+                "failure_code": "corpus_not_ready",
+                "model_calls": 0,
+            }
+        plan = plan_search(case.request, now=now, collected_on=day)
+        assert isinstance(plan, SearchConditions)
+        plan = replace(plan, reference_source_keys=REFERENCE_SOURCE_KEYS)
     async with open_provider_budget(settings.database_url, rpm=settings.nvidia_rpm) as admission:
         embedder = BoundedNVIDIAEmbeddings(settings, admission, max_attempts=1)
         result = await retrieve_published(
@@ -170,6 +186,11 @@ async def run_evaluation(
             identity = record.identity | {
                 "published_source_versions_snapshots_manifests": await corpus_identity(settings)
             }
+            if settings.database_url is not None:
+                day = await collected_reference_day(
+                    settings.database_url, today=now.astimezone(ZoneInfo("Asia/Seoul")).date()
+                )
+                identity["collected_reference_day"] = day.isoformat() if day else None
             record = record.model_copy(update={"identity": identity})
             if identity["published_source_versions_snapshots_manifests"]["state"] == "unavailable":
                 raise EvaluationError("evaluation_corpus_unavailable")

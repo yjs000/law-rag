@@ -17,7 +17,7 @@ from .contracts import Contract, QuestionRequest
 from .events import Cancelled, Completed, Event, EventSequence, Failed, FailureCode, Progress
 from .evidence_pack import EvidencePack, EvidencePackError
 from .nvidia_generation import GenerationError
-from .rag_graph import RAGWorkflow, RunResult, Validate
+from .rag_graph import Plan, RAGWorkflow, RunResult, Validate
 from .request_limits import EXECUTION_TIMEOUT_SECONDS
 from .retrieval import RetrievalError
 from .search_policy import SearchConditions
@@ -101,6 +101,7 @@ async def execute(
     search: SearchCall,
     generate: GenerateCall,
     validate: Validate,
+    planner: Plan | None = None,
     limits: ExecutionLimits | None = None,
     cancel: asyncio.Event | None = None,
     on_event: Callable[[Event], None] | None = None,
@@ -214,7 +215,9 @@ async def execute(
         checkpoint()
         return decision
 
-    workflow = RAGWorkflow(search=bounded_search, generate=bounded_generate, validate=verify)
+    workflow = RAGWorkflow(
+        search=bounded_search, generate=bounded_generate, validate=verify, planner=planner
+    )
     task: asyncio.Task[RunResult] | None = None
     watcher: asyncio.Task[bool] | None = None
 

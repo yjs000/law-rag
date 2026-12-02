@@ -14,7 +14,7 @@ from pydantic import Field, StrictInt, StrictStr, ValidationError, model_validat
 
 from .contracts import CalendarDate, CitationLocation, Contract, Evidence, calendar_date
 from .law_chunks import CHUNK_SCHEMA
-from .search_policy import SearchConditions, version_covers_date
+from .search_policy import SearchConditions, observation_covers_date, version_covers_date
 
 if TYPE_CHECKING:
     from .retrieval import RetrievalResult, SearchHit
@@ -161,7 +161,7 @@ def evidence_from_hit(hit: "SearchHit", conditions: SearchConditions) -> PackedE
             or meta.get("source_format") != source.source_format
             or source.source_kind == "administrative_rule"
             and (
-                source.verified_current_on != conditions.as_of
+                not observation_covers_date(conditions, source.verified_current_on)
                 or source.effective_from is None
                 or source.effective_from > conditions.as_of
             )
@@ -204,7 +204,7 @@ def evidence_from_hit(hit: "SearchHit", conditions: SearchConditions) -> PackedE
         or meta["source_format"] != source.source_format
         or source.source_checked_at.tzinfo is None
         or conditions.mode == "current"
-        and source.verified_current_on != conditions.as_of
+        and not observation_covers_date(conditions, source.verified_current_on)
         or not version_covers_date(
             conditions,
             source_id=source.source_id,

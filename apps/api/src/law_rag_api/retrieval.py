@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from langchain_core.documents import Document
 from langchain_postgres import PGEngine, PGVectorStore
@@ -123,6 +124,9 @@ def _choose_sources(
         return [], "not_ready", "corpus_not_ready"
     if any(row.visible_count != row.chunk_count for row in rows):
         return [], "not_ready", "index_incomplete"
+    if conditions.mode == "collected":
+        available = {(row.version_id, row.snapshot_id) for row in rows}
+        observed = [row for row in observed if (row.version_id, row.snapshot_id) in available]
     latest: dict[str, Any] = {}
     for row in sorted(observed, key=lambda item: item.checked_at, reverse=True):
         old = latest.get(row.source_id)
@@ -151,7 +155,11 @@ def _choose_sources(
             source_id=row.source_id,
             effective_from=row.effective_from,
             effective_until=row.effective_until,
-            verified_current_on=conditions.as_of if checked is not None else None,
+            verified_current_on=(
+                checked.checked_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+                if checked is not None
+                else None
+            ),
         ):
             continue
         if row.source_id in chosen:
@@ -196,12 +204,17 @@ async def _read_state(
             JOIN legal.ingestion_runs r ON r.run_id=i.run_id
             WHERE i.status='succeeded' AND NOT r.history
                 AND v.source_id=ANY(CAST(:sources AS text[]))
-                AND (i.finished_at AT TIME ZONE 'Asia/Seoul')::date=:day
+                AND ((:collected AND (i.finished_at AT TIME ZONE 'Asia/Seoul')::date<=:day)
+                    OR (NOT :collected AND (i.finished_at AT TIME ZONE 'Asia/Seoul')::date=:day))
                 AND i.source_id=v.source_id AND i.master_id=v.master_id
                 AND i.effective_on=v.effective_from AND i.promulgated_on=v.promulgated_on
             GROUP BY v.source_id,s.version_id,s.snapshot_id
         """),
-                {"sources": list(conditions.source_ids), "day": conditions.as_of},
+                {
+                    "sources": list(conditions.source_ids),
+                    "day": conditions.as_of,
+                    "collected": conditions.mode == "collected",
+                },
             )
         ).all()
     return rows, observed
@@ -231,7 +244,7 @@ async def _resolve_law_sources(
             row.effective_from,
             row.effective_until,
             max(row.source_checked_at, proof or row.source_checked_at),
-            conditions.as_of if proof is not None else None,
+            proof.astimezone(ZoneInfo("Asia/Seoul")).date() if proof is not None else None,
             bytes(row.raw_sha256).hex(),
             row.source_format,
             row.manifest_sha256,

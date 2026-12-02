@@ -1513,6 +1513,28 @@ flowchart TD
 - `published_chunks`는 SQL view이며 manifest의 전체 행 수가 맞지 않으면 해당 snapshot을 통째로 제외한다. 비공개 raw 저장소의 `VectorStore.search`를 사용자 질의 검색 경계로 재사용하지 않는다. 기준일·지원 source·조문 시행일을 검사하는 LangChain 질의 검색기는 아래에서 구성한다. 지역별 조례와 이미지·부칙 적용일의 해석은 지원하지 않는다. `ready`는 법률적 적용 가능성·현재성이나 답변 정확성의 승인이 아니다.
 - [test_publication.py](apps/api/tests/test_publication.py)는 부분 적재 제외·갱신 실패 시 보존·exact ID membership·과거 버전·재확인 시각·동률/과거 worker 거부·트랜잭션 중 동시 읽기·롤백·불완전 manifest fail-closed·RLS를 검증한다. [test_index_snapshot_cli.py](apps/api/tests/test_index_snapshot_cli.py)는 원격 확인·모드·부분 실패·취소·고정 오류·엔진 종료를 확인한다.
 
+### 기본 질문은 출판된 수집 자료로 답변
+
+[corpus_reference.py](apps/api/src/law_rag_api/corpus_reference.py)는 외부 최신본/API를 조회하지 않고 출판된 법령·참조 자료에 연결된 성공 수집 기록의 가장 최근 KST 날짜를 구한다. 이는 자료의 기준일이며 오늘의 최신 법률이라는 보장이 아니다. [question_service.py](apps/api/src/law_rag_api/question_service.py)의 planner를 기존 실행 deadline 안에서 호출하며, 개별 DB 조회5초·연결 반환·엔진 dispose를 보장한다. API 수집기·모델·5분 예산·공유40RPM은 유지한다.
+
+```mermaid
+flowchart TD
+    Input["질문 / 실제 서버 시각"] --> Guard["기존 날짜 충돌·과거 표기·미래·명시적 권한 밖 요청 검사"]
+    Guard -->|추가 확인·미래·고정 제한| Stop["기존 종료 / 모델0 / 수집 조회 생략"]
+    Guard -->|명시 날짜| Explicit["기존 날짜 검색·적용 범위 검증 유지"]
+    Guard -->|날짜 없는 일반 질문| Read["5초 DB 읽기 / 출판본 성공 수집 기록 / 오늘 이후 관측 제외"]
+    Read -->|자료 없음| Missing["corpus_not_ready / 모델0"]
+    Read -->|오류·시간초과·취소| Failed["실행 오류·취소 경계 / 연결 반환·엔진 정리"]
+    Read --> Day["자료 수집 기준일 / as_of / mode=collected / date_basis=collected_data"]
+    Day --> Select["기준일까지 관측된 완성 출판본 선택 / 미출판 새 버전을 대기하지 않음 / 동률·불완전·일부 누락 거부"]
+    Explicit --> Select
+    Select --> Search["기존 검색·임베딩 / 원문 버전·시행일·인용·주장 검증 / 출판 변경 재검사"]
+    Search --> Answer["답변 as_of는 자료 기준일 / 출처 조회도 같은 출판본·원문 검증 / 최신성 주장 없음"]
+    Day --> Eval["평가 identity에 수집 기준일 기록 / 검색 평가·오프라인 날짜 검사도 같은 모드 사용"]
+```
+
+명시한 과거·미래 날짜를 저장된 날짜로 덮어쓰지 않는다. `lookup_source`는 요청한 인용 기준일 이하의 저장된 출판본을 조회하며 원문 hash·구간·manifest 검증을 그대로 수행한다. 기본 질문과 비교 평가의 수집 기준일은 기록하되 과거 실행 결과를 소급 변경하지 않는다.
+
 ### 기준일·과거 사건의 검색 조건
 
 [search_policy.py](apps/api/src/law_rag_api/search_policy.py)의 `plan_search`와
@@ -1530,26 +1552,26 @@ flowchart TD
     Explicit -->|사건 날짜만| Event["해당 날짜 그대로 / event_date"]
     Explicit -->|없음| Hints{"과거·시점 불명 평가 또는 보수적 날짜/과거 표기 탐지"}
     Hints -->|예| Ask["사건 날짜 추가 확인 / 현재 법률로 대체하지 않음"]
-    Hints -->|아니요| Today["현재 한국 날짜 / current_date"]
+    Hints -->|아니요| Today["기본 HTTP: 출판 수집 기준일 / collected_data / 순수 정책 단독 호출만 current_date"]
     AsOf --> Future{"기준일이 현재 한국 날짜보다 미래인가"}
     Event --> Future
     Today --> Future
     Future -->|예| Unsupported["UnsupportedDatePlan / 현재 자료로 대체 없음"]
-    Future -->|아니요| Conditions["SearchConditions / as_of·current/historical·날짜 선택 이유 / 원래 query·purpose·region"]
+    Future -->|아니요| Conditions["SearchConditions / as_of·collected/current/historical·날짜 선택 이유 / 원래 query·purpose·region"]
     Conditions --> Scope["검증된 태양광·전기사업·건축·전기안전 법령 8종 source ID whitelist / 관할·목적·날짜를 모델이 만들어 넣지 않음"]
     Scope --> Version["version_covers_date / 실제 검증한 날짜 정보를 호출자가 전달"]
     Version --> Bounds{"범위 내 source / effective_from이 기준일 이하"}
     Bounds -->|아니요| Deny["False / 자료를 근거로 선택하지 않음"]
     Bounds -->|예| Until{"effective_until이 확인됐는가"}
     Until -->|예| Range["유효한 닫힌 구간 / 시작·종료 포함 / 기준일 범위 검사"]
-    Until -->|아니요| Proof["요청한 당일의 공식 현행 확인 근거가 있는지 검사 / NULL을 무한대로 해석하지 않음"]
+    Until -->|아니요| Proof["collected: 관측일 ≤ 수집 기준일 / 명시 날짜: 요청일의 공식 확인 / 최신성 보장과 구분"]
     Range --> Result["날짜 조건 적합 여부 / 법률 해석의 의미적 승인과 구분"]
     Proof --> Result
 ```
 
 - 명시한 과거 기준일은 그대로 검색 조건에 남긴다. 자료 미확보 여부는 이후 검색 단계에서 판정하고, 현행 자료로 과거 사건을 대신 답하지 않는다. 미래 자료에 대한 기본 지원은 없다.
 - 자연어 표기 탐지는 보수적인 추가 확인 경계이며 완전한 날짜 해석기가 아니다. 모델은 `past/uncertain`으로 추가 질문을 요청할 수 있지만 명시한 날짜를 바꾸거나 빠진 날짜·관할·목적을 사실로 채우지 않는다. 탐지된 과거 표기를 `current` 평가만으로 우회하지 못한다.
-- `effective_until`이 NULL이면 단순히 시작일 이후라는 이유로 통과하지 않는다. 지정 날짜에 공식 현행 자료로 확인했다는 양의 근거가 필요하다. 이 함수만으로 published 상태·조문별 적용일·지역 규정까지 승인하지 않으며 아래 검색기에서 저장 상태·자료 범위와 결합한다.
+- `effective_until`이 NULL이면 단순히 시작일 이후라는 이유로 통과하지 않는다. 명시 날짜 검색에는 해당 날짜의 확인 근거가 필요하다. 기본 `collected` 검색은 수집 기준일 이전의 출판본 관측을 사용하며 외부 최신성은 보장하지 않는다. 이 함수만으로 published 상태·조문별 적용일·지역 규정까지 승인하지 않으며 아래 검색기에서 저장 상태·자료 범위와 결합한다.
 - [test_search_policy.py](apps/api/tests/test_search_policy.py)는 한국 자정 경계·현재 기본값·과거 시점 누락·날짜 충돌·미래·명시 날짜·사실 무추정·종료 미확인·범위 양끝·다른 source 거부를 검사한다. 계약 검사는 요청과 모델 출력에서 timestamp의 조용한 날짜 변환을 거부하고 JSON Schema의 date 형식을 유지하는지 확인한다.
 - 날짜 전처리는 [Pydantic BeforeValidator](https://docs.pydantic.dev/latest/concepts/validators/), 지역 시각은 [Python zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html)를 사용한다. 추가 날짜 추론 라이브러리나 LLM 호출은 없다.
 
@@ -1562,8 +1584,8 @@ LangChain `PGVectorStore` 검색기다. 질문 HTTP 실행에서 사용한다. �
 flowchart TD
     Input["SearchConditions / k 기본6·최대30 / 전체 기본20초·최대120초"] --> Guard{"허용 source·질문 길이·한도 유효"}
     Guard -->|아니요| Reject["invalid_retrieval_conditions / 외부 호출 없음"]
-    Guard -->|예| Read["짧은 DB 읽기 / ready manifest·실제 view 행 수 / 요청 날짜의 공식 현행 성공 수집 이력"]
-    Read --> State{"완성·최신 snapshot·버전·날짜 적합"}
+    Guard -->|예| Read["짧은 DB 읽기 / ready manifest·실제 view 행 수 / collected는 기준일까지의 저장된 출판본 수집 이력"]
+    Read --> State{"완성·선택 snapshot·버전·날짜 적합 / collected는 미출판 최신 관측 제외"}
     State -->|미준비·불완전·동률·최신 미적재·현재 날짜 미확인| NotReady["not_ready / 원인 코드 / 모델 호출 없음"]
     State -->|지원 가능한 날짜 버전 없음| EmptyDate["empty / unsupported_date / 현재 자료 대체 없음"]
     State -->|예| Complete{"선택 source 집합이 요청 집합과 일치"}
@@ -1574,7 +1596,7 @@ flowchart TD
     Embed --> Vector["4096차원·유한·0이 아닌 vector 검증"]
     Vector --> Search["PGVectorStore / published_chunks·published_reference_chunks / 같은 query vector로 각각 top-k / 고정 version·snapshot·spec·schema / 종류별 날짜·종료 필터"]
     Search --> Merge["두 자료군의 cosine distance·ID로 정렬 / 통합 top-k / 임베딩 추가 호출 없음"]
-    Merge --> Refresh["manifest·당일 확인 이력 다시 읽기 / 선택 source 서명 비교"]
+    Merge --> Refresh["manifest·모드에 맞는 수집 이력 다시 읽기 / 선택 source 서명 비교"]
     Refresh -->|선택 상태 변경| Changed["not_ready / publication_changed / 부분 결과·자동 추가 호출 없음"]
     Refresh -->|동일| Check["각 ID의 manifest membership / source·version·raw hash·형식·날짜·유한 거리 재검사"]
     Check -->|불일치| Invalid["invalid_retrieval_result"]
@@ -1614,10 +1636,10 @@ flowchart TD
 flowchart TD
     Service["run_question / 기존 날짜 정책·실행 그래프"] --> Scope["검색과 검증에 같은 고정 참조3종 추가 / 국가 법령8종 유지"]
     Scope --> Select["resolve_published_sources / 국가 법령·참조 선택 결과 합치기"]
-    Select --> Reference["참조 manifest 규격·실제 공개 행 수 / 보관 raw 메타데이터 / 최신 observation"]
+    Select --> Reference["참조 manifest 규격·실제 공개 행 수 / 보관 raw 메타데이터 / collected는 출판 snapshot의 기준일까지 관측"]
     Reference --> Ambiguous{"최신 관측 동률·미공개 snapshot·일부 미준비인가"}
     Ambiguous -->|예| Unready["not_ready / 모델0 / 이전 자료로 대체 없음"]
-    Ambiguous -->|아니요| Day["관측 KST 날짜가 요청일과 일치 / 행정규칙 reported_current·시행일 / 공고 게시일 확인"]
+    Ambiguous -->|아니요| Day["collected: 출판본 관측일 ≤ 자료 기준일 / 명시 날짜: 관측일 일치 / 시행일·공고 게시일 확인"]
     Day -->|현재 자료 날짜 미확인| Unready
     Day -->|과거 미확인·시행/게시일 미래| Unsupported["empty unsupported_date / 현행으로 대체 없음"]
     Day --> Complete["요청한 법령·참조 집합 전체 준비 확인 / DB 연결 반환"]
@@ -1918,7 +1940,7 @@ flowchart TD
     Admission -->|거부| Limited["QuestionAdmissionError / rate_limited 또는 admission_unavailable"]
     Admission -->|승인| Budget["open_provider_budget / 공유 NVIDIA_RPM 기본40 엔진 context"]
     Budget --> Models["BoundedNVIDIAEmbeddings max_attempts1 / BoundedNVIDIAGeneration / 고정 모델·설정 확인"]
-    Models --> Execute["execute / 전체 deadline·슬롯2 / LangGraph / 확정 날짜 또는 현재 UTC→KST 기준일"]
+    Models --> Execute["execute / 전체 deadline·슬롯2 / LangGraph / 명시 날짜 또는 DB의 출판 수집 기준일"]
     Execute --> Search["search closure / retrieve_published 남은 시간과20초 중 작은 값 / pack_evidence"]
     Search --> Generate["generate closure / Ultra 남은 시간과45초 중 작은 값"]
     Generate --> Verify["validate closure / verify_citations / 보관 원문·출처·위치 검사"]
@@ -2157,7 +2179,7 @@ flowchart TD
     Corpus -->|공유 DB 접근 실패| Failed["실행 실패·미시도 ID 보존 / 인증/키 오류 반복하지 않음"]
     Corpus --> Case["정해진 순서 / 답변 사례 사이 질문 간격 대기 / DB 연결 없음"]
     Case --> Mode{"실행 모드 / 사례60초 상한"}
-    Mode -->|retrieval| Date["기존 plan_search / 날짜 추가 확인·미지원이면 모델0"]
+    Mode -->|retrieval| Date["plan_search / 기본 질문은 출판 수집 기준일 / 날짜 추가 확인·미지원이면 모델0"]
     Date -->|검색 가능| Search["기존40RPM·query 임베딩1회 / 고정9종 선택·종류별 필터·통합 top6"]
     Search --> Raw["evidence_from_hit / 실제 순위 보존 / 정본 인용 구조 검사 / 생성 모델 없음"]
     Date -->|검색 안 함| Receipt

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from .contracts import calendar_date
 from .reference_chunks import REFERENCE_CHUNK_SCHEMA
 from .retrieval import PublishedSource, RetrievedSource, SourceSelection
-from .search_policy import SearchConditions
+from .search_policy import SearchConditions, observation_covers_date
 from .vector_store import EMBEDDING_SPEC
 
 REFERENCE_SOURCE_KEYS = (
@@ -59,6 +59,14 @@ async def resolve_reference_sources(
         ).all()
     if not rows or any(r.visible_count != r.chunk_count for r in rows):
         return SourceSelection("not_ready", "reference_index_incomplete", ())
+    if conditions.mode == "collected":
+        published_snapshots = {(row.source_key, row.snapshot_id) for row in rows}
+        observed = [
+            row
+            for row in observed
+            if (row.source_key, row.snapshot_id) in published_snapshots
+            and row.checked_at.astimezone(ZoneInfo("Asia/Seoul")).date() <= conditions.as_of
+        ]
     latest: dict[str, Any] = {}
     for row in observed:
         old = latest.get(row.source_key)
@@ -82,7 +90,8 @@ async def resolve_reference_sources(
             return SourceSelection("not_ready", "latest_reference_unprepared", ())
         row = matches[0]
         # Unknown validity intervals cannot be retroactively approved from a later fetch.
-        if proof.checked_at.astimezone(ZoneInfo("Asia/Seoul")).date() != conditions.as_of:
+        observed_on = proof.checked_at.astimezone(ZoneInfo("Asia/Seoul")).date()
+        if not observation_covers_date(conditions, observed_on):
             return SourceSelection(
                 "not_ready" if conditions.mode == "current" else "empty",
                 "date_unverified" if conditions.mode == "current" else "unsupported_date",
@@ -114,7 +123,7 @@ async def resolve_reference_sources(
             effective,
             None,
             max(row.source_checked_at, proof.checked_at),
-            conditions.as_of if normative else None,
+            observed_on if normative else None,
             bytes(row.raw_sha256).hex(),
             row.source_format,
             row.manifest_sha256,

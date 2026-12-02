@@ -187,3 +187,40 @@ def test_time_policy_outlives_execution_and_reserves_cleanup():
     assert GENERATION_TIMEOUT_SECONDS + VALIDATION_RESERVE_SECONDS < EXECUTION_TIMEOUT_SECONDS
     assert EXECUTION_TIMEOUT_SECONDS < TRANSPORT_TIMEOUT_SECONDS <= 300
     assert QUESTION_LEASE_SECONDS > ADMISSION_TIMEOUT_SECONDS + CLEANUP_SECONDS
+
+
+def test_next_day_default_uses_published_data_and_source_view_without_new_collection(
+    corpus, collect, monkeypatch
+):
+    from datetime import timedelta
+
+    from pydantic import SecretStr
+
+    from law_rag_api.source_lookup import lookup_source
+
+    prepare_scope(corpus, collect, include_references=True)
+    calls = install_models(monkeypatch)
+    next_day = NOW + timedelta(days=1)
+    result = asyncio.run(
+        run_question(
+            uuid4(),
+            QuestionRequest(question="태양광 정의를 설명해 주세요."),
+            settings(),
+            now=next_day,
+        )
+    )
+    assert isinstance(result.terminal, Completed)
+    answer = result.terminal.answer
+    assert answer.status == "answered" and answer.as_of == NOW.date()
+    assert calls == ["embed", "generate"]
+    source = asyncio.run(
+        lookup_source(
+            answer.evidence[0].evidence_id,
+            answer.as_of,
+            database_url=SecretStr(os.environ["TEST_DATABASE_URL"]),
+            now=next_day,
+        )
+    )
+    assert source.item.evidence == answer.evidence[0]
+    with corpus.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM retrieval.question_leases")) == 0

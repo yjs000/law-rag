@@ -307,3 +307,19 @@ def test_generation_can_cross_old_deadline_without_exposing_unverified_content(
     assert report.elapsed_ms == 75000 and report.model_calls == 2
     assert calls == ["search", "generate", "validate"]
     assert all("claims" not in event.model_dump_json() for event in events[:-1])
+
+
+def test_collection_date_lookup_shares_execution_deadline_and_is_cancelled_before_models(context):
+    lookup_closed = []
+
+    async def planner(question, now):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            lookup_closed.append(True)
+
+    report, _, calls, _, _ = run(
+        context, kwargs={"planner": planner, "limits": ExecutionLimits(total_seconds=1)}
+    )
+    assert isinstance(report.terminal, Failed) and report.terminal.code == "timeout"
+    assert lookup_closed == [True] and calls == [] and report.model_calls == 0

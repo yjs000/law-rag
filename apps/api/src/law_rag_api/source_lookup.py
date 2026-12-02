@@ -44,6 +44,8 @@ async def lookup_source(
     conditions = plan_search(QuestionRequest(question="공식 근거 원문 조회", as_of=as_of), now=now)
     if not isinstance(conditions, SearchConditions):
         raise SourceLookupError("source_not_found")
+    # Source views reproduce retained snapshots, not a claim about today's law.
+    conditions = replace(conditions, mode="collected")
     try:
         engine = create_async_database_engine(database_url)
     except (SQLAlchemyError, ValueError):
