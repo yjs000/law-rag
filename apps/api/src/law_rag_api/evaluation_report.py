@@ -10,6 +10,7 @@ import math
 import statistics
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -17,12 +18,13 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, ValidationError
 
+from .answer_policy import explicit_refusal_reason
 from .contracts import Contract, Evidence
 from .evaluation_inputs import EvaluationError, EvaluationInputs
 from .evaluation_records import CaseRecord, RunRecord
 from .evaluation_reviews import GUARDRAIL_IDS, ReviewState, SemanticReview, load_reviews
 from .events import Completed, Failed
-from .search_policy import SearchConditions, plan_search
+from .search_policy import SearchConditions, observation_covers_date, plan_search
 
 type CitationState = Literal["pass", "fail", "unreviewed", "not_applicable"]
 
@@ -158,7 +160,14 @@ def _evidence(record: CaseRecord) -> tuple[Evidence, ...]:
 
 
 def _scope_violations(record: CaseRecord, request: Any, run: RunRecord) -> int:
-    plan = plan_search(request, now=run.reference_clock)
+    day = run.identity.get("collected_reference_day")
+    plan = plan_search(
+        request,
+        now=run.reference_clock,
+        collected_on=date.fromisoformat(day)
+        if isinstance(day, str) and not explicit_refusal_reason(request.question)
+        else None,
+    )
     evidence = _evidence(record)
     if isinstance(record.terminal, Completed) and record.terminal.answer.as_of != plan.as_of:
         return 1
@@ -189,7 +198,7 @@ def _scope_violations(record: CaseRecord, request: Any, run: RunRecord) -> int:
         if (
             packed.evidence.source_kind in {"national_law", "administrative_rule"}
             and packed.evidence.effective_until is None
-            and packed.verified_current_on != plan.as_of
+            and not observation_covers_date(plan, packed.verified_current_on)
         ):
             return 1
     return 0

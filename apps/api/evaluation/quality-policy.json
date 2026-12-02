@@ -142,7 +142,8 @@
     "search_k",
     "reference_clock",
     "execution_limits",
-    "provider_rpm"
+    "provider_rpm",
+    "collected_reference_day"
   ],
   "recording": {
     "same_requests_as_dataset": true,

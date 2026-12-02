@@ -12,7 +12,7 @@ from .contracts import QuestionRequest
 # require collection/validation; arbitrary user/model source lists are not accepted.
 SOLAR_SOURCE_IDS = ("000299", "003325", "009474", "001854", "004692", "008038", "002118", "013718")
 TemporalIntent = Literal["current", "past", "uncertain"]
-DateBasis = Literal["explicit_as_of", "event_date", "current_date"]
+DateBasis = Literal["explicit_as_of", "event_date", "current_date", "collected_data"]
 
 _PAST_OR_DATE_HINT = re.compile(
     r"과거|예전|당시|작년|재작년|지난\s*(?:해|달|월)|수년\s*전|몇\s*년\s*전|"
@@ -26,7 +26,7 @@ class SearchConditions:
     query: str = field(repr=False)
     as_of: date
     reference_day: date
-    mode: Literal["current", "historical"]
+    mode: Literal["current", "historical", "collected"]
     date_basis: DateBasis
     purpose: Literal["self_consumption", "generation_business"] | None
     region: str | None = field(repr=False)
@@ -55,6 +55,7 @@ def plan_search(
     *,
     now: datetime,
     temporal_intent: TemporalIntent | None = None,
+    collected_on: date | None = None,
 ) -> SearchPlan:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("reference_clock_requires_timezone")
@@ -82,14 +83,20 @@ def plan_search(
                 "설치·허가·행위가 있었던 날짜는 언제인가요? "
                 "정확한 날짜를 모르면 그 점도 알려 주세요.",
             )
-        target, basis = today, "current_date"
+        target, basis = (
+            (collected_on, "collected_data") if collected_on else (today, "current_date")
+        )
     if target > today:
         return UnsupportedDatePlan(target)
     return SearchConditions(
         request.question,
         target,
         today,
-        "current" if target == today else "historical",
+        "collected"
+        if basis == "collected_data"
+        else "current"
+        if target == today
+        else "historical",
         basis,
         request.purpose,
         request.region,
@@ -104,9 +111,15 @@ def version_covers_date(
     effective_until: date | None,
     verified_current_on: date | None,
 ) -> bool:
-    """An unknown end requires positive official verification on the requested day."""
+    """Collected snapshots do not assert continuing real-world applicability."""
     if source_id not in conditions.source_ids or effective_from > conditions.as_of:
         return False
     if effective_until is not None:
         return effective_from <= effective_until and conditions.as_of <= effective_until
-    return verified_current_on == conditions.as_of
+    return observation_covers_date(conditions, verified_current_on)
+
+
+def observation_covers_date(conditions: SearchConditions, observed_on: date | None) -> bool:
+    if conditions.mode == "collected":
+        return observed_on is not None and observed_on <= conditions.as_of
+    return observed_on == conditions.as_of

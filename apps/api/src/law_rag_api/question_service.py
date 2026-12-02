@@ -5,11 +5,19 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from .answer_gate import decide_answer
-from .answering import AnswerDraft, GenerationOutputFailure, GenerationResult, ValidationDecision
+from .answering import (
+    AnswerDraft,
+    GenerationOutputFailure,
+    GenerationResult,
+    GraphError,
+    ValidationDecision,
+)
 from .citations import verify_citations
 from .contracts import QuestionRequest
+from .corpus_reference import collected_reference_day
 from .events import Event
 from .evidence_pack import EvidencePack, PackedEvidence, pack_evidence
 from .execution import ExecutionLimits, ExecutionReport, execute
@@ -20,7 +28,7 @@ from .question_admission import question_slot
 from .reference_retrieval import REFERENCE_SOURCE_KEYS
 from .request_limits import GENERATION_TIMEOUT_SECONDS, VALIDATION_RESERVE_SECONDS
 from .retrieval import retrieve_published
-from .search_policy import SearchConditions
+from .search_policy import SearchConditions, SearchPlan, plan_search
 from .settings import Settings
 
 
@@ -52,6 +60,17 @@ async def run_question(
     ):
         embedder = BoundedNVIDIAEmbeddings(settings, admission, max_attempts=1)
         generator = BoundedNVIDIAGeneration(settings, admission)
+
+        async def planner(value: QuestionRequest, clock: datetime) -> SearchPlan:
+            selected = plan_search(value, now=clock)
+            if not isinstance(selected, SearchConditions) or selected.date_basis != "current_date":
+                return selected
+            day = await collected_reference_day(
+                database_url, today=clock.astimezone(ZoneInfo("Asia/Seoul")).date()
+            )
+            if day is None:
+                raise GraphError("corpus_not_ready")
+            return plan_search(value, now=clock, collected_on=day)
 
         async def search(conditions: SearchConditions, seconds: float) -> EvidencePack:
             conditions = replace(conditions, reference_source_keys=REFERENCE_SOURCE_KEYS)
@@ -101,6 +120,7 @@ async def run_question(
             search=search,
             generate=generate,
             validate=validate,
+            planner=planner,
             limits=limits,
             cancel=cancel,
             on_event=on_event,

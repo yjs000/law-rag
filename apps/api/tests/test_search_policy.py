@@ -145,3 +145,22 @@ def test_other_source_or_invalid_range_is_never_authorized_by_model_or_dates():
 def test_policy_requires_timezone_aware_clock():
     with pytest.raises(ValueError, match="reference_clock_requires_timezone"):
         plan_search(QuestionRequest(question="질문"), now=datetime(2026, 11, 30))
+
+
+def test_collected_default_uses_retained_day_without_overriding_explicit_dates():
+    collected = date(2026, 11, 29)
+    selected = plan_search(
+        QuestionRequest(question="태양광 제도가 궁금해요."), now=NOW, collected_on=collected
+    )
+    assert isinstance(selected, SearchConditions)
+    assert selected.as_of == collected and selected.mode == "collected"
+    assert selected.date_basis == "collected_data"
+    explicit = plan_search(
+        QuestionRequest(question="태양광", as_of="2026-11-28"), now=NOW, collected_on=collected
+    )
+    assert isinstance(explicit, SearchConditions)
+    assert explicit.as_of == date(2026, 11, 28) and explicit.mode == "historical"
+    past = plan_search(
+        QuestionRequest(question="작년에 설치했어요."), now=NOW, collected_on=collected
+    )
+    assert isinstance(past, ClarificationPlan)

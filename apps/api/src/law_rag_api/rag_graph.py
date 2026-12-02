@@ -28,6 +28,7 @@ type Generate = Callable[[QuestionRequest, EvidencePack], Awaitable[GenerationRe
 type Validate = Callable[
     [UUID, SearchConditions, EvidencePack, AnswerDraft], Awaitable[ValidationDecision]
 ]
+type Plan = Callable[[QuestionRequest, datetime], Awaitable[SearchPlan]]
 
 
 class RunResult(Contract):
@@ -60,13 +61,17 @@ def _terminal(answer: Answer, validation: ValidationDecision | None = None) -> R
 
 
 class RAGWorkflow:
-    def __init__(self, *, search: Search, generate: Generate, validate: Validate) -> None:
+    def __init__(
+        self, *, search: Search, generate: Generate, validate: Validate, planner: Plan | None = None
+    ) -> None:
         # A verifier is required. There is deliberately no permissive default.
         async def plan(state: _State) -> dict[str, object]:
             selected = plan_search(state.question, now=state.now)
             if reason := explicit_refusal_reason(state.question.question):
                 refused = refusal_answer(state.request_id, selected.as_of, reason)
                 return {"plan": selected, "result": _terminal(refused)}
+            if planner is not None and isinstance(selected, SearchConditions):
+                selected = await planner(state.question, state.now)
             if isinstance(selected, ClarificationPlan):
                 answer = NeedsClarification(
                     request_id=state.request_id,

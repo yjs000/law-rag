@@ -148,6 +148,7 @@ def code_identity(
         },
         "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
         "search_k": inputs.policy["k"],
+        "collected_reference_day": None,
         "execution_limits": {
             **asdict(ExecutionLimits()),
             "max_model_calls": 1 if mode == "retrieval" else 2,
